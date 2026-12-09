@@ -63,53 +63,113 @@ function liftingSurface(loop, stations, vertical, colors) {
   return g;
 }
 
-function fuselageShape(L, W, H) {
-  const hw = (t) => {
-    if (t < 0.15) return W / 2 * (0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.15, 2))));
-    if (t < 0.45) return W / 2;
-    return W / 2 * Math.max(0.06, 1 - 0.88 * Math.pow((t - 0.45) / 0.55, 1.1));
+/*
+ * Cessna 172-style fuselage. Stations are my own estimates from published C172S
+ * overall dimensions (length 8.28 m, cabin width ~1.1 m, height 2.72 m), given in metres
+ * for the 8.28 m / 1.12 m baseline and scaled by the length and width inputs.
+ * Columns: z aft of spinner tip, half-width, top, bottom (y up from thrust line), squareness.
+ */
+const FUS0 = { L: 8.28, W: 1.12, zNose: 0.30 };
+const STATIONS = [
+  [0.30, 0.17, 0.16, -0.18, 2.0],
+  [0.42, 0.32, 0.25, -0.34, 2.3],
+  [0.70, 0.40, 0.32, -0.44, 2.5],
+  [1.10, 0.46, 0.38, -0.50, 2.7],
+  [1.37, 0.51, 0.42, -0.53, 2.8],
+  [1.72, 0.55, 0.73, -0.55, 2.9],
+  [2.05, 0.56, 0.92, -0.56, 2.9],
+  [2.60, 0.56, 0.95, -0.56, 2.9],
+  [3.20, 0.55, 0.95, -0.53, 2.9],
+  [3.75, 0.52, 0.93, -0.44, 2.8],
+  [4.40, 0.41, 0.72, -0.29, 2.6],
+  [5.20, 0.31, 0.53, -0.15, 2.5],
+  [6.20, 0.22, 0.43, -0.03, 2.4],
+  [7.30, 0.14, 0.37, 0.07, 2.3],
+  [8.05, 0.09, 0.33, 0.13, 2.2],
+  [8.28, 0.04, 0.28, 0.18, 2.0],
+];
+
+/** Monotone (Fritsch-Carlson) cubic through (xs, ys): no overshoot between stations. */
+function monotone(xs, ys) {
+  const n = xs.length, d = [], m = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const al = m[i] / d[i], be = m[i + 1] / d[i], s = al * al + be * be;
+    if (s > 9) { const k = 3 / Math.sqrt(s); m[i] = k * al * d[i]; m[i + 1] = k * be * d[i]; }
+  }
+  return (x) => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let i = 0; while (x > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
   };
-  const hh = (t) => {
-    if (t < 0.15) return H / 2 * (0.3 + 0.7 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - t / 0.15, 2))));
-    if (t < 0.45) return H / 2;
-    return H / 2 * Math.max(0.08, 1 - 0.82 * Math.pow((t - 0.45) / 0.55, 1.0));
+}
+const col = (k) => STATIONS.map((r) => r[k]);
+const F = { hw: monotone(col(0), col(1)), top: monotone(col(0), col(2)), bot: monotone(col(0), col(3)), sq: monotone(col(0), col(4)) };
+
+function fuselageShape(L, W) {
+  const sz = L / FUS0.L, sw = W / FUS0.W;
+  const base = (z) => z / sz; // baseline station for a scaled z
+  const spinR = 0.17 * sw, spinL = FUS0.zNose * sz;
+  const hwZ = (z) => (z < spinL ? spinR * Math.sqrt(Math.max(0, 1 - Math.pow(1 - z / spinL, 2))) : F.hw(base(z)) * sw);
+  const topZ = (z) => (z < spinL ? hwZ(z) : F.top(base(z)) * sw);
+  const botZ = (z) => (z < spinL ? -hwZ(z) : F.bot(base(z)) * sw);
+  const s = {
+    sz, sw, spinR, spinL, hwZ, topZ, botZ,
+    sqZ: (z) => F.sq(base(z)),
+    hw: (t) => hwZ(t * L), top: (t) => topZ(t * L), bottom: (t) => botZ(t * L),
+    yc: (t) => (topZ(t * L) + botZ(t * L)) / 2,
   };
-  const yc = (t) => (t < 0.45 ? 0 : H / 2 * 0.62 * (t - 0.45) / 0.55);
-  return { hw, hh, yc, top: (t) => yc(t) + hh(t), bottom: (t) => yc(t) - hh(t) };
+  /** Surface point at station z and section angle a (a = pi/2 is the top), pushed out by off. */
+  s.point = (z, a, off = 0) => {
+    const w = hwZ(z), tp = topZ(z), bt = botZ(z), c = (tp + bt) / 2, h = (tp - bt) / 2;
+    const e = 2 / s.sqZ(z), ca = Math.cos(a), sa = Math.sin(a);
+    const tumble = sa > 0 ? 1 - 0.08 * sa : 1;
+    const x = w * tumble * Math.sign(ca) * Math.pow(Math.abs(ca), e);
+    const y = c + h * Math.sign(sa) * Math.pow(Math.abs(sa), e);
+    if (!off) return [x, y, z];
+    const r = Math.hypot(x, y - c) || 1;
+    return [x + off * x / r, y + off * (y - c) / r, z];
+  };
+  return s;
 }
 
-function fuselageGeom(L, shape) {
-  const NZ = 64, NT = 36, ex = 2 / 2.6, pos = [], idx = [];
-  for (let i = 0; i <= NZ; i++) {
-    const t = i / NZ, z = t * L, w = shape.hw(t), h = shape.hh(t), c = shape.yc(t);
-    for (let j = 0; j < NT; j++) {
-      const a = j / NT * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      pos.push(w * Math.sign(ca) * Math.pow(Math.abs(ca), ex), c + h * Math.sign(sa) * Math.pow(Math.abs(sa), ex), z);
-    }
+/** Grid surface over z in [z0, z1] and angle in [a0, a1] (functions of fraction allowed). */
+function surfacePatch(shape, z0, z1, a0, a1, off, nz = 24, na = 16) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= nz; i++) {
+    const f = i / nz, z = z0 + (z1 - z0) * f;
+    const A0 = typeof a0 === 'function' ? a0(f) : a0, A1 = typeof a1 === 'function' ? a1(f) : a1;
+    for (let j = 0; j <= na; j++) pos.push(...shape.point(z, A0 + (A1 - A0) * j / na, off));
   }
-  for (let i = 0; i < NZ; i++) for (let j = 0; j < NT; j++) {
-    const a = i * NT + j, b = i * NT + (j + 1) % NT, c = (i + 1) * NT + j, d = (i + 1) * NT + (j + 1) % NT;
-    idx.push(a, b, c, b, d, c);
+  for (let i = 0; i < nz; i++) for (let j = 0; j < na; j++) {
+    const a = i * (na + 1) + j, b = a + 1, c = a + na + 1, d = c + 1;
+    idx.push(a, b, c, b, d, c); // outward-facing
   }
-  // caps
-  [[0, 0], [NZ, L]].forEach(([i, z]) => {
-    const ci = pos.length / 3;
-    pos.push(0, shape.yc(i / NZ), z);
-    for (let j = 0; j < NT; j++) idx.push(ci, i * NT + j, i * NT + (j + 1) % NT);
-  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
+  g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
 
-function rod(p1, p2, r, mat) {
+function fuselageGeom(L, shape) {
+  const z0 = shape.spinL, NZ = 110, NT = 64;
+  return surfacePatch(shape, z0, L, 0, Math.PI * 2, 0, NZ, NT);
+}
+
+function rod(p1, p2, r, mat, flat = 1) {
   const a = new THREE.Vector3(...p1), b = new THREE.Vector3(...p2);
   const len = a.distanceTo(b);
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+  const g = new THREE.CylinderGeometry(r, r, len, 12);
+  if (flat !== 1) g.scale(flat, 1, 1);
+  const m = new THREE.Mesh(g, mat);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  m.castShadow = true;
   return m;
 }
 
@@ -128,113 +188,207 @@ export const LIFT_RAMP = RAMP;
 
 // ------------------------------------------------------------- aircraft
 function layout(a, geom) {
-  const H = a.fusWidth * 1.25, shape = fuselageShape(a.fusLength, a.fusWidth, H);
-  const tW = Math.min(0.98, a.xWing / a.fusLength);
-  const wingY = a.wingMount === 'low' ? shape.bottom(tW) + 0.12 : shape.top(tW) - 0.03;
+  const shape = fuselageShape(a.fusLength, a.fusWidth);
+  const high = a.wingMount !== 'low';
+  const wingY = high ? shape.topZ(a.xWing) + 0.035 * geom.cr : shape.botZ(a.xWing) + 0.1;
   const zTail = a.xWing + a.hArm;
   const tT = Math.min(0.97, zTail / a.fusLength);
   const tailY = shape.yc(tT) + 0.02;
   const crh = 2 * a.hArea / (a.hSpan * 1.6);
   const cv = 2 * a.vArea / (a.vHeight * 1.55);
   const finTE = Math.max(a.fusLength * 0.995, zTail + 0.75 * crh);
-  return { H, shape, wingY, zTail, tailY, crh, cv, finTE, finBase: shape.top(Math.min(0.97, (finTE - cv) / a.fusLength)) - 0.03,
-    groundY: shape.bottom(0.4) - 0.85, geom };
+  const finBase = shape.top(Math.min(0.97, (finTE - cv) / a.fusLength)) - 0.03;
+  const groundY = shape.botZ(a.xWing) - 0.64 * shape.sw;
+  return { shape, wingY, zTail, tailY, crh, cv, finTE, finBase, groundY, geom, H: 1.5 * shape.sw };
+}
+
+function bladeGeom(R0, R, chord, thick) {
+  const sh = new THREE.Shape();
+  const N = 14, pts = [];
+  for (let i = 0; i <= N; i++) {
+    const r = R0 + (R - R0) * i / N, f = i / N;
+    const c = chord * (1 - 0.45 * f) * (f > 0.85 ? Math.sqrt(Math.max(0.05, 1 - Math.pow((f - 0.85) / 0.15, 2))) : 1);
+    pts.push([r, c]);
+  }
+  sh.moveTo(R0, -0.35 * pts[0][1]);
+  pts.forEach(([r, c]) => sh.lineTo(r, -0.35 * c));
+  for (let i = N; i >= 0; i--) sh.lineTo(pts[i][0], 0.65 * pts[i][1]);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false });
+  g.translate(0, 0, -thick / 2);
+  return g; // radial along x, chord along y, thickness along z
 }
 
 function buildAircraft(a, res, opts) {
   const grp = new THREE.Group();
-  const geom = res.model.geom, Lo = layout(a, geom);
-  const bodyMat = new THREE.MeshStandardMaterial({ color: COL.body, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
-  const surfMat = new THREE.MeshStandardMaterial({ color: COL.surf, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide });
-  const liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
-  const darkMat = new THREE.MeshStandardMaterial({ color: COL.dark, roughness: 0.6, metalness: 0.3 });
+  const geom = res.model.geom, Lo = layout(a, geom), S = Lo.shape, sz = S.sz, sw = S.sw;
+  const std = (color, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal, side: THREE.DoubleSide }, extra || {}));
+  const bodyMat = std(0xf4f4f2, 0.36, 0.05, { shadowSide: THREE.BackSide });
+  const surfMat = std(0xeeefef, 0.4, 0.08);
+  const liftMat = std(0xffffff, 0.5, 0.05, { vertexColors: true });
+  const glassMat = std(0x22374a, 0.12, 0.55, { polygonOffset: true, polygonOffsetFactor: -2 });
+  const stripeMat = std(0x2b3440, 0.45, 0.2, { polygonOffset: true, polygonOffsetFactor: -2 });
+  const accentMat = std(COL.mod, 0.4, 0.1, { polygonOffset: true, polygonOffsetFactor: -2 });
+  const darkMat = std(COL.dark, 0.55, 0.35);
+  const tyreMat = std(COL.tyre, 0.9, 0.0);
+  const add = (m) => { m.castShadow = true; grp.add(m); return m; };
 
-  // fuselage
-  const fus = new THREE.Mesh(fuselageGeom(a.fusLength, Lo.shape), bodyMat);
-  fus.castShadow = true; grp.add(fus);
-  // canopy band (darker glazing strip on the cabin)
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, -Math.PI * 0.42, Math.PI * 0.84),
-    new THREE.MeshStandardMaterial({ color: 0x1d2a36, roughness: 0.15, metalness: 0.6, side: THREE.DoubleSide }));
-  const tc0 = Math.max(0.17, (a.xWing - 0.9 * geom.cr) / a.fusLength), tc1 = Math.min(0.5, (a.xWing + 0.6 * geom.cr) / a.fusLength);
-  glass.scale.set(a.fusWidth / 2 * 1.01, (tc1 - tc0) * a.fusLength, Lo.H / 2 * 1.01);
-  glass.rotation.x = Math.PI / 2;
-  glass.position.set(0, 0.12 * Lo.H, (tc0 + tc1) / 2 * a.fusLength);
-  grp.add(glass);
+  // fuselage skin
+  add(new THREE.Mesh(fuselageGeom(a.fusLength, S), bodyMat));
 
-  // wing with optional lift colouring
+  // glazing: windscreen, door and rear-side windows, rear (omni-vision) window
+  const Z = (z) => z * sz, off = 0.006;
+  const G = (z0, z1, a0, a1, mat = glassMat) => add(new THREE.Mesh(surfacePatch(S, Z(z0), Z(z1), a0, a1, off), mat));
+  if (a.wingMount !== 'low') {
+    G(1.40, 2.02, 0.62, Math.PI - 0.62);
+    [1, -1].forEach((sd) => {
+      const v = (q) => (typeof q === 'function' ? q : () => q);
+      const side = (lo, hi) => (sd > 0 ? [lo, hi] : [(f) => Math.PI - v(hi)(f), (f) => Math.PI - v(lo)(f)]);
+      G(2.10, 2.92, ...side(0.16, (f) => 0.95 - 0.25 * Math.pow(1 - f, 3)));
+      G(3.00, 3.70, ...side((f) => 0.16 + 0.22 * f, 0.92));
+    });
+    G(3.86, 4.42, 0.45, Math.PI - 0.45);
+  } else {
+    // low-wing cabin: one long canopy band
+    G(1.40, 3.60, 0.30, Math.PI - 0.30);
+  }
+  // cheat-line: graphite band with an amber pinstripe, both sides
+  [1, -1].forEach((sd) => {
+    const r = (lo, hi) => (sd > 0 ? [lo, hi] : [Math.PI - hi, Math.PI - lo]);
+    G(0.50, 7.95, ...r(-0.20, -0.05), stripeMat);
+    G(0.50, 7.95, ...r(-0.03, 0.0), accentMat);
+  });
+
+  // spinner and propeller
+  const prop = new THREE.Group();
+  const prof = [];
+  for (let i = 0; i <= 16; i++) { const f = i / 16; prof.push(new THREE.Vector2(S.spinR * Math.sqrt(Math.max(0, 1 - Math.pow(1 - f, 2))) + 1e-4, f * S.spinL)); }
+  const spinner = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), std(0xd9dadc, 0.25, 0.6));
+  spinner.geometry.rotateX(Math.PI / 2);
+  spinner.castShadow = true; prop.add(spinner);
+  const bladeMat = std(0x3a3f46, 0.45, 0.3);
+  const tipMat = std(0xe9c46a, 0.5, 0.1);
+  [0, Math.PI].forEach((ang) => {
+    const hub = new THREE.Group();
+    const bl = new THREE.Mesh(bladeGeom(S.spinR * 0.6, a.propDiam / 2, 0.17, 0.03), bladeMat);
+    bl.rotation.x = 0.45; // pitch: chord plane turned toward the disc
+    const tip = new THREE.Mesh(bladeGeom(a.propDiam / 2 - 0.08, a.propDiam / 2, 0.1, 0.034), tipMat);
+    tip.rotation.x = 0.45;
+    hub.add(bl, tip); hub.rotation.z = ang; hub.position.z = S.spinL * 0.75;
+    bl.castShadow = true; prop.add(hub);
+  });
+  prop.add(new THREE.Mesh(new THREE.CircleGeometry(a.propDiam / 2, 64),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.03, side: THREE.DoubleSide, depthWrite: false })));
+  prop.children[prop.children.length - 1].position.z = S.spinL * 0.75;
+  grp.add(prop);
+  // cowl air intakes either side of the spinner
+  [1, -1].forEach((sd) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), std(0x15181c, 0.8, 0));
+    m.scale.set(0.1 * sw, 0.07 * sw, 0.03); m.position.set(sd * 0.21 * sw, 0.02 * sw, Z(0.40)); grp.add(m);
+  });
+
+  // wing (NACA section, linear taper and washout from the inputs) with optional lift colouring
   const NS = 48, wingStations = [], colors = [];
   const llt = res.model.llt;
   const alpha = opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
+  const dihedral = (a.wingMount === 'low' ? 5 : 1.7) * D2R;
+  const chordAt = (eta) => geom.cr * (1 - (1 - a.taper) * eta);
+  const station = (s) => {
+    const eta = Math.abs(2 * s / a.span), c = chordAt(eta);
+    return { s, chord: c, zLE: a.xWing - 0.25 * geom.cr, h: Lo.wingY + Math.abs(s) * Math.tan(dihedral), twist: (a.incidenceDeg + a.washoutDeg * eta) * D2R, eta };
+  };
   for (let k = 0; k <= NS; k++) {
-    const s = -a.span / 2 + a.span * k / NS, eta = Math.abs(2 * s / a.span);
-    wingStations.push({
-      s, chord: geom.cr * (1 - (1 - a.taper) * eta), zLE: a.xWing - 0.25 * geom.cr * (1 - (1 - a.taper) * eta),
-      h: Lo.wingY + Math.abs(s) * Math.tan((a.wingMount === 'low' ? 5 : 1.7) * D2R),
-      twist: (a.incidenceDeg + a.washoutDeg * eta) * D2R,
-    });
-    colors.push(ramp(llt.sectionCl(alpha, Math.min(eta, 0.98)) / a.clmax));
+    const st = station(-a.span / 2 + a.span * k / NS);
+    // straight trailing edge inboard like the 172: keep the LE line, chord from the inputs
+    st.zLE = a.xWing - 0.25 * st.chord;
+    wingStations.push(st);
+    colors.push(ramp(llt.sectionCl(alpha, Math.min(st.eta, 0.98)) / a.clmax));
   }
   const lift = opts.liftMode !== 'off';
-  const wing = new THREE.Mesh(liftingSurface(nacaLoop(a.naca, 36), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat);
-  wing.castShadow = true; grp.add(wing);
+  add(new THREE.Mesh(liftingSurface(nacaLoop(a.naca, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat));
+  // flap / aileron hinge lines on the upper surface
+  const af = WW.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 };
+  const upper = (u) => {
+    const { m, p, t } = af;
+    const yc = m === 0 ? 0 : u < p ? m / (p * p) * (2 * p * u - u * u) : m / ((1 - p) * (1 - p)) * ((1 - 2 * p) + 2 * p * u - u * u);
+    return yc + 5 * t * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
+  };
+  const onWing = (s, u) => {
+    const st = station(s); const c = st.chord, th = st.twist, zq = a.xWing, uq = (u - 0.25) * c, vv = upper(u) * c + 0.004;
+    return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), zq + uq * Math.cos(th) + vv * Math.sin(th));
+  };
+  const hingeMat = new THREE.LineBasicMaterial({ color: 0x1b1f24, transparent: true, opacity: 0.55 });
+  const b2 = a.span / 2, sRoot = S.hwZ(a.xWing) * 0.92, sFlap = 0.54 * b2, sAil = 0.95 * b2;
+  [1, -1].forEach((sd) => {
+    const segs = [];
+    for (let k = 0; k <= 20; k++) segs.push(onWing(sd * (sRoot + (sAil - sRoot) * k / 20), 0.74));
+    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(segs), hingeMat));
+    const cut = [];
+    for (let k = 0; k <= 6; k++) cut.push(onWing(sd * sFlap, 0.74 + 0.26 * k / 6));
+    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cut), hingeMat));
+  });
 
-  // tailplane (symmetric section)
+  // tailplane (symmetric section, rounded-off tips)
   const tcode = '00' + String(Math.round(a.hTc * 100)).padStart(2, '0');
   const hst = [];
-  for (let k = 0; k <= 12; k++) {
-    const s = -a.hSpan / 2 + a.hSpan * k / 12, eta = Math.abs(2 * s / a.hSpan), c = Lo.crh * (1 - 0.4 * eta);
-    hst.push({ s, chord: c, zLE: Lo.zTail - 0.25 * c, h: Lo.tailY, twist: 0 });
+  for (let k = 0; k <= 16; k++) {
+    const s = -a.hSpan / 2 + a.hSpan * k / 16, eta = Math.abs(2 * s / a.hSpan);
+    const c = Lo.crh * (1 - 0.35 * eta) * (eta > 0.85 ? Math.sqrt(Math.max(0.15, 1 - Math.pow((eta - 0.85) / 0.15, 2))) : 1);
+    hst.push({ s, chord: c, zLE: Lo.zTail - 0.25 * Lo.crh + 0.3 * Lo.crh * eta * 0.5, h: Lo.tailY, twist: 0 });
   }
-  const tail = new THREE.Mesh(liftingSurface(nacaLoop(tcode, 20), hst, false), surfMat);
-  tail.castShadow = true; grp.add(tail);
+  add(new THREE.Mesh(liftingSurface(nacaLoop(tcode, 20), hst, false), surfMat));
 
-  // fin
+  // fin (swept leading edge) with dorsal fillet
   const vcode = '00' + String(Math.round(a.vTc * 100)).padStart(2, '0');
   const vst = [], sweep = Math.tan(35 * D2R);
-  for (let k = 0; k <= 8; k++) {
-    const s = a.vHeight * k / 8, c = Lo.cv * (1 - 0.45 * k / 8);
+  for (let k = 0; k <= 10; k++) {
+    const s = a.vHeight * k / 10, c = Lo.cv * (1 - 0.45 * k / 10);
     vst.push({ s, chord: c, zLE: Lo.finTE - Lo.cv + s * sweep, h: Lo.finBase });
   }
-  const fin = new THREE.Mesh(liftingSurface(nacaLoop(vcode, 20), vst, true), surfMat);
-  fin.castShadow = true; grp.add(fin);
-
-  // propeller
-  const prop = new THREE.Group();
-  const spin = new THREE.Mesh(new THREE.ConeGeometry(a.fusWidth * 0.16, 0.38, 24), darkMat);
-  spin.rotation.x = -Math.PI / 2; spin.position.z = -0.12; prop.add(spin);
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.4, metalness: 0.4 });
-  [0, Math.PI].forEach((ang) => {
-    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.11, a.propDiam / 2, 0.025), bladeMat);
-    bl.geometry.translate(0, a.propDiam / 4, 0);
-    bl.rotation.z = ang; bl.rotation.y = 0.35;
-    prop.add(bl);
-  });
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(a.propDiam / 2, 48),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false }));
-  prop.add(disc);
-  prop.position.set(0, 0, -0.08);
-  grp.add(prop);
-
-  // landing gear (fixed gear only)
-  if (a.gearDA > 0.02) {
-    const gy = Lo.groundY, r = 0.2, legMat = darkMat;
-    const wheel = (x, z) => {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.14, 20), new THREE.MeshStandardMaterial({ color: COL.tyre, roughness: 0.9 }));
-      w.rotation.z = Math.PI / 2; w.position.set(x, gy + r, z); w.castShadow = true; return w;
-    };
-    const zm = a.xCg + 0.45, track = Math.max(1.1, a.fusWidth * 1.15);
-    [-1, 1].forEach((sd) => {
-      grp.add(wheel(sd * track, zm));
-      grp.add(rod([sd * a.fusWidth * 0.35, Lo.shape.bottom(zm / a.fusLength) + 0.05, zm - 0.15], [sd * track, gy + r, zm], 0.035, legMat));
-    });
-    const zn = 0.12 * a.fusLength;
-    grp.add(wheel(0, zn));
-    grp.add(rod([0, Lo.shape.bottom(0.12) + 0.05, zn], [0, gy + r, zn], 0.04, legMat));
+  add(new THREE.Mesh(liftingSurface(nacaLoop(vcode, 20), vst, true), surfMat));
+  const finLE = Lo.finTE - Lo.cv, zD = finLE - 1.3 * sz;
+  const dorsal = new THREE.Shape();
+  dorsal.moveTo(zD, S.topZ(zD) - 0.03);
+  dorsal.quadraticCurveTo(finLE - 0.1, S.topZ(finLE) + 0.02, finLE + 0.25 * sweep, Lo.finBase + 0.25);
+  dorsal.lineTo(finLE + 0.4, Lo.finBase - 0.02);
+  dorsal.lineTo(zD, S.topZ(zD) - 0.03);
+  const dg = new THREE.ExtrudeGeometry(dorsal, { depth: 0.05, bevelEnabled: false });
+  dg.translate(0, 0, -0.025); dg.rotateY(-Math.PI / 2);
+  add(new THREE.Mesh(dg, surfMat));
+  // tail stripe on the fin (amber band)
+  const finBand = [];
+  for (let k = 0; k <= 4; k++) {
+    const s = a.vHeight * (0.62 + 0.12 * k / 4), c = Lo.cv * (1 - 0.45 * s / a.vHeight);
+    finBand.push({ s, chord: c * 1.004, zLE: Lo.finTE - Lo.cv + s * sweep - 0.002, h: Lo.finBase });
   }
-  // wing struts
+  const fb = liftingSurface(nacaLoop('0010', 16), finBand, true);
+  fb.scale(1.25, 1, 1);
+  grp.add(new THREE.Mesh(fb, std(COL.mod, 0.4, 0.1)));
+
+  // landing gear: spring-steel mains with wheel fairings, nose oleo
+  if (a.gearDA > 0.02) {
+    const gy = Lo.groundY, rM = 0.19 * sw, rN = 0.16 * sw;
+    const wheel = (x, z, r) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.13, 24), tyreMat);
+      w.rotation.z = Math.PI / 2; w.position.set(x, gy + r, z); return add(w);
+    };
+    const pant = (x, z, r) => {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), bodyMat);
+      p.scale.set(0.12, r * 1.15, r * 2.3); p.position.set(x, gy + r * 1.12, z + r * 0.25); return add(p);
+    };
+    const zm = a.xCg + 0.45, half = 1.27 * sw;
+    [-1, 1].forEach((sd) => {
+      wheel(sd * half, zm, rM); pant(sd * half, zm, rM);
+      add(rod([sd * S.hwZ(zm) * 0.7, S.botZ(zm) + 0.04, zm - 0.05], [sd * (half - 0.08), gy + rM * 1.4, zm], 0.05, darkMat, 0.35));
+    });
+    const zn = 0.95 * sz;
+    wheel(0, zn, rN); pant(0, zn, rN);
+    add(rod([0, S.botZ(zn) + 0.03, zn + 0.08], [0, gy + rN * 1.5, zn], 0.035, darkMat));
+  }
+  // aerofoil-section wing struts
   if (a.struts && a.wingMount !== 'low') {
-    [-1, 1].forEach((sd) => grp.add(rod([sd * a.fusWidth * 0.45, Lo.shape.bottom(a.xWing / a.fusLength) + 0.15, a.xWing + 0.1],
-      [sd * 0.55 * a.span / 2, Lo.wingY + 0.03, a.xWing], 0.03, darkMat)));
+    const zs = a.xWing + 0.12;
+    [-1, 1].forEach((sd) => add(rod([sd * S.hwZ(zs) * 0.95, S.botZ(zs) + 0.14, zs],
+      [sd * 0.47 * a.span / 2, Lo.wingY + 0.47 * a.span / 2 * Math.tan(dihedral) - 0.01, a.xWing], 0.065, surfMat, 0.35)));
   }
   grp.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
   return { grp, Lo, prop };
@@ -271,7 +425,7 @@ function buildGhost(a, res) {
     plan.push([-Lo.shape.hw(t), Lo.shape.yc(t), z]);
     side.push([0, Lo.shape.bottom(t), z]);
   }
-  line(plan, true); line(side, true);
+  line(side, true);
   return grp;
 }
 
@@ -294,6 +448,7 @@ export function createScene(container, labelLayer) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.3;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();

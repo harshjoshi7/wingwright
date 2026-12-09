@@ -16,7 +16,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 - **Drag buildup:** each component's drag area, D/q, and its share of C_D0.
 - **Flags:** unstable or very nose-heavy CG, cruise below or near stall, too little power, tip stall, Mach above 0.4, and no climb at sea level.
 
-The 3D model is a visual aid. Its fuselage shape, canopy, dihedral, wing position (high or low), struts, gear layout and propeller are drawn for illustration and do not feed the physics. Only the inputs listed in the modifications panel do.
+The 3D model is a visual aid. Its fuselage shape, canopy, dihedral, wing position (high or low), struts, gear layout and propeller are drawn for illustration and do not feed the physics. The fuselage is a Cessna 172-style loft through stations I estimated from published C172S overall dimensions, scaled by the length and width inputs; it is not a surveyed shape. Only the inputs listed in the modifications panel do.
 
 Starting aircraft: a four-seat high-wing trainer based on published Cessna 172S figures, plus three illustrative class examples (two-seat trainer, touring motor-glider, fast retractable tourer). The illustrative ones are not data for any real type.
 
