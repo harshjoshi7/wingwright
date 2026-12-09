@@ -9,7 +9,7 @@
   'use strict';
   const PRESETS = {
     trainer4: {
-      name: 'Four-seat high-wing trainer (C172S-class)',
+      name: 'Cessna 172S Skyhawk (published data)',
       note: 'Span, area, MTOW, power, fuel and NACA 2412 section follow Cessna 172S published data; tail, drag-area and propeller values are estimates.',
       wingMount: 'high', struts: true, 
       span: 11.0, area: 16.17, taper: 0.687, washoutDeg: -3.0, incidenceDeg: 1.5,
