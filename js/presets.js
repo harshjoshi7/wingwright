@@ -3,6 +3,7 @@
  * data (POH / type-certificate level figures); the others are illustrative
  * class examples, not data for any specific type.
  * All values SI: m, m^2, kg, W, g/kWh, deg where named *Deg.
+ * wingMount and struts only change the 3D drawing, not the physics.
  */
 (function (root) {
   'use strict';
@@ -10,6 +11,7 @@
     trainer4: {
       name: 'Four-seat high-wing trainer (C172S-class)',
       note: 'Span, area, MTOW, power, fuel and NACA 2412 section follow Cessna 172S published data; tail, drag-area and propeller values are estimates.',
+      wingMount: 'high', struts: true, 
       span: 11.0, area: 16.17, taper: 0.687, washoutDeg: -3.0, incidenceDeg: 1.5,
       naca: '2412', a0: 5.97, clmax: 1.55, flapDCLmax: 0.6,
       xWing: 2.59, fusLength: 8.28, fusWidth: 1.12,
@@ -23,6 +25,7 @@
     trainer2: {
       name: 'Two-seat high-wing trainer (C152-class)',
       note: 'Illustrative two-seat trainer with roughly C152-class size, weight and power.',
+      wingMount: 'high', struts: true, 
       span: 10.17, area: 14.9, taper: 0.69, washoutDeg: -3.0, incidenceDeg: 1.5,
       naca: '2412', a0: 5.97, clmax: 1.55, flapDCLmax: 0.6,
       xWing: 2.35, fusLength: 7.3, fusWidth: 1.0,
@@ -36,6 +39,7 @@
     motorglider: {
       name: 'Touring motor-glider (illustrative)',
       note: 'Illustrative high-aspect-ratio touring motor-glider; not data for any specific type.',
+      wingMount: 'low', struts: false, 
       span: 16.6, area: 15.0, taper: 0.45, washoutDeg: -2.0, incidenceDeg: 1.0,
       naca: '4412', a0: 6.0, clmax: 1.6, flapDCLmax: 0.3,
       xWing: 2.45, fusLength: 7.6, fusWidth: 0.95,
@@ -49,6 +53,7 @@
     tourer: {
       name: 'Fast retractable tourer (illustrative)',
       note: 'Illustrative six-seat retractable-gear single (Bonanza-class size and power); not data for any specific type.',
+      wingMount: 'low', struts: false, 
       span: 10.2, area: 16.8, taper: 0.5, washoutDeg: -3.0, incidenceDeg: 1.0,
       naca: '2415', a0: 5.95, clmax: 1.5, flapDCLmax: 0.7,
       xWing: 2.9, fusLength: 8.4, fusWidth: 1.15,

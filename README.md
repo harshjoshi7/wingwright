@@ -1,18 +1,22 @@
 # Wingwright
 
-A light-aircraft modification bench in the browser. Start from a baseline aircraft, change the wing, tail, mass, engine, propeller or cruise condition, and see how stall speed, climb, ceiling, range, endurance and pitch stability move. Every result is shown next to the baseline value with the change.
+A light-aircraft modification bench in the browser. Start from a baseline aircraft, change the wing, tail, mass, engine, propeller or cruise condition, and watch a 3D model of the aircraft reshape while stall speed, climb, ceiling, range, endurance and pitch stability update. Every result is shown next to the baseline value with the change.
 
 Live: https://harshjoshi7.github.io/wingwright/
 
-It is plain HTML, CSS and JavaScript with no build step and no dependencies. All calculations run in the page.
+It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view. All calculations run in the page.
 
 ## What it shows
 
-- **Plan view:** the modified aircraft drawn to scale over a dashed outline of the baseline, with the mean aerodynamic chord, centre of gravity, neutral point and static margin.
+- **3D view:** a procedural model built from the inputs, with NACA wing and tail sections, taper, twist, fuselage, fin, propeller, gear and struts. You can orbit, zoom and pan, or jump to 3/4, top, side and front views. The wing can be coloured by local c_l / c_l,max at cruise or at stall onset, so you can see where it stalls first. A dashed teal outline shows the baseline aircraft, and CG and neutral-point markers drop to the ground with labels.
+- **Live readout cards** over the 3D view: stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. Flags for envelope or stability problems appear at the top.
+- **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
 - **Datasheet:** about 45 quantities (aerodynamics, cruise, envelope, range and endurance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.
 - **Charts:** power required and available against speed, best rate of climb against altitude, the drag polar with the maximum-L/D tangent, and section lift along the span at stall onset. The last chart shows where the wing stalls first.
 - **Drag buildup:** each component's drag area, D/q, and its share of C_D0.
 - **Flags:** unstable or very nose-heavy CG, cruise below or near stall, too little power, tip stall, Mach above 0.4, and no climb at sea level.
+
+The 3D model is a visual aid. Its fuselage shape, canopy, dihedral, wing position (high or low), struts, gear layout and propeller are drawn for illustration and do not feed the physics. Only the inputs listed in the modifications panel do.
 
 Starting aircraft: a four-seat high-wing trainer based on published Cessna 172S figures, plus three illustrative class examples (two-seat trainer, touring motor-glider, fast retractable tourer). The illustrative ones are not data for any real type.
 
@@ -89,14 +93,16 @@ Passing these checks shows that the equations are implemented correctly and agre
 
 ## Run locally
 
-Open `index.html` in a browser, or serve the folder with any static server. To check the physics, run:
+Serve the folder with any static web server (for example `npx serve .` or `python -m http.server`) and open it in a browser with WebGL. Opening `index.html` straight from disk does not work, because browsers block ES modules from `file://` pages. To check the physics, run:
 
 ```
 node tests/validate.js
 ```
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/charts.js` the SVG charts, `js/app.js` the interface, and `tests/validate.js` the validation.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/app.js` the interface, `tests/validate.js` the validation, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 
-Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Wingwright is an independent implementation. Its code, text and design are its own, and it uses different methods: lifting-line theory, critical-section stall, a momentum-theory propeller and baseline-versus-modified comparison.
+Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a momentum-theory propeller and baseline-versus-modified comparison.
+
+3D rendering uses [three.js](https://github.com/mrdoob/three.js) (MIT licence, copyright the three.js authors).

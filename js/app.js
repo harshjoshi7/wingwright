@@ -1,4 +1,6 @@
-/* Wingwright UI: inputs, datasheet, plan view and charts. */
+/* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
+import { createScene } from './scene3d.js';
+
 (function () {
   'use strict';
   const W = window.WW, PRESETS = window.WW_PRESETS, C = window.WWChart;
@@ -62,7 +64,7 @@
   let baseResult = null;
   const inputs = {};
 
-  function clone(o) { const c = {}; FIELDS.forEach((f) => { c[f.k] = o[f.k]; }); return c; }
+  function clone(o) { const c = { ...o }; delete c.name; delete c.note; return c; }
   function fmtNum(v, d) { return Number.isFinite(v) ? v.toFixed(d) : '—'; }
   function display(f, v) { return f.text ? v : +(v / (f.scale || 1)).toFixed(6); }
 
@@ -79,12 +81,15 @@
       row.innerHTML = `<label for="${id}">${f.label}${f.unit ? ` <span class="unit">(${f.unit})</span>` : ''}</label>` +
         `<input id="${id}" ${f.text ? 'type="text" maxlength="4" inputmode="numeric" pattern="[0-9]{4}"' :
           `type="number" min="${f.min}" max="${f.max}" step="${f.step}"`}>` +
+        (f.text ? '' : `<input type="range" aria-label="${f.label}" min="${f.min}" max="${f.max}" step="${f.step}" tabindex="-1">`) +
         `<div class="meta"><span class="basev"></span><span class="chip"></span></div>`;
       det.appendChild(row);
       const inp = row.querySelector('input');
-      inputs[f.k] = { inp, f, basev: row.querySelector('.basev'), chip: row.querySelector('.chip') };
+      const rng = row.querySelector('input[type=range]');
+      inputs[f.k] = { inp, rng, f, basev: row.querySelector('.basev'), chip: row.querySelector('.chip') };
       inp.addEventListener('input', () => onEdit(f, inp, false));
       inp.addEventListener('change', () => onEdit(f, inp, true));
+      if (rng) rng.addEventListener('input', () => { inp.value = rng.value; onEdit(f, inp, true); });
     });
     form.appendChild(det);
   });
@@ -99,6 +104,7 @@
     baseline = clone(PRESETS[presetKey]);
     current = clone(baseline);
     baseResult = null;
+    document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === 'iso'));
     syncInputs(); schedule();
   });
   document.getElementById('btn-rebase').addEventListener('click', () => {
@@ -126,6 +132,7 @@
     inp.classList.toggle('invalid', clamped !== raw && !commit);
     if (commit && clamped !== raw) { inp.value = clamped; inp.classList.remove('invalid'); }
     current[f.k] = clamped * (f.scale || 1);
+    if (inputs[f.k].rng) inputs[f.k].rng.value = clamped;
     updateMeta(f.k); schedule();
   }
 
@@ -146,6 +153,7 @@
     FIELDS.forEach((f) => {
       const { inp } = inputs[f.k];
       inp.value = display(f, current[f.k]);
+      if (inputs[f.k].rng) inputs[f.k].rng.value = display(f, current[f.k]);
       inp.classList.remove('invalid');
       updateMeta(f.k);
     });
@@ -166,24 +174,45 @@
       return;
     }
     showWarnings(res.warnings);
-    drawPlanform(res, baseResult);
+    drawKpis(res, baseResult);
+    if (scene) scene.update(current, res, baseline, baseResult, presetKey);
+    const n = FIELDS.filter((f) => (f.text ? baseline[f.k] !== current[f.k] : Math.abs(baseline[f.k] - current[f.k]) > 1e-9 * Math.max(1, Math.abs(baseline[f.k])))).length;
+    document.getElementById('modcount').textContent = n ? n + (n === 1 ? ' change' : ' changes') : '';
     drawDatasheet(res, baseResult);
     drawDragTable(res, baseResult);
     drawCharts(res, baseResult);
   }
 
   function showWarnings(list) {
-    const box = document.getElementById('warnings');
+    const box = document.getElementById('status');
     box.innerHTML = '';
-    if (!list.length) {
+    const items = list.length ? list : [{ level: 'ok', text: 'Nominal: no envelope or stability flags' }];
+    items.forEach((w) => {
       const d = document.createElement('div');
-      d.className = 'warn-item ok'; d.textContent = 'No envelope or stability flags for this configuration.';
-      box.appendChild(d); return;
-    }
-    list.forEach((w) => {
-      const d = document.createElement('div');
-      d.className = 'warn-item ' + w.level; d.textContent = w.text; box.appendChild(d);
+      d.className = 'flag ' + w.level; d.textContent = w.text; box.appendChild(d);
     });
+  }
+
+  // HUD cards: [label, value fn, unit, digits, better, secondary fn]
+  const KPIS = [
+    ['Clean stall speed', (r) => r.envSL.vsEAS / KT, 'KEAS', 1, -1, (r) => (r.envSL.vsEAS).toFixed(1) + ' m/s'],
+    ['Max climb, sea level', (r) => r.envSL.rocMax * FPM, 'ft/min', 0, 1, (r) => r.envSL.rocMax.toFixed(2) + ' m/s'],
+    ['Cruise L/D', (r) => r.cruise.LD, '', 2, 1, (r) => 'C_L ' + r.cruise.CL.toFixed(3) + ' · C_D ' + r.cruise.CD.toFixed(4)],
+    ['Range at cruise', (r) => r.range.rangeCruise / 1852, 'nm', 0, 1, (r) => (r.range.rangeCruise / 1000).toFixed(0) + ' km'],
+    ['Service ceiling', (r) => r.ceil.service / FT, 'ft', 0, 1, (r) => Math.round(r.ceil.service).toLocaleString() + ' m'],
+    ['Static margin', (r) => r.model.stab.SM * 100, '% MAC', 1, 0, (r) => 'NP ' + r.model.stab.xNp.toFixed(2) + ' m'],
+  ];
+  function drawKpis(r, rb) {
+    document.getElementById('kpis').innerHTML = KPIS.map(([k, f, u, d, better, sec]) => {
+      const v = f(r), vb = f(rb), diff = v - vb;
+      let cls = '', txt = sec(r);
+      if (Number.isFinite(diff) && Math.abs(diff) >= Math.pow(10, -d) / 2) {
+        cls = better ? (diff * better > 0 ? 'good' : 'bad') : '';
+        txt = (diff > 0 ? '▲ +' : '▼ −') + Math.abs(diff).toFixed(d) + ' vs base';
+      }
+      const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? '> 39,000' : '—');
+      return `<div class="kpi"><div class="k">${k}</div><div class="v">${vs}<small>${u}</small></div><div class="d ${cls}">${txt}</div></div>`;
+    }).join('');
   }
 
   // ------------------------------------------------------------ datasheet
@@ -287,93 +316,6 @@
     document.getElementById('dragtable').innerHTML = h + '</tbody>';
   }
 
-  // ------------------------------------------------------------- plan view
-  function planGeom(a, r) {
-    const g = r.model.geom;
-    return { a, g, xNp: r.model.stab.xNp, SM: r.model.stab.SM };
-  }
-  function drawPlanform(r, rb) {
-    const svg = document.getElementById('planform');
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const P = planGeom(current, r), B = planGeom(baseline, rb);
-    const halfSpan = Math.max(P.a.span, B.a.span) / 2;
-    const xMax = Math.max(P.a.fusLength, B.a.fusLength, P.a.xWing + P.a.hArm + 0.6, B.a.xWing + B.a.hArm + 0.6);
-    const pad = 0.9;
-    const vbW = 2 * halfSpan + 2 * pad, vbH = xMax + 1.6;
-    const s = 60; // px per metre in viewBox units
-    svg.setAttribute('viewBox', `0 0 ${(vbW * s).toFixed(0)} ${(vbH * s).toFixed(0)}`);
-    const X = (y) => (y + halfSpan + pad) * s;   // spanwise -> svg x
-    const Y = (x) => (x + 0.5) * s;              // longitudinal -> svg y (nose up)
-    const el = C.el;
-
-    const fuselagePath = (a) => {
-      const L = a.fusLength, w = a.fusWidth / 2, pts = [];
-      const N = 40;
-      for (let i = 0; i <= N; i++) {
-        const t = i / N, x = t * L;
-        let half;
-        if (t < 0.18) half = w * Math.sqrt(1 - Math.pow(1 - t / 0.18, 2));
-        else if (t < 0.45) half = w;
-        else half = w * (1 - 0.82 * Math.pow((t - 0.45) / 0.55, 1.2));
-        pts.push([half, x]);
-      }
-      const right = pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`);
-      const left = pts.slice().reverse().map((p) => `${X(-p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`);
-      return 'M' + right.concat(left).join(' L') + ' Z';
-    };
-    const surfacePath = (xqc, cr, ct, halfb) => {
-      const pts = [[-halfb, xqc - ct / 4], [0, xqc - cr / 4], [halfb, xqc - ct / 4],
-        [halfb, xqc + 3 * ct / 4], [0, xqc + 3 * cr / 4], [-halfb, xqc + 3 * ct / 4]];
-      return 'M' + pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' L') + ' Z';
-    };
-    const tailChords = (a) => { const lam = 0.6, cr = 2 * a.hArea / (a.hSpan * (1 + lam)); return { cr, ct: lam * cr }; };
-
-    // baseline ghost
-    const tb = tailChords(B.a);
-    el('path', { d: fuselagePath(B.a), class: 'ghost' }, svg);
-    el('path', { d: surfacePath(B.a.xWing, B.g.cr, B.g.ct, B.a.span / 2), class: 'ghost' }, svg);
-    el('path', { d: surfacePath(B.a.xWing + B.a.hArm, tb.cr, tb.ct, B.a.hSpan / 2), class: 'ghost' }, svg);
-
-    // modified aircraft
-    const tc = tailChords(P.a);
-    el('path', { d: surfacePath(P.a.xWing + P.a.hArm, tc.cr, tc.ct, P.a.hSpan / 2), class: 'surf' }, svg);
-    el('path', { d: fuselagePath(P.a), class: 'fus' }, svg);
-    el('path', { d: surfacePath(P.a.xWing, P.g.cr, P.g.ct, P.a.span / 2), class: 'surf' }, svg);
-    el('line', { x1: X(-P.a.span / 2), x2: X(P.a.span / 2), y1: Y(P.a.xWing), y2: Y(P.a.xWing), class: 'qc' }, svg);
-    // fin (seen edge-on from above)
-    const fx = P.a.xWing + P.a.hArm, fc = P.a.vArea / P.a.vHeight;
-    el('line', { x1: X(0), x2: X(0), y1: Y(fx - 0.45 * fc), y2: Y(fx + 0.75 * fc), stroke: '#1f2a33', 'stroke-width': 3 }, svg);
-
-    // MAC bar on right wing
-    const yM = P.g.yMac, xLeMac = P.a.xWing - P.g.mac / 4;
-    el('line', { x1: X(yM), x2: X(yM), y1: Y(xLeMac), y2: Y(xLeMac + P.g.mac), class: 'mac' }, svg);
-    el('text', { x: X(yM) + 8, y: Y(xLeMac + P.g.mac) + 16, class: 'lbl' }, svg).textContent = `MAC ${P.g.mac.toFixed(2)} m`;
-
-    // span dimension
-    const yd = Y(-0.15);
-    el('path', { d: `M${X(-P.a.span / 2)},${yd - 6} V${yd + 6} M${X(P.a.span / 2)},${yd - 6} V${yd + 6} M${X(-P.a.span / 2)},${yd} H${X(P.a.span / 2)}`, class: 'dim' }, svg);
-    el('text', { x: X(P.a.span * 0.25), y: yd - 6, class: 'dimtext', 'text-anchor': 'middle' }, svg).textContent = `b = ${P.a.span.toFixed(2)} m`;
-
-    // CG and NP symbols, drawn at the left of the fuselage with leader lines
-    const cgY = Y(P.a.xCg), npY = Y(P.xNp), lx = X(-P.a.fusWidth / 2) - 18;
-    const r0 = 7;
-    el('circle', { cx: X(0), cy: cgY, r: r0, class: 'cg-b' }, svg);
-    el('path', { d: `M${X(0)},${cgY} L${X(0) + r0},${cgY} A${r0},${r0} 0 0 1 ${X(0)},${cgY + r0} Z M${X(0)},${cgY} L${X(0) - r0},${cgY} A${r0},${r0} 0 0 1 ${X(0)},${cgY - r0} Z`, class: 'cg-a' }, svg);
-    el('path', { d: `M${X(0) - 7},${npY - 6} L${X(0) + 7},${npY - 6} L${X(0)},${npY + 6} Z`, class: 'np' }, svg);
-    el('line', { x1: X(0) - 10, x2: lx, y1: cgY, y2: cgY, class: 'dim' }, svg);
-    el('line', { x1: X(0) - 10, x2: lx, y1: npY, y2: npY, class: 'dim' }, svg);
-    const bot = Math.max(cgY, npY);
-    el('text', { x: lx - 4, y: cgY + (cgY <= npY ? -4 : 14), class: 'lbl', 'text-anchor': 'end' }, svg).textContent = `CG ${P.a.xCg.toFixed(2)} m`;
-    el('text', { x: lx - 4, y: npY + (npY > cgY ? 14 : -4), class: 'lbl', 'text-anchor': 'end' }, svg).textContent = `NP ${P.xNp.toFixed(2)} m`;
-    el('text', { x: lx - 4, y: bot + 30, class: 'dimtext', 'text-anchor': 'end' }, svg).textContent = `static margin ${(P.SM * 100).toFixed(1)} % MAC`;
-
-    // scale bar
-    const sy = Y(xMax + 0.6);
-    el('path', { d: `M${X(halfSpan - 1)},${sy} H${X(halfSpan)} M${X(halfSpan - 1)},${sy - 5} V${sy + 5} M${X(halfSpan)},${sy - 5} V${sy + 5}`, class: 'dim' }, svg);
-    el('text', { x: X(halfSpan - 0.5), y: sy - 8, class: 'dimtext', 'text-anchor': 'middle' }, svg).textContent = '1 m';
-    el('text', { x: X(-halfSpan), y: sy + 4, class: 'dimtext' }, svg).textContent = 'stations from nose · quarter-chord line dash-dot';
-  }
-
   // ---------------------------------------------------------------- charts
   function powerCurve(r, a) {
     const pts = { req: [], av: [] };
@@ -458,6 +400,19 @@
       legend: [{ cls: 's-mod', label: 'at stall onset' }, { cls: 's-thin', label: 'at cruise' }, { cls: 's-base', label: 'baseline at stall' }],
     });
   }
+
+  // ------------------------------------------------------------- 3D view
+  let scene = null;
+  try {
+    scene = createScene(document.getElementById('stage'), document.getElementById('labels'));
+  } catch (e) {
+    document.getElementById('stage').innerHTML = '<p class="fine" style="padding:80px 20px;text-align:center">3D view unavailable (WebGL could not start). All numbers below still work.</p>';
+  }
+  const segOn = (sel, btn) => document.querySelectorAll(sel).forEach((b) => b.classList.toggle('on', b === btn));
+  document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { segOn('[data-view]', b); scene && scene.setView(b.dataset.view); }));
+  document.querySelectorAll('[data-lift]').forEach((b) => b.addEventListener('click', () => { segOn('[data-lift]', b); scene && scene.setOption('liftMode', b.dataset.lift); }));
+  document.getElementById('opt-ghost').addEventListener('change', (e) => scene && scene.setOption('ghost', e.target.checked));
+  document.getElementById('opt-markers').addEventListener('change', (e) => scene && scene.setOption('markers', e.target.checked));
 
   // ------------------------------------------------------------------- go
   syncInputs();
