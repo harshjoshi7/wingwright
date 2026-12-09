@@ -1,0 +1,151 @@
+:root {
+  --paper: #f4f0e6;
+  --paper-2: #fbf9f3;
+  --ink: #1f2a33;
+  --ink-2: #4d5a64;
+  --ink-3: #7d8790;
+  --rule: #cfc7b6;
+  --rule-2: #e4ddcf;
+  --mod: #c2410c;      /* vermilion: modified aircraft */
+  --base: #557089;     /* slate blue: baseline */
+  --good: #2f7a3f;
+  --bad: #b42318;
+  --warn: #9a6700;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  margin: 0; color: var(--ink); font: 14px/1.45 var(--sans);
+  background:
+    linear-gradient(var(--rule-2) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--rule-2) 1px, transparent 1px) 0 0 / 24px 24px,
+    var(--paper);
+}
+a { color: var(--mod); }
+button, select, input { font: inherit; color: inherit; }
+
+/* ---------- title block */
+.titleblock {
+  display: flex; flex-wrap: wrap; align-items: stretch; justify-content: space-between;
+  border-bottom: 2px solid var(--ink); background: var(--paper-2);
+}
+.tb-name { padding: 12px 20px; border-right: 1px solid var(--ink); }
+.tb-name h1 { margin: 0; font: 600 26px/1.1 var(--serif); letter-spacing: 0.02em; }
+.tb-name p { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; }
+.tb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 20px; }
+.tb-field { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
+.tb-field select {
+  border: 1px solid var(--ink); background: #fff; padding: 6px 8px; border-radius: 0; max-width: 320px;
+}
+.titleblock button {
+  border: 1px solid var(--ink); background: transparent; padding: 6px 12px; cursor: pointer; border-radius: 0;
+}
+.titleblock button:hover { background: var(--ink); color: var(--paper-2); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--mod); outline-offset: 1px; }
+
+/* ---------- layout */
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; padding: 18px 20px; align-items: start; }
+.sheet { display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--paper-2); border: 1px solid var(--ink); margin: 0; padding: 12px 14px; min-width: 0; }
+.card figcaption, .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.card-title { font: 600 13px/1.2 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; }
+.fine { color: var(--ink-3); font-size: 12px; margin: 4px 0 0; }
+.key { font-size: 12px; color: var(--ink-2); display: inline-flex; gap: 6px; align-items: center; }
+.sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; }
+.sw-mod { border-color: var(--mod); }
+.sw-base { border-color: var(--base); border-top-style: dashed; margin-left: 8px; }
+
+/* ---------- plan view */
+#planform { width: 100%; height: auto; display: block; }
+#planform .fus { fill: #e9e3d6; stroke: var(--ink); stroke-width: 1.2; }
+#planform .surf { fill: rgba(194, 65, 12, 0.08); stroke: var(--mod); stroke-width: 1.6; }
+#planform .ghost { fill: none; stroke: var(--base); stroke-width: 1.2; stroke-dasharray: 5 4; }
+#planform .qc { stroke: var(--ink-3); stroke-width: 0.8; stroke-dasharray: 8 3 2 3; }
+#planform .dim { stroke: var(--ink-2); stroke-width: 0.8; fill: none; }
+#planform .dimtext { font: 12px var(--mono); fill: var(--ink-2); }
+#planform .lbl { font: 12px var(--sans); fill: var(--ink); }
+#planform .mac { stroke: var(--ink); stroke-width: 2.2; }
+#planform .np { fill: var(--ink); }
+#planform .cg-a { fill: var(--ink); }
+#planform .cg-b { fill: #fff; stroke: var(--ink); stroke-width: 1.2; }
+
+/* ---------- warnings */
+.warnings { display: grid; gap: 6px; }
+.warnings:empty { display: none; }
+.warn-item { border-left: 4px solid var(--warn); background: #fff8e6; padding: 7px 10px; font-size: 13px; }
+.warn-item.bad { border-left-color: var(--bad); background: #fdecea; }
+.warn-item.ok { border-left-color: var(--good); background: #edf7ef; }
+
+/* ---------- datasheet */
+.table-wrap { overflow-x: auto; }
+.datasheet { width: 100%; border-collapse: collapse; font-size: 13px; }
+.datasheet th, .datasheet td { padding: 5px 8px; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+.datasheet th:first-child, .datasheet td:first-child { text-align: left; white-space: normal; }
+.datasheet thead th { font-weight: 600; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); border-bottom: 1.5px solid var(--ink); }
+.datasheet tr.group td { font: 600 14px var(--serif); padding-top: 12px; border-bottom: 1px solid var(--ink); text-align: left; }
+.datasheet td.num { font-family: var(--mono); }
+.datasheet td.base { color: var(--base); }
+.datasheet td.mod { color: var(--ink); font-weight: 600; }
+.datasheet .alt { color: var(--ink-3); font-size: 11.5px; margin-left: 4px; font-weight: 400; }
+.datasheet .unit { color: var(--ink-3); font-size: 11.5px; }
+.delta { font-family: var(--mono); font-size: 12px; }
+.delta.good { color: var(--good); }
+.delta.bad { color: var(--bad); }
+.delta.flat { color: var(--ink-3); }
+.datasheet.compact td, .datasheet.compact th { padding: 4px 8px; }
+
+/* ---------- charts */
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--rule-2); stroke-width: 1; }
+.chart .frame { fill: none; stroke: var(--ink); stroke-width: 1; }
+.chart .tick { font: 11px var(--mono); fill: var(--ink-2); }
+.chart .axis-label { font: 12px var(--sans); fill: var(--ink); }
+.chart .note { font: 11px var(--sans); fill: var(--ink-2); }
+.chart .series { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.chart .s-mod { stroke: var(--mod); }
+.chart .s-mod2 { stroke: var(--ink); }
+.chart .s-base { stroke: var(--base); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.chart .s-base2 { stroke: var(--base); stroke-dasharray: 2 3; stroke-width: 1.5; }
+.chart .s-thin { stroke: var(--mod); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.chart .ref { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 4 3; }
+.chart .ref.limit { stroke: var(--bad); }
+.chart .mark { fill: var(--paper-2); stroke: var(--mod); stroke-width: 2; }
+.chart .mark.m-base { stroke: var(--base); }
+.chart .mark.m-ink { stroke: var(--ink); }
+
+/* ---------- modifications panel */
+.mods {
+  position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto;
+  background: var(--paper-2); border: 1px solid var(--ink); padding: 12px 14px;
+}
+.mods h2 { margin: 0; font: 600 18px var(--serif); }
+.mods details { border-top: 1px solid var(--ink); margin-top: 10px; padding-top: 6px; }
+.mods summary { cursor: pointer; font: 600 12.5px var(--sans); letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 0; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr) 96px; grid-template-rows: auto auto; column-gap: 8px; padding: 5px 0; border-bottom: 1px dotted var(--rule); }
+.field label { font-size: 13px; align-self: center; }
+.field input {
+  width: 100%; text-align: right; font-family: var(--mono); font-size: 13px;
+  border: 1px solid var(--rule); background: #fff; padding: 4px 6px; border-radius: 0;
+}
+.field input.changed { border-color: var(--mod); background: #fff4ee; }
+.field input.invalid { border-color: var(--bad); background: #fdecea; }
+.field .meta { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); }
+.field .meta .chip { font-family: var(--mono); color: var(--mod); }
+.mods .help { font-size: 12px; color: var(--ink-2); margin: 4px 0 2px; }
+
+.foot { padding: 6px 20px 24px; color: var(--ink-2); font-size: 12.5px; }
+
+@media (max-width: 980px) {
+  .bench { grid-template-columns: 1fr; padding: 12px; gap: 14px; }
+  .sheet { display: contents; }
+  .sheet > * { order: 4; min-width: 0; }
+  .sheet > .drawing { order: 1; }
+  .sheet > .warnings { order: 2; }
+  .mods { order: 3; position: static; max-height: none; }
+  .charts { grid-template-columns: 1fr; }
+  .tb-name { border-right: 0; }
+}

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wingwright · light-aircraft modification bench</title>
+  <meta name="description" content="Change a light aircraft's wing, tail, mass, engine or cruise condition and see how stall, climb, range and stability move against the unmodified baseline. Lifting-line aerodynamics in the browser.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="titleblock">
+    <div class="tb-name">
+      <h1>Wingwright</h1>
+      <p>Light-aircraft modification bench · lifting-line aerodynamics · ISA</p>
+    </div>
+    <div class="tb-controls">
+      <label class="tb-field">Start from
+        <select id="preset"></select>
+      </label>
+      <button type="button" id="btn-rebase" title="Use the current numbers as the new comparison baseline">Make baseline</button>
+      <button type="button" id="btn-reset" title="Discard modifications and return to the baseline">Undo all mods</button>
+    </div>
+  </header>
+
+  <main class="bench">
+    <section class="sheet" aria-label="Results">
+      <figure class="card drawing">
+        <figcaption>
+          <span class="card-title">Plan view</span>
+          <span class="key"><i class="sw sw-mod"></i>modified <i class="sw sw-base"></i>baseline</span>
+        </figcaption>
+        <svg id="planform" role="img" aria-label="Top view of the aircraft with centre of gravity and neutral point"></svg>
+        <p id="preset-note" class="fine"></p>
+      </figure>
+
+      <div id="warnings" class="warnings" aria-live="polite"></div>
+
+      <div class="card">
+        <div class="card-head"><span class="card-title">Datasheet</span><span class="fine">Δ shows the change from the baseline; green is an improvement.</span></div>
+        <div class="table-wrap"><table id="datasheet" class="datasheet"></table></div>
+      </div>
+
+      <div class="charts">
+        <figure class="card"><figcaption><span class="card-title">Power at cruise altitude</span></figcaption><svg id="ch-power" class="chart"></svg></figure>
+        <figure class="card"><figcaption><span class="card-title">Best rate of climb vs altitude</span></figcaption><svg id="ch-climb" class="chart"></svg></figure>
+        <figure class="card"><figcaption><span class="card-title">Drag polar at cruise Reynolds number</span></figcaption><svg id="ch-polar" class="chart"></svg></figure>
+        <figure class="card"><figcaption><span class="card-title">Section lift along the span</span></figcaption><svg id="ch-span" class="chart"></svg></figure>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="card-title">Parasite drag buildup at cruise</span></div>
+        <div class="table-wrap"><table id="dragtable" class="datasheet compact"></table></div>
+      </div>
+    </section>
+
+    <aside class="mods" aria-label="Modifications">
+      <h2>Modifications</h2>
+      <p class="fine">Edit any value. Out-of-range entries are clamped. Numbers in grey are the baseline.</p>
+      <form id="mods" autocomplete="off" onsubmit="return false"></form>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <p>Conceptual-design estimates only: not for flight planning or certification. Physics, sources and limits are in the <a href="https://github.com/harshjoshi7/wingwright#readme">README</a>.
+    Inspired by <a href="https://github.com/saxenatrishir9/planemod-pro">PlaneMod Pro</a> by Trishir Saxena.</p>
+  </footer>
+
+  <script src="js/physics.js"></script>
+  <script src="js/presets.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

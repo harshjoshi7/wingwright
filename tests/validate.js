@@ -1,0 +1,193 @@
+/*
+ * Wingwright validation script.  Run:  node tests/validate.js
+ * Compares the physics core with published reference values, closed-form
+ * solutions and independent unit checks. Exit code 1 on any failure.
+ */
+'use strict';
+const path = require('path');
+const W = require(path.join(__dirname, '..', 'js', 'physics.js'));
+const PRESETS = require(path.join(__dirname, '..', 'js', 'presets.js'));
+
+let pass = 0, fail = 0;
+const out = [];
+function check(group, name, got, want, tol, mode) {
+  const rel = mode !== 'abs';
+  const err = rel ? Math.abs(got - want) / Math.abs(want) : Math.abs(got - want);
+  const ok = Number.isFinite(got) && err <= tol;
+  ok ? pass++ : fail++;
+  out.push(`${ok ? 'PASS' : 'FAIL'}  [${group}] ${name}: got ${fmt(got)}, ref ${fmt(want)}, ` +
+    `${rel ? 'rel err ' + (err * 100).toFixed(3) + '%' : 'abs err ' + err.toExponential(2)} (tol ${rel ? +(tol * 100).toPrecision(3) + '%' : tol})`);
+}
+function truthy(group, name, cond, detail) {
+  cond ? pass++ : fail++;
+  out.push(`${cond ? 'PASS' : 'FAIL'}  [${group}] ${name}${detail ? ' (' + detail + ')' : ''}`);
+}
+function band(group, name, got, lo, hi, unit) {
+  const ok = got >= lo && got <= hi;
+  ok ? pass++ : fail++;
+  out.push(`${ok ? 'PASS' : 'FAIL'}  [${group}] ${name}: ${fmt(got)} ${unit || ''} within [${lo}, ${hi}]`);
+}
+function fmt(x) { return Math.abs(x) >= 1e4 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(5) : (+x.toPrecision(6)).toString(); }
+
+// -------------------------------------------------------------------- 1. ISA
+// Reference: ICAO Doc 7488/3 Standard Atmosphere / U.S. Standard Atmosphere 1976 tables (geopotential altitude).
+const isaRef = [
+  // h [m], T [K], p [Pa], rho [kg/m^3]
+  [0, 288.15, 101325, 1.22500],
+  [1000, 281.65, 89874.6, 1.11164],
+  [5000, 255.65, 54019.9, 0.736116],
+  [11000, 216.65, 22632.1, 0.363918],
+  [15000, 216.65, 12044.6, 0.193674],
+  [20000, 216.65, 5474.89, 0.0880349],
+];
+for (const [h, T, p, rho] of isaRef) {
+  const a = W.isa(h);
+  check('ISA', `T at ${h} m`, a.T, T, 1e-5);
+  check('ISA', `p at ${h} m`, a.p, p, 5e-5);
+  check('ISA', `rho at ${h} m`, a.rho, rho, 5e-5);
+}
+check('ISA', 'speed of sound at sea level', W.isa(0).a, 340.294, 1e-5);
+check('ISA', 'Sutherland viscosity at sea level', W.isa(0).mu, 1.7894e-5, 2e-4);
+check('ISA', 'speed of sound at 11 km', W.isa(11000).a, 295.070, 1e-5);
+
+// ------------------------------------------------------- 2. Thin-airfoil theory
+// Anderson, Fundamentals of Aerodynamics, Example 4.6: NACA 2412 zero-lift angle -2.077 deg.
+const af2412 = W.thinAirfoil('2412');
+check('Thin airfoil', 'NACA 2412 alpha_L0 [deg] (Anderson Ex. 4.6)', af2412.alphaL0 / W.DEG, -2.077, 0.002, 'abs');
+check('Thin airfoil', 'NACA 2412 c_l at 3 deg = 2pi(alpha - alpha_L0)', 2 * Math.PI * (3 * W.DEG - af2412.alphaL0), 0.5566, 0.001);
+// Independent check of Cm_c/4: direct midpoint integration in x of
+//   Cm_c/4 = -(pi/4)(A1 - A2), using dtheta = dx / sqrt(x(1-x)) form.
+(function () {
+  const m = 0.02, p = 0.4, n = 400000;
+  const dz = (x) => (x < p ? 2 * m / (p * p) * (p - x) : 2 * m / ((1 - p) * (1 - p)) * (p - x));
+  let A1 = 0, A2 = 0;
+  for (let i = 0; i < n; i++) {
+    const th = (i + 0.5) * Math.PI / n, x = (1 - Math.cos(th)) / 2;
+    A1 += dz(x) * Math.cos(th); A2 += dz(x) * Math.cos(2 * th);
+  }
+  A1 *= 2 / n; A2 *= 2 / n; // (2/pi) * (pi/n)
+  check('Thin airfoil', 'NACA 2412 Cm_c/4 vs independent midpoint integration', af2412.cmc4, Math.PI / 4 * (A2 - A1), 1e-4);
+})();
+check('Thin airfoil', 'NACA 0012 alpha_L0 is zero', W.thinAirfoil('0012').alphaL0, 0, 1e-12, 'abs');
+check('Thin airfoil', 'NACA 4412 alpha_L0 = 2 x NACA 2412 (linear in camber)', W.thinAirfoil('4412').alphaL0, 2 * af2412.alphaL0, 1e-9);
+truthy('Thin airfoil', 'invalid code "2012" (camber with p = 0) rejected', W.parseNaca('2012') === null);
+
+// --------------------------------------------------------- 3. Lifting line
+// (a) Elliptic planform: exact LLT result e = 1 and CL_alpha = a0 / (1 + a0/(pi AR)) (Anderson Sec. 5.3.1).
+(function () {
+  const b = 10, S = 12.5, a0 = 2 * Math.PI, AR = b * b / S, c0 = 4 * S / (Math.PI * b);
+  const llt = W.liftingLine({ span: b, area: S, a0, alphaL0: -2 * W.DEG, twist: 0, chord: (e) => c0 * Math.sqrt(1 - e * e), N: 40 });
+  check('Lifting line', 'elliptic wing CL_alpha = a0/(1+a0/(pi AR))', llt.CLalpha, a0 / (1 + a0 / (Math.PI * AR)), 1e-6);
+  check('Lifting line', 'elliptic wing span efficiency e = 1', llt.spanEff(0.5), 1, 1e-6);
+  check('Lifting line', 'elliptic wing CDi = CL^2/(pi AR)', llt.CDiFromCL(0.8), 0.64 / (Math.PI * AR), 1e-6);
+  // Elliptic lift => constant section cl along the span
+  const al = llt.alphaForCL(0.6);
+  check('Lifting line', 'elliptic wing: section cl uniform (root vs 80 % span)', llt.sectionCl(al, 0.8), llt.sectionCl(al, 0.05), 1e-6);
+})();
+// (b) Rectangular wing AR 6, a0 = 2pi: induced-drag factor delta from Anderson Fig. 5.20 (approx. 0.05, read from graph).
+(function () {
+  const b = 6, S = 6, a0 = 2 * Math.PI;
+  const llt = W.liftingLine({ span: b, area: S, a0, alphaL0: 0, twist: 0, chord: () => 1, N: 60 });
+  const delta = 1 / llt.spanEff(0.5) - 1;
+  band('Lifting line', 'rectangular AR 6 delta (Anderson Fig. 5.20, graph reading ~0.05)', delta, 0.03, 0.07);
+  check('Lifting line', 'rectangular AR 6 CL_alpha vs Helmbold formula (cross-method, 3 %)', llt.CLalpha, W.helmbold(6, a0), 0.03);
+  // Taper ratio near 0.3-0.4 gives the smallest induced drag for an untwisted wing (Anderson Fig. 5.20)
+  const dOf = (lam) => {
+    const cr = 2 * S / (b * (1 + lam));
+    const l = W.liftingLine({ span: b, area: S, a0, alphaL0: 0, twist: 0, chord: (e) => cr * (1 - (1 - lam) * e), N: 60 });
+    return 1 / l.spanEff(0.5) - 1;
+  };
+  const d35 = dOf(0.35), d10 = dOf(1.0), d15 = dOf(0.15);
+  truthy('Lifting line', 'delta(taper 0.35) < delta(taper 1.0) and < delta(taper 0.15)', d35 < d10 && d35 < d15,
+    `delta 0.15/0.35/1.0 = ${d15.toFixed(4)}/${d35.toFixed(4)}/${d10.toFixed(4)}`);
+  // Grid convergence
+  const l40 = W.liftingLine({ span: b, area: S, a0, alphaL0: 0, twist: 0, chord: () => 1, N: 40 });
+  const l80 = W.liftingLine({ span: b, area: S, a0, alphaL0: 0, twist: 0, chord: () => 1, N: 80 });
+  check('Lifting line', 'grid convergence CL_alpha N=40 vs N=80', l40.CLalpha, l80.CLalpha, 1e-3);
+})();
+// (c) Washout moves the stall inboard (qualitative textbook behaviour)
+(function () {
+  const base = { ...PRESETS.trainer4 };
+  const m0 = W.buildModel({ ...base, washoutDeg: 0 });
+  const m3 = W.buildModel({ ...base, washoutDeg: -4 });
+  truthy('Lifting line', 'washout moves first-stall station inboard', m3.stall.eta <= m0.stall.eta,
+    `eta untwisted ${m0.stall.eta.toFixed(2)}, 4 deg washout ${m3.stall.eta.toFixed(2)}`);
+})();
+
+// ------------------------------------------------------- 4. Skin friction
+// Prandtl-Schlichting 0.455/(log10 Re)^2.58 compared with the independent Karman-Schoenherr
+// relation 0.242/sqrt(Cf) = log10(Re Cf) (both in Schlichting, Boundary-Layer Theory); they agree to ~2 %.
+function schoenherr(Re) {
+  let cf = 0.003;
+  for (let i = 0; i < 200; i++) cf = Math.pow(0.242 / Math.log10(Re * cf), 2);
+  return cf;
+}
+for (const Re of [1e6, 1e7, 1e8]) {
+  check('Skin friction', `Cf turbulent Re = ${Re.toExponential(0)} vs Karman-Schoenherr`, W.cfTurbulent(Re, 0), schoenherr(Re), 0.03);
+}
+check('Skin friction', 'Torenbeek fuselage wetted area tends to pi D L for slender body', W.fuselageWetted(100, 1) / (Math.PI * 100), 1, 0.015);
+
+// ---------------------------------------- 5. Performance numerics vs closed form
+// Anderson, Introduction to Flight, "CP-1" light aircraft: b = 35.8 ft, S = 174 ft^2,
+// W = 2950 lb, CD0 = 0.025, e = 0.8.  Published (L/D)max = 13.6.
+(function () {
+  const ft = 0.3048, lbf = 4.4482216;
+  const b = 35.8 * ft, S = 174 * ft * ft, Wt = 2950 * lbf, CD0 = 0.025, e = 0.8;
+  const AR = b * b / S, K = 1 / (Math.PI * e * AR), rho = W.isa(0).rho;
+  const D = (V) => { const q = 0.5 * rho * V * V, CL = Wt / (q * S); return q * S * (CD0 + K * CL * CL); };
+  const md = W.goldenMin(D, 15, 120, 1e-6);
+  check('Performance', 'CP-1 (L/D)max (Anderson: 13.6)', Wt / md.f, 13.6, 0.005);
+  check('Performance', 'CP-1 V at min drag vs sqrt(2W/(rho S) sqrt(K/CD0))', md.x, Math.sqrt(2 * Wt / (rho * S) * Math.sqrt(K / CD0)), 1e-4);
+  const mp = W.goldenMin((V) => D(V) * V, 15, 120, 1e-6);
+  check('Performance', 'V at min power = V_md / 3^(1/4)', mp.x, md.x / Math.pow(3, 0.25), 1e-4);
+  const clmp = Wt / (0.5 * rho * mp.x * mp.x * S);
+  check('Performance', 'CL at min power = sqrt(3 CD0 / K)', clmp, Math.sqrt(3 * CD0 / K), 1e-4);
+})();
+
+// ------------------------------------------------------------ 6. Propulsion
+check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1e-12, 'abs');
+(function () {
+  const P = 100e3, rho = 1.225, D = 1.9, A = Math.PI * D * D / 4;
+  const pr = W.propeller(P, 1e-6, rho, D, 1.0);
+  check('Propulsion', 'actuator disk static thrust T = (2 rho A P^2)^(1/3)', pr.T, Math.cbrt(2 * rho * A * P * P), 1e-4);
+  const fast = W.propeller(P, 120, rho, D, 0.85);
+  truthy('Propulsion', 'efficiency approaches profile factor at high speed', fast.eta < 0.85 && fast.eta > 0.8, 'eta = ' + fast.eta.toFixed(4));
+  // ideal efficiency also equals 2 / (1 + sqrt(1 + T/(q A))) (Glauert form of momentum theory)
+  const V = 50, pi = W.propeller(P, V, rho, D, 1.0), q = 0.5 * rho * V * V;
+  check('Propulsion', 'ideal efficiency matches 2/(1+sqrt(1+T/(qA)))', pi.eta, 2 / (1 + Math.sqrt(1 + pi.T / (q * A))), 1e-6);
+})();
+
+// ------------------------------------------------- 7. Breguet unit consistency
+// SI computation vs the same case in US units: c = 0.4505 lb/(hp h) = 274 g/kWh.
+(function () {
+  const eta = 0.8, LD = 10, ratio = 1.1;
+  const cSI = 274 / 3.6e9;                                   // kg/J
+  const R_SI = eta / (W.G0 * cSI) * LD * Math.log(ratio);    // m
+  const cUS = (274 / 1000 / 0.45359237) / (1 / 0.745699872) / (550 * 3600); // lb/(hp h) -> 1/ft
+  const R_US = eta / cUS * LD * Math.log(ratio) * 0.3048;    // m
+  check('Breguet', 'prop range SI vs US-unit evaluation', R_SI, R_US, 1e-6);
+})();
+
+// --------------------------------- 8. Whole-aircraft sanity bands (not validation)
+// Cessna 172S POH: VS1 48 KCAS, max ROC 730 ft/min at SL, service ceiling 14,000 ft,
+// cruise ~120 KTAS at 8,000 ft on ~75 % power. Bands are wide on purpose: the model
+// is a conceptual estimate and is known to be optimistic in climb (see README).
+(function () {
+  const r = W.analyse(PRESETS.trainer4);
+  const kt = 0.514444;
+  band('C172S sanity', 'clean stall speed EAS', r.envSL.vsEAS / kt, 45, 60, 'kt');
+  band('C172S sanity', 'cruise CD0', r.cruise.cd0, 0.025, 0.035);
+  band('C172S sanity', 'cruise power, % of rated', r.cruise.powerFracRated * 100, 55, 85, '%');
+  band('C172S sanity', 'max rate of climb at SL (POH 730 ft/min; model optimistic)', r.envSL.rocMax * 196.85, 600, 1200, 'ft/min');
+  band('C172S sanity', 'service ceiling (POH 14,000 ft; model optimistic)', r.ceil.service / 0.3048, 12000, 21000, 'ft');
+  band('C172S sanity', 'static margin', r.model.stab.SM, 0.05, 0.35);
+  for (const k of Object.keys(PRESETS)) {
+    const a = W.analyse(PRESETS[k]);
+    const vals = [a.cruise.LD, a.envSL.rocMax, a.range.rangeMax, a.range.enduranceMax, a.model.stab.SM, a.ceil.service];
+    truthy('Robustness', `preset ${k}: all key outputs finite`, vals.every(Number.isFinite));
+  }
+})();
+
+console.log(out.join('\n'));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

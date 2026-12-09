@@ -1,0 +1,461 @@
+/*
+ * Wingwright physics core.
+ * Pure functions, strict SI internally (m, m^2, kg, N, W, Pa, K, s, rad).
+ * Runs in the browser (window.WW) and in Node (module.exports) for validation.
+ */
+(function (root) {
+  'use strict';
+
+  // ---------------------------------------------------------------- constants
+  const G0 = 9.80665;          // standard gravity, m/s^2
+  const R_AIR = 287.05287;     // specific gas constant of air, J/(kg K)
+  const GAMMA = 1.4;
+  const T0 = 288.15;           // ISA sea-level temperature, K
+  const P0 = 101325;           // ISA sea-level pressure, Pa
+  const RHO0 = P0 / (R_AIR * T0);
+  const LAPSE = -0.0065;       // troposphere lapse rate, K/m
+  const H_TROP = 11000;        // tropopause (geopotential), m
+  const H_MAX = 20000;         // top of model, m
+  const T11 = T0 + LAPSE * H_TROP;
+  const P11 = P0 * Math.pow(T11 / T0, -G0 / (LAPSE * R_AIR));
+  const DEG = Math.PI / 180;
+
+  // ------------------------------------------------------------ ISA atmosphere
+  /** ICAO / US-1976 standard atmosphere, geopotential altitude h in m (0..20 km). */
+  function isa(h) {
+    if (!(h >= -500 && h <= H_MAX)) throw new RangeError('ISA altitude out of range: ' + h);
+    let T, p;
+    if (h <= H_TROP) {
+      T = T0 + LAPSE * h;
+      p = P0 * Math.pow(T / T0, -G0 / (LAPSE * R_AIR));
+    } else {
+      T = T11;
+      p = P11 * Math.exp(-G0 * (h - H_TROP) / (R_AIR * T11));
+    }
+    const rho = p / (R_AIR * T);
+    const mu = 1.458e-6 * Math.pow(T, 1.5) / (T + 110.4); // Sutherland
+    const a = Math.sqrt(GAMMA * R_AIR * T);
+    return { h, T, p, rho, mu, a, sigma: rho / RHO0 };
+  }
+
+  // ------------------------------------------------- NACA 4-digit thin airfoil
+  function parseNaca(code) {
+    const s = String(code).trim();
+    if (!/^\d{4}$/.test(s)) return null;
+    const m = +s[0] / 100, p = +s[1] / 10, t = +s.slice(2) / 100;
+    if (m > 0 && (p <= 0 || p >= 1)) return null;
+    if (t < 0.04 || t > 0.3) return null;
+    return { code: s, m, p, t };
+  }
+
+  function simpson(f, a, b, n) {
+    if (n % 2) n++;
+    const h = (b - a) / n;
+    let s = f(a) + f(b);
+    for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2);
+    return s * h / 3;
+  }
+
+  /**
+   * Thin-airfoil theory for a NACA 4-digit mean line.
+   * alpha_L0 = -(1/pi) Int dz/dx (cos th - 1) dth ; Cm_c/4 = (pi/4)(A2 - A1).
+   */
+  function thinAirfoil(code) {
+    const af = parseNaca(code);
+    if (!af) throw new Error('Invalid NACA 4-digit code: ' + code);
+    if (af.m === 0) return { alphaL0: 0, cmc4: 0, A1: 0, A2: 0, t: af.t };
+    const { m, p } = af;
+    const slope = (th) => {
+      const x = (1 - Math.cos(th)) / 2;
+      return x < p ? 2 * m / (p * p) * (p - x) : 2 * m / ((1 - p) * (1 - p)) * (p - x);
+    };
+    const thp = Math.acos(1 - 2 * p); // kink of the mean line: integrate each side separately
+    const I = (g) => simpson(g, 0, thp, 600) + simpson(g, thp, Math.PI, 600);
+    const alphaL0 = -I((th) => slope(th) * (Math.cos(th) - 1)) / Math.PI;
+    const A1 = 2 / Math.PI * I((th) => slope(th) * Math.cos(th));
+    const A2 = 2 / Math.PI * I((th) => slope(th) * Math.cos(2 * th));
+    return { alphaL0, cmc4: Math.PI / 4 * (A2 - A1), A1, A2, t: af.t };
+  }
+
+  // ------------------------------------------------------------ wing geometry
+  /** Straight-tapered wing with an unswept quarter-chord line. */
+  function wingGeometry(span, area, taper) {
+    const AR = span * span / area;
+    const cr = 2 * area / (span * (1 + taper));
+    const ct = taper * cr;
+    const mac = 2 / 3 * cr * (1 + taper + taper * taper) / (1 + taper);
+    const yMac = span / 6 * (1 + 2 * taper) / (1 + taper);
+    return { span, area, taper, AR, cr, ct, mac, yMac };
+  }
+
+  // ------------------------------------------------------------ linear solver
+  function solveLinear(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => row.concat([b[i]]));
+    for (let c = 0; c < n; c++) {
+      let piv = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-14) throw new Error('Singular matrix');
+      [M[c], M[piv]] = [M[piv], M[c]];
+      for (let r = c + 1; r < n; r++) {
+        const f = M[r][c] / M[c][c];
+        if (f === 0) continue;
+        for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) {
+      let s = M[r][n];
+      for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k];
+      x[r] = s / M[r][r];
+    }
+    return x;
+  }
+
+  // -------------------------------------------------- Prandtl lifting line
+  /**
+   * Glauert's solution of Prandtl's lifting-line equation for a symmetric wing.
+   *   sum_n A_n sin(n th) [4b/(a0 c) + n/sin th] = alpha(th) - alpha_L0
+   * Unknowns: odd A_n only. y = -(b/2) cos th.
+   * Twist: local geometric angle = alpha_root + twist * |2y/b| (twist < 0 is washout).
+   * The solution is linear in alpha_root: A_n = alpha_root * U_n + V_n.
+   *
+   * opts: { span, area, a0, alphaL0, twist (rad), chord(eta) [m], N }
+   */
+  function liftingLine(opts) {
+    const b = opts.span, S = opts.area, a0 = opts.a0;
+    const AR = b * b / S;
+    const N = opts.N || 40;
+    const n = (j) => 2 * j + 1;
+    const M = [], rU = [], rV = [];
+    for (let i = 1; i <= N; i++) {
+      const th = i * Math.PI / (2 * N);
+      const eta = Math.abs(Math.cos(th));
+      const c = opts.chord(eta);
+      const row = [];
+      for (let j = 0; j < N; j++) {
+        const nn = n(j);
+        row.push(Math.sin(nn * th) * (4 * b / (a0 * c) + nn / Math.sin(th)));
+      }
+      M.push(row);
+      rU.push(1);
+      rV.push(opts.twist * eta - opts.alphaL0);
+    }
+    const U = solveLinear(M, rU);
+    const V = solveLinear(M, rV);
+    const piA = Math.PI * AR;
+
+    const coeffs = (alpha) => U.map((u, j) => alpha * u + V[j]);
+    const CL = (alpha) => piA * (alpha * U[0] + V[0]);
+    const alphaForCL = (cl) => (cl / piA - V[0]) / U[0];
+    const CDi = (alpha) => coeffs(alpha).reduce((s, A, j) => s + n(j) * A * A, 0) * piA;
+    const CDiFromCL = (cl) => CDi(alphaForCL(cl));
+    const spanEff = (cl) => (Math.abs(cl) < 1e-9 ? NaN : cl * cl / (piA * CDiFromCL(cl)));
+
+    // local section lift coefficient at spanwise station eta = |2y/b| (0..1, exclusive of 1)
+    const sectionParts = (eta) => {
+      const th = Math.acos(eta);
+      const c = opts.chord(eta);
+      let su = 0, sv = 0;
+      for (let j = 0; j < N; j++) {
+        const s = Math.sin(n(j) * th);
+        su += U[j] * s; sv += V[j] * s;
+      }
+      return { u: 4 * b * su / c, v: 4 * b * sv / c, c };
+    };
+    const sectionCl = (alpha, eta) => {
+      const q = sectionParts(eta);
+      return alpha * q.u + q.v;
+    };
+
+    /** Critical-section stall: the wing CL at which the first section reaches cl_max. */
+    function stallOnset(clmax, stations) {
+      const K = stations || 160;
+      let best = { alpha: Infinity, eta: NaN };
+      for (let k = 0; k < K; k++) {
+        const eta = (k + 0.5) / K * 0.98; // avoid the singular tip station
+        const q = sectionParts(eta);
+        if (q.u <= 0) continue;
+        const al = (clmax - q.v) / q.u;
+        if (al < best.alpha) best = { alpha: al, eta };
+      }
+      return { alpha: best.alpha, eta: best.eta, CLmax: CL(best.alpha) };
+    }
+
+    return {
+      AR, U, V, N,
+      CLalpha: piA * U[0],
+      CL0: piA * V[0],
+      CL, alphaForCL, CDi, CDiFromCL, spanEff, sectionCl, stallOnset,
+    };
+  }
+
+  /** Helmbold / DATCOM lift-curve slope for a low-speed unswept finite wing (per rad). */
+  function helmbold(AR, a0) {
+    return Math.PI * AR / (1 + Math.sqrt(1 + Math.pow(Math.PI * AR / a0, 2)));
+  }
+
+  // --------------------------------------------------- parasite drag buildup
+  /** Prandtl-Schlichting turbulent flat-plate skin friction with Raymer's Mach term. */
+  function cfTurbulent(Re, M) {
+    return 0.455 / (Math.pow(Math.log10(Re), 2.58) * Math.pow(1 + 0.144 * M * M, 0.65));
+  }
+  const SKIN_K = 0.634e-5; // smooth paint roughness height, m (Raymer Table 12.5)
+  function effectiveRe(rho, V, l, mu) {
+    const Re = rho * V * l / mu;
+    const Rcut = 38.21 * Math.pow(l / SKIN_K, 1.053);
+    return Math.min(Re, Rcut);
+  }
+  function liftingSurfaceFF(tc, M, xcm) {
+    return (1 + 0.6 / xcm * tc + 100 * Math.pow(tc, 4)) * (1.34 * Math.pow(Math.max(M, 1e-3), 0.18));
+  }
+  function fuselageWetted(L, D) {
+    const f = L / D;
+    return Math.PI * D * L * Math.pow(1 - 2 / f, 2 / 3) * (1 + 1 / (f * f)); // Torenbeek
+  }
+
+  /** Component drag buildup, returns { cd0, parts:[{name, DA}] } where DA = D/q in m^2. */
+  function parasiteDrag(ac, geom, atm, V) {
+    const M = V / atm.a;
+    const t = parseNaca(ac.naca).t;
+    const parts = [];
+    const comp = (name, swet, lref, FF, Q) => {
+      const Re = effectiveRe(atm.rho, V, lref, atm.mu);
+      const Cf = cfTurbulent(Re, M);
+      parts.push({ name, swet, Re, Cf, FF, Q, DA: Cf * FF * Q * swet });
+    };
+    const sExp = Math.max(0.5 * ac.area, ac.area - geom.cr * ac.fusWidth);
+    comp('Wing', sExp * (1.977 + 0.52 * t), geom.mac, liftingSurfaceFF(t, M, 0.3), 1.0);
+    comp('Fuselage', fuselageWetted(ac.fusLength, ac.fusWidth), ac.fusLength,
+      1 + 60 / Math.pow(ac.fusLength / ac.fusWidth, 3) + ac.fusLength / ac.fusWidth / 400, 1.0);
+    comp('Horizontal tail', ac.hArea * (1.977 + 0.52 * ac.hTc), ac.hArea / ac.hSpan,
+      liftingSurfaceFF(ac.hTc, M, 0.3), 1.04);
+    comp('Vertical tail', ac.vArea * (1.977 + 0.52 * ac.vTc), ac.vArea / ac.vHeight,
+      liftingSurfaceFF(ac.vTc, M, 0.3), 1.04);
+    parts.push({ name: 'Landing gear', DA: ac.gearDA });
+    parts.push({ name: 'Struts, cooling, other', DA: ac.otherDA });
+    const sum = parts.reduce((s, p) => s + p.DA, 0);
+    const leak = 0.05 * sum; // leakage & protuberances (Raymer: ~2-10 %)
+    parts.push({ name: 'Leakage & protuberances (5 %)', DA: leak });
+    return { cd0: (sum + leak) / ac.area, parts };
+  }
+
+  // ------------------------------------------------------------- propulsion
+  /** Gagg-Ferrar normally aspirated piston lapse: P/P0 = 1.132 sigma - 0.132. */
+  function pistonLapse(sigma) { return Math.max(0, 1.132 * sigma - 0.132); }
+
+  /**
+   * Actuator-disk (momentum theory) propeller with a constant profile-loss factor.
+   * Ideal power Pi = etaProfile * Pshaft = T (V + w), T = 2 rho A (V + w) w.
+   */
+  function propeller(Pshaft, V, rho, diameter, etaProfile) {
+    const A = Math.PI * diameter * diameter / 4;
+    const Pi = etaProfile * Pshaft;
+    if (Pi <= 0) return { T: 0, w: 0, eta: 0, Pavail: 0 };
+    const f = (w) => 2 * rho * A * (V + w) * (V + w) * w - Pi;
+    let lo = 0, hi = 1;
+    while (f(hi) < 0) hi *= 2;
+    for (let k = 0; k < 80; k++) { const mid = (lo + hi) / 2; if (f(mid) > 0) hi = mid; else lo = mid; }
+    const w = (lo + hi) / 2;
+    const T = Pi / (V + w);
+    return { T, w, eta: T * V / Pshaft, Pavail: T * V };
+  }
+
+  // -------------------------------------------------------------- utilities
+  function goldenMin(f, a, b, tol) {
+    const g = (Math.sqrt(5) - 1) / 2;
+    let c = b - g * (b - a), d = a + g * (b - a), fc = f(c), fd = f(d);
+    while (b - a > (tol || 1e-4)) {
+      if (fc < fd) { b = d; d = c; fd = fc; c = b - g * (b - a); fc = f(c); }
+      else { a = c; c = d; fc = fd; d = a + g * (b - a); fd = f(d); }
+    }
+    const x = (a + b) / 2;
+    return { x, f: f(x) };
+  }
+  function bisect(f, a, b, iters) {
+    let fa = f(a);
+    for (let k = 0; k < (iters || 80); k++) {
+      const m = (a + b) / 2, fm = f(m);
+      if ((fm > 0) === (fa > 0)) { a = m; fa = fm; } else b = m;
+    }
+    return (a + b) / 2;
+  }
+
+  // -------------------------------------------------------- aircraft model
+  /**
+   * Build the altitude-independent part of the model (geometry, lifting line, stability).
+   */
+  function buildModel(ac) {
+    const geom = wingGeometry(ac.span, ac.area, ac.taper);
+    const af = thinAirfoil(ac.naca);
+    const llt = liftingLine({
+      span: ac.span, area: ac.area, a0: ac.a0, alphaL0: af.alphaL0,
+      twist: ac.washoutDeg * DEG,
+      chord: (eta) => geom.cr * (1 - (1 - ac.taper) * eta),
+    });
+    const stall = llt.stallOnset(ac.clmax);
+    const CLmaxClean = stall.CLmax;
+    const CLmaxFlap = CLmaxClean + ac.flapDCLmax;
+
+    // fuselage lift-carryover / span-efficiency factor (Kroo) and viscous drag-due-to-lift
+    const sFus = 1 - 2 * Math.pow(ac.fusWidth / ac.span, 2);
+    const K_VISC = 0.38;
+
+    // static stability: classic tail-volume neutral point (wing + tail, no fuselage term)
+    const ARh = ac.hSpan * ac.hSpan / ac.hArea;
+    const aT = helmbold(ARh, ac.a0);
+    const aW = llt.CLalpha;
+    const downwash = 2 * aW / (Math.PI * llt.AR);
+    const etaT = 0.9;
+    const VH = ac.hArea * ac.hArm / (ac.area * geom.mac);
+    const npShift = etaT * VH * (aT / aW) * (1 - downwash); // fraction of MAC aft of wing a.c.
+    const xAc = ac.xWing;                                   // unswept quarter chord => a.c. at x_qc
+    const xNp = xAc + npShift * geom.mac;
+    const SM = (xNp - ac.xCg) / geom.mac;
+
+    const mass = ac.massEmpty + ac.massPayload + ac.massFuel;
+    return {
+      ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC,
+      stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM,
+              xLeMac: xAc - 0.25 * geom.mac },
+      mass, W: mass * G0,
+    };
+  }
+
+  /** Total drag coefficient at a lift coefficient, for a given CD0. */
+  function dragCoeff(model, CL, cd0) {
+    return cd0 + model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * cd0 * CL * CL;
+  }
+
+  /** Steady level-flight point at altitude h, true airspeed V, weight W. */
+  function levelPoint(model, h, V, W) {
+    const ac = model.ac;
+    const atm = isa(h);
+    W = W || model.W;
+    const q = 0.5 * atm.rho * V * V;
+    const CL = W / (q * ac.area);
+    const pd = parasiteDrag(ac, model.geom, atm, V);
+    const CD = dragCoeff(model, CL, pd.cd0);
+    const D = q * ac.area * CD;
+    const Preq = D * V;
+    const Pshaft = ac.powerSL * pistonLapse(atm.sigma);
+    const prop = propeller(Pshaft, V, atm.rho, ac.propDiam, ac.propProfileEff);
+    const CDi = model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * pd.cd0 * CL * CL;
+    return {
+      h, V, atm, q, CL, CD, cd0: pd.cd0, CDi, LD: CL / CD, D, Preq, Pshaft,
+      Pavail: prop.Pavail, etaProp: prop.eta, roc: (prop.Pavail - Preq) / W,
+      throttle: Preq / Math.max(prop.eta, 1e-6) / Math.max(Pshaft, 1e-6),
+      powerFracRated: Preq / Math.max(prop.eta, 1e-6) / ac.powerSL,
+      mach: V / atm.a, Re: atm.rho * V * model.geom.mac / atm.mu,
+      alphaRoot: model.llt.alphaForCL(CL), stalled: CL > model.CLmaxClean,
+      parts: pd.parts,
+    };
+  }
+
+  const V_TOP = 160; // upper bound of speed searches, m/s
+
+  /** Envelope at one altitude: stall, min drag, min power, best climb, max level speed. */
+  function envelopeAt(model, h, W) {
+    W = W || model.W;
+    const atm = isa(h);
+    const S = model.ac.area;
+    const vs = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxClean));
+    const vs0 = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxFlap));
+    const pt = (V) => levelPoint(model, h, V, W);
+    const md = goldenMin((V) => pt(V).D, vs, V_TOP, 1e-3);
+    const mp = goldenMin((V) => pt(V).Preq, vs, V_TOP, 1e-3);
+    const bc = goldenMin((V) => -pt(V).roc, vs, V_TOP, 1e-3);
+    const rocMax = -bc.f;
+    let vmax = NaN, vmaxCapped = false;
+    const excess = (V) => { const p = pt(V); return p.Pavail - p.Preq; };
+    if (excess(mp.x) > 0) {
+      if (excess(V_TOP) > 0) { vmax = V_TOP; vmaxCapped = true; }
+      else vmax = bisect(excess, mp.x, V_TOP, 60);
+    }
+    return {
+      h, vs, vs0, vsEAS: vs * Math.sqrt(atm.sigma), vs0EAS: vs0 * Math.sqrt(atm.sigma),
+      vmd: md.x, LDmax: W / md.f, vmp: mp.x, Pmin: mp.f,
+      vy: bc.x, rocMax, vmax, vmaxCapped,
+    };
+  }
+
+  /** Absolute (ROC = 0) and service (ROC = 0.508 m/s, 100 ft/min) ceilings. */
+  function ceilings(model, W) {
+    const roc = (h) => envelopeAt(model, h, W).rocMax;
+    const top = 12000;
+    const find = (target) => {
+      if (roc(0) <= target) return 0;
+      if (roc(top) > target) return Infinity;
+      return bisect((h) => roc(h) - target, 0, top, 30);
+    };
+    return { absolute: find(0), service: find(0.508) };
+  }
+
+  /** Breguet range and endurance for a piston-propeller aircraft. */
+  function rangeEndurance(model, h, Vcruise) {
+    const ac = model.ac;
+    const c = ac.bsfc / 3.6e9;                  // g/kWh -> kg/J
+    const fuelBurn = Math.max(0, ac.massFuel - ac.massReserve);
+    const W0 = model.W, W1 = W0 - fuelBurn * G0;
+    const lnW = Math.log(W0 / W1);
+    const atm = isa(h);
+
+    // Max range: fly at (L/D)max; eta_p evaluated at that speed
+    const env = envelopeAt(model, h, W0);
+    const atMd = levelPoint(model, h, env.vmd, W0);
+    const rangeMax = atMd.etaProp / (G0 * c) * atMd.LD * lnW;
+
+    // Max endurance: maximise eta * CL^1.5/CD, flown no slower than 1.2 Vs
+    const clCap = model.CLmaxClean / 1.44;
+    const endur = goldenMin((cl) => {
+      const V = Math.sqrt(2 * W0 / (atm.rho * ac.area * cl));
+      const p = levelPoint(model, h, V, W0);
+      return -p.etaProp * Math.pow(p.CL, 1.5) / p.CD;
+    }, 0.1, clCap, 1e-5);
+    const enduranceMax = -endur.f / (G0 * c) * Math.sqrt(2 * atm.rho * ac.area) *
+      (1 / Math.sqrt(W1) - 1 / Math.sqrt(W0));
+
+    // At the chosen cruise speed (constant L/D and eta approximation)
+    const cr = levelPoint(model, h, Vcruise, W0);
+    const rangeCruise = cr.etaProp / (G0 * c) * cr.LD * lnW;
+    const enduranceCruise = rangeCruise / Vcruise;
+    const fuelFlow = c * cr.Preq / Math.max(cr.etaProp, 1e-6) * 3600; // kg/h
+
+    return { fuelBurn, W0, W1, rangeMax, vRange: env.vmd, enduranceMax, clEndurance: endur.x,
+             rangeCruise, enduranceCruise, fuelFlow };
+  }
+
+  /** Full analysis for one aircraft definition. */
+  function analyse(ac) {
+    const model = buildModel(ac);
+    const cruise = levelPoint(model, ac.altitude, ac.cruiseTAS);
+    const envSL = envelopeAt(model, 0);
+    const envCr = envelopeAt(model, ac.altitude);
+    const ceil = ceilings(model);
+    const range = rangeEndurance(model, ac.altitude, ac.cruiseTAS);
+    const warnings = [];
+    if (model.stab.SM < 0) warnings.push({ level: 'bad', text: 'Statically unstable: CG is aft of the neutral point.' });
+    else if (model.stab.SM < 0.05) warnings.push({ level: 'warn', text: 'Static margin below 5 % MAC: very light pitch stability.' });
+    else if (model.stab.SM > 0.35) warnings.push({ level: 'warn', text: 'Static margin above 35 % MAC: very nose-heavy, large trim loads.' });
+    if (cruise.stalled) warnings.push({ level: 'bad', text: 'Cruise speed is below the clean stall speed at this weight and altitude.' });
+    else if (cruise.V < 1.3 * envCr.vs) warnings.push({ level: 'warn', text: 'Cruise speed is within 30 % of the stall speed.' });
+    if (cruise.Pavail < cruise.Preq) warnings.push({ level: 'bad', text: 'Not enough power for level flight at the chosen cruise speed and altitude.' });
+    else if (cruise.throttle > 0.95) warnings.push({ level: 'warn', text: 'Cruise needs more than 95 % of the power available at this altitude.' });
+    if (cruise.mach > 0.4) warnings.push({ level: 'warn', text: 'Mach above 0.4: incompressible lifting-line results lose accuracy.' });
+    if (ac.massReserve > ac.massFuel) warnings.push({ level: 'warn', text: 'Reserve fuel exceeds fuel on board: no range available.' });
+    if (ceil.absolute === 0) warnings.push({ level: 'bad', text: 'Cannot climb at sea level at this weight.' });
+    const stallEta = model.stall.eta;
+    if (stallEta > 0.6) warnings.push({ level: 'warn', text: 'Stall begins on the outer wing (' + Math.round(stallEta * 100) + ' % semi-span): poor aileron effectiveness at stall. More washout or less taper helps.' });
+    return { model, cruise, envSL, envCr, ceil, range, warnings };
+  }
+
+  const API = {
+    G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
+    isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
+    effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
+    goldenMin, bisect, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
+    rangeEndurance, analyse, solveLinear,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  else root.WW = API;
+})(typeof self !== 'undefined' ? self : this);
