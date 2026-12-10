@@ -403,7 +403,11 @@
     // Max range: fly at (L/D)max; eta_p evaluated at that speed
     const env = envelopeAt(model, h, W0);
     const atMd = levelPoint(model, h, env.vmd, W0);
-    const rangeMax = atMd.etaProp / (G0 * c) * atMd.LD * lnW;
+    // Each Breguet result is reported only if its own operating point can be flown:
+    // above the clean stall speed and with enough power for level flight. Otherwise NaN,
+    // which the page shows as unavailable.
+    const flyable = (p) => !p.stalled && p.Pavail >= p.Preq;
+    const rangeMax = flyable(atMd) ? atMd.etaProp / (G0 * c) * atMd.LD * lnW : NaN;
 
     // Max endurance: maximise eta * CL^1.5/CD, flown no slower than 1.2 Vs
     const clCap = model.CLmaxClean / 1.44;
@@ -412,17 +416,20 @@
       const p = levelPoint(model, h, V, W0);
       return -p.etaProp * Math.pow(p.CL, 1.5) / p.CD;
     }, 0.1, clCap, 1e-5);
-    const enduranceMax = -endur.f / (G0 * c) * Math.sqrt(2 * atm.rho * ac.area) *
-      (1 / Math.sqrt(W1) - 1 / Math.sqrt(W0));
+    const vEndur = Math.sqrt(2 * W0 / (atm.rho * ac.area * endur.x));
+    const enduranceMax = flyable(levelPoint(model, h, vEndur, W0))
+      ? -endur.f / (G0 * c) * Math.sqrt(2 * atm.rho * ac.area) * (1 / Math.sqrt(W1) - 1 / Math.sqrt(W0))
+      : NaN;
 
     // At the chosen cruise speed (constant L/D and eta approximation)
     const cr = levelPoint(model, h, Vcruise, W0);
-    const rangeCruise = cr.etaProp / (G0 * c) * cr.LD * lnW;
+    const cruiseFlyable = flyable(cr);
+    const rangeCruise = cruiseFlyable ? cr.etaProp / (G0 * c) * cr.LD * lnW : NaN;
     const enduranceCruise = rangeCruise / Vcruise;
-    const fuelFlow = c * cr.Preq / Math.max(cr.etaProp, 1e-6) * 3600; // kg/h
+    const fuelFlow = cruiseFlyable ? c * cr.Preq / Math.max(cr.etaProp, 1e-6) * 3600 : NaN; // kg/h
 
     return { fuelBurn, W0, W1, rangeMax, vRange: env.vmd, enduranceMax, clEndurance: endur.x,
-             rangeCruise, enduranceCruise, fuelFlow };
+             rangeCruise, enduranceCruise, fuelFlow, cruiseFlyable };
   }
 
   /** Full analysis for one aircraft definition. */

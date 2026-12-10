@@ -198,7 +198,7 @@ import { createScene } from './scene3d.js?v=20261209b';
     ['Clean stall speed', (r) => r.envSL.vsEAS / KT, 'KEAS', 1, -1, (r) => (r.envSL.vsEAS).toFixed(1) + ' m/s'],
     ['Max climb, sea level', (r) => r.envSL.rocMax * FPM, 'ft/min', 0, 1, (r) => r.envSL.rocMax.toFixed(2) + ' m/s'],
     ['Cruise L/D', (r) => r.cruise.LD, '', 2, 1, (r) => 'C_L ' + r.cruise.CL.toFixed(3) + ' · C_D ' + r.cruise.CD.toFixed(4)],
-    ['Range at cruise', (r) => r.range.rangeCruise / 1852, 'nm', 0, 1, (r) => (r.range.rangeCruise / 1000).toFixed(0) + ' km'],
+    ['Range at cruise', (r) => r.range.rangeCruise / 1852, 'nm', 0, 1, (r) => r.range.cruiseFlyable ? (r.range.rangeCruise / 1000).toFixed(0) + ' km' : 'cruise point not flyable'],
     ['Service ceiling', (r) => r.ceil.service / FT, 'ft', 0, 1, (r) => Math.round(r.ceil.service).toLocaleString() + ' m'],
     ['Static margin', (r) => r.model.stab.SM * 100, '% MAC', 1, 0, (r) => 'NP ' + r.model.stab.xNp.toFixed(2) + ' m'],
   ];
@@ -211,7 +211,7 @@ import { createScene } from './scene3d.js?v=20261209b';
         txt = (diff > 0 ? '▲ +' : '▼ −') + Math.abs(diff).toFixed(d) + ' vs base';
       }
       const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? '> 39,000' : '—');
-      return `<div class="kpi"><div class="k">${k}</div><div class="v">${vs}<small>${u}</small></div><div class="d ${cls}">${txt}</div></div>`;
+      return `<div class="kpi"><div class="k">${k}</div><div class="v">${vs}<small>${Number.isFinite(v) || v === Infinity ? u : ''}</small></div><div class="d ${cls}">${txt}</div></div>`;
     }).join('');
   }
 

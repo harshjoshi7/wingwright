@@ -185,6 +185,15 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
     const a = W.analyse(PRESETS[k]);
     const vals = [a.cruise.LD, a.envSL.rocMax, a.range.rangeMax, a.range.enduranceMax, a.model.stab.SM, a.ceil.service];
     truthy('Robustness', `preset ${k}: all key outputs finite`, vals.every(Number.isFinite));
+    truthy('Robustness', `preset ${k}: cruise range and endurance available at the preset cruise speed`,
+      a.range.cruiseFlyable && Number.isFinite(a.range.rangeCruise) && Number.isFinite(a.range.enduranceCruise));
+    // 15 m/s is below every preset's clean stall speed: the cruise point cannot be flown,
+    // so cruise range, endurance and fuel flow must be withheld, while best-range values stay.
+    const slow = W.analyse(Object.assign({}, PRESETS[k], { cruiseTAS: 15 }));
+    truthy('Infeasible cruise', `preset ${k} at 15 m/s: flagged stalled`, slow.cruise.stalled);
+    truthy('Infeasible cruise', `preset ${k} at 15 m/s: cruise range/endurance/fuel flow unavailable`,
+      !slow.range.cruiseFlyable && [slow.range.rangeCruise, slow.range.enduranceCruise, slow.range.fuelFlow].every(Number.isNaN));
+    truthy('Infeasible cruise', `preset ${k} at 15 m/s: best-range result still available`, Number.isFinite(slow.range.rangeMax));
   }
 })();
 
