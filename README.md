@@ -63,7 +63,7 @@ The C172S rows are sanity checks, not validation. The bands are wide on purpose.
 
 | Quantity | Wingwright | Cessna 172S POH (approx.) |
 |---|---|---|
-| Clean stall speed | 55 KEAS | 48 KCAS |
+| Clean stall speed | 55 KEAS | 53 KCAS (48 KIAS), flaps up, power idle, wings level at 2,550 lb ([POH Fig. 5-3](https://calaero.edu/wp-content/uploads/2023/05/Cessna_172SP_NavIII_POH_opt.pdf#page=167)) |
 | Cruise C_D0 | 0.030 | about 0.027–0.032 in published estimates |
 | Power at 8,000 ft, 122 KTAS | 67 % of rated | about 75 % |
 | Max rate of climb, sea level | 1,040 ft/min | 730 ft/min |

@@ -169,7 +169,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
 })();
 
 // --------------------------------- 8. Whole-aircraft sanity bands (not validation)
-// Cessna 172S POH: VS1 48 KCAS, max ROC 730 ft/min at SL, service ceiling 14,000 ft,
+// Cessna 172S POH: VS1 53 KCAS (48 KIAS, Fig. 5-3), max ROC 730 ft/min at SL, service ceiling 14,000 ft,
 // cruise ~120 KTAS at 8,000 ft on ~75 % power. Bands are wide on purpose: the model
 // is a conceptual estimate and is known to be optimistic in climb (see README).
 (function () {
