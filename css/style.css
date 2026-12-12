@@ -171,6 +171,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .tagv.predicted { color: var(--base); border-color: color-mix(in srgb, var(--base) 50%, transparent); }
 .tagv.consistency { color: var(--ink-3); border-color: var(--line); }
 #validation .charts { margin-top: 14px; }
+.charts .wide { grid-column: 1 / -1; }
 
 .foot { padding: 4px 18px 26px; color: var(--ink-3); font-size: 12.5px; }
 

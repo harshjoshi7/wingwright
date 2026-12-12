@@ -299,8 +299,15 @@
         const W2 = Ua * Ua + Ut * Ut, phi = Math.atan2(Ua, Ut), alpha = beta - phi;
         let cl = S.a * (alpha - aL0), cd;
         const alphaStall = aL0 + S.clmax / S.a;
-        if (cl > S.clmax) { cl = S.clmax; cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2) + 2 * Math.pow(Math.sin(alpha - alphaStall), 2); }
-        else if (cl < -0.8) { cl = -0.8; cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2) + 2 * Math.pow(Math.sin(alpha - (aL0 - 0.8 / S.a)), 2); }
+        // past stall: lift held at the stall value, drag rising towards flat-plate drag
+        // C_D,max = 1.2 at 90 deg (Viterna & Corrigan 1982 form, sin^2 of angle from zero lift)
+        const postStall = (clS, aS) => {
+          const cdS = S.cd0 + S.k * Math.pow(clS - S.clmd, 2);
+          const s2 = Math.pow(Math.sin(alpha - aL0), 2), s2s = Math.pow(Math.sin(aS - aL0), 2);
+          return cdS + (1.2 - cdS) * Math.max(0, s2 - s2s) / (1 - s2s);
+        };
+        if (cl > S.clmax) { cl = S.clmax; cd = postStall(S.clmax, alphaStall); }
+        else if (cl < -0.8) { cl = -0.8; cd = postStall(-0.8, aL0 - 0.8 / S.a); }
         else cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2);
         const Cn = cl * Math.cos(phi) - cd * Math.sin(phi), Cq = cl * Math.sin(phi) + cd * Math.cos(phi);
         const sphi = Math.max(Math.sin(phi), 1e-4);
@@ -571,6 +578,168 @@
              rangeCruise, enduranceCruise, fuelFlow, cruiseFlyable };
   }
 
+  // ------------------------------------------------------------ V-n diagram
+  /*
+   * Normal-category flight envelope after 14 CFR Part 23 as in effect before Amendment 23-64
+   * (2017), now carried by ASTM F3116: sections 23.333 (envelope), 23.335 (design speeds),
+   * 23.337 (limit manoeuvre load factors) and 23.341 (gust load factors).
+   * All speeds are equivalent airspeeds. US-unit formulas are evaluated in SI:
+   *   V_C,min = k_C sqrt(W/S) with W/S in lb/ft^2, V in knots; k_C = 33, falling linearly
+   *             to 28.6 at W/S = 100 lb/ft^2.
+   *   V_D,min = max(1.25 V_C, k_D V_C,min); k_D = 1.40, falling linearly to 1.35 at 100 lb/ft^2.
+   *   n+ = 2.1 + 24000/(W_lb + 10000), not above 3.8; n- = -0.4 n+.
+   *   Gust: dn = rho0 V_EAS U_de a K_g / (2 W/S),  K_g = 0.88 mu/(5.3 + mu),
+   *         mu = 2 (W/S)/(rho c a g); U_de = 15.24 m/s at V_C, 7.62 m/s at V_D (SL-20,000 ft).
+   *   (The handbook constant 498 in 23.341 is 2/(rho0 * 1.6878) in slug-ft-knot units.)
+   */
+  const LB = 0.45359237, FT2 = 0.09290304, KT = 0.514444;
+  function vnDiagram(model, h, W) {
+    const ac = model.ac;
+    W = W || model.W;
+    const S = ac.area, atm = isa(h || 0);
+    const wsPsf = W / G0 / LB / (S / FT2);
+    const wlb = W / G0 / LB;
+    const kC = wsPsf <= 20 ? 33 : 33 - (33 - 28.6) * (Math.min(wsPsf, 100) - 20) / 80;
+    const kD = wsPsf <= 20 ? 1.40 : 1.40 - 0.05 * (Math.min(wsPsf, 100) - 20) / 80;
+    const vcMin = kC * Math.sqrt(wsPsf) * KT;
+    const vc = vcMin;
+    const vd = Math.max(1.25 * vc, kD * vcMin);
+    const nPos = Math.min(3.8, 2.1 + 24000 / (wlb + 10000));
+    const nNeg = -0.4 * nPos;
+    const CLmax = model.CLmaxClean, CLneg = -0.6 * CLmax; // negative CL,max: assumption
+    const vs1 = Math.sqrt(2 * W / (RHO0 * S * CLmax));
+    const vsNeg = Math.sqrt(2 * W / (RHO0 * S * -CLneg));
+    const va = vs1 * Math.sqrt(nPos);
+    const vg = vsNeg * Math.sqrt(-nNeg);
+    // gust
+    const a = model.llt.CLalpha, cbar = S / ac.span, ws = W / S;
+    const mu = 2 * ws / (atm.rho * cbar * a * G0);
+    const Kg = 0.88 * mu / (5.3 + mu);
+    const dn = (V, U) => RHO0 * V * U * a * Kg / (2 * ws);
+    const UC = 15.24, UD = 7.62;
+    const gust = { vc: { up: 1 + dn(vc, UC), down: 1 - dn(vc, UC) }, vd: { up: 1 + dn(vd, UD), down: 1 - dn(vd, UD) } };
+    // manoeuvre envelope polygon (V EAS m/s, n)
+    const env = [];
+    // stall lines n = (V/V_s)^2 from the origin, so 1 g is reached at V_s1
+    for (let k = 0; k <= 40; k++) { const v = va * k / 40; env.push([v, Math.pow(v / vs1, 2)]); }
+    env.push([vd, nPos], [vd, 0], [vc, nNeg]);
+    for (let k = 40; k >= 0; k--) { const v = Math.min(vg, vc) * k / 40; env.push([v, -Math.pow(v / vsNeg, 2)]); }
+    // combined design envelope: manoeuvre and gust, whichever is larger at each speed
+    const gustAt = (V, sgn) => {
+      if (V <= vc) return 1 + sgn * dn(V, UC);
+      const f = (V - vc) / (vd - vc), nc = 1 + sgn * dn(vc, UC), nd = 1 + sgn * dn(vd, UD);
+      return nc + f * (nd - nc);
+    };
+    const nLimitAt = (V) => {
+      const stall = Math.pow(V / vs1, 2), stallNeg = -Math.pow(V / vsNeg, 2);
+      const manPos = V <= vd ? nPos : NaN;
+      const manNeg = V <= vc ? nNeg : nNeg * (1 - (V - vc) / (vd - vc));
+      const up = Math.min(stall, Math.max(manPos, gustAt(V, 1)));
+      const down = Math.max(stallNeg, Math.min(manNeg, gustAt(V, -1)));
+      return { up, down };
+    };
+    const nDesignPos = Math.max(nPos, gust.vc.up, gust.vd.up);
+    const nDesignNeg = Math.min(nNeg, gust.vc.down, gust.vd.down);
+    return { W, wsPsf, vs1, vsNeg, va, vg, vc, vd, vne: 0.9 * vd, nPos, nNeg, CLneg, mu, Kg, a, cbar, gust, env,
+      gustAt, nLimitAt, nDesignPos, nDesignNeg, ultimatePos: 1.5 * nDesignPos, ultimateNeg: 1.5 * nDesignNeg };
+  }
+
+  // -------------------------------------------------- take-off and landing
+  /*
+   * Raymer, "Aircraft Design: A Conceptual Approach", ch. 17 (take-off and landing analysis),
+   * with the ground roll integrated numerically instead of the closed-form average:
+   *   m dV/dt = T - D - mu_r (W - L),  ds = V dt.
+   * Thrust comes from the blade-element propeller at full throttle (fixed-pitch rpm found
+   * from the engine/propeller power match at each speed). Drag uses the aircraft polar with
+   * flap drag (Raymer eq. 12.61, plain/slotted flap) and McCormick's ground-effect factor
+   * on induced drag. Lift-off at 1.1 V_s(take-off flaps); transition arc at 1.15 V_s with
+   * n = 1.2; then a steady climb to 50 ft. Landing: power-off glide at 1.3 V_s0 from 50 ft,
+   * flare arc at 1.23 V_s0, touch-down at 1.15 V_s0, 1 s free roll, then braking.
+   */
+  const FIELD = {
+    muRoll: 0.04,          // rolling friction, dry paved runway (Raymer Table 17.1: 0.03-0.05)
+    muBrake: 0.4,          // with brakes, dry paved runway (Raymer Table 17.1: 0.3-0.5)
+    toFlapShare: 0.4,      // fraction of the full-flap CLmax increment available with take-off flap
+    flapChord: 0.3, flapSpan: 0.5, flapTO: 10 * DEG, flapLand: 30 * DEG,
+    rotateTime: 1.0, freeRollTime: 1.0, obstacle: 15.24,
+  };
+  function flapCD0(delta) { return 0.9 * Math.pow(FIELD.flapChord, 1.38) * FIELD.flapSpan * Math.pow(Math.sin(delta), 2); }
+  function groundEffect(hWing, span) { const r = Math.pow(16 * hWing / span, 2); return r / (1 + r); }
+
+  function fieldPerformance(model, h, W) {
+    const ac = model.ac;
+    W = W || model.W;
+    const m = W / G0, atm = isa(h || 0), rho = atm.rho, S = ac.area, lapse = pistonLapse(atm.sigma);
+    const hWing = ac.wingMount === 'low' ? 1.0 : 2.2; // wing height above the runway, m (assumption)
+    const phi = groundEffect(hWing, ac.span);
+    const dCLflapTO = FIELD.toFlapShare * ac.flapDCLmax, dCLflapL = ac.flapDCLmax;
+    const cd0 = (V) => parasiteDrag(ac, model.geom, atm, Math.max(V, 5)).cd0;
+    const cdi = (CL, c0) => model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * c0 * CL * CL;
+    const clRoll0 = model.llt.CL(ac.incidenceDeg * DEG);
+    const thrust = (V) => propOperate(model.prop, ac.powerSL, lapse, V, rho, 'full').T;
+
+    // --- take-off
+    const CLmaxTO = model.CLmaxClean + dCLflapTO;
+    const vsTO = Math.sqrt(2 * W / (rho * S * CLmaxTO));
+    const vLof = 1.1 * vsTO;
+    const clRollTO = clRoll0 + dCLflapTO;
+    let s = 0, t = 0, V = 0;
+    const dV = 0.1;
+    while (V < vLof) {
+      const acc = (Vx) => {
+        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + flapCD0(FIELD.flapTO);
+        const D = q * S * (c0 + phi * cdi(clRollTO, c0)), L = q * S * clRollTO;
+        return (thrust(Vx) - D - FIELD.muRoll * Math.max(0, W - L)) / m;
+      };
+      const a1 = acc(V), a2 = acc(V + dV);
+      if (a1 <= 0 || a2 <= 0) return { takeoff: { possible: false, vsTO, vLof }, landing: landing() };
+      const am = 0.5 * (a1 + a2);
+      s += (V + dV / 2) * dV / am; t += dV / am; V += dV;
+    }
+    const sRot = FIELD.rotateTime * vLof;
+    const vTR = 1.15 * vsTO;
+    const R = vTR * vTR / (0.2 * G0);
+    const c0TR = cd0(vTR) + flapCD0(FIELD.flapTO);
+    const clTR = 2 * W / (rho * vTR * vTR * S);
+    const DTR = 0.5 * rho * vTR * vTR * S * (c0TR + cdi(clTR, c0TR));
+    const sinG = (thrust(vTR) - DTR) / W;
+    const takeoff = { possible: true, vsTO, vLof, v50: vTR, groundRoll: s + sRot, rollTime: t, climbGradient: sinG };
+    if (sinG <= 0) Object.assign(takeoff, { total: Infinity });
+    else {
+      const gam = Math.asin(Math.min(0.99, sinG)), hTR = R * (1 - Math.cos(gam));
+      let sTR, sC;
+      if (hTR >= FIELD.obstacle) { sTR = Math.sqrt(R * R - Math.pow(R - FIELD.obstacle, 2)); sC = 0; }
+      else { sTR = R * Math.sin(gam); sC = (FIELD.obstacle - hTR) / Math.tan(gam); }
+      Object.assign(takeoff, { transition: sTR, climb: sC, total: s + sRot + sTR + sC });
+    }
+
+    // --- landing
+    function landing() {
+      const CLmaxL = model.CLmaxClean + dCLflapL;
+      const vs0 = Math.sqrt(2 * W / (rho * S * CLmaxL));
+      const vApp = 1.3 * vs0, vF = 1.23 * vs0, vTD = 1.15 * vs0;
+      const c0A = cd0(vApp) + flapCD0(FIELD.flapLand);
+      const clA = 2 * W / (rho * vApp * vApp * S);
+      const gam = Math.atan((c0A + cdi(clA, c0A)) / clA); // power-off glide
+      const Rf = vF * vF / (0.2 * G0), hF = Rf * (1 - Math.cos(gam));
+      const sA = Math.max(0, FIELD.obstacle - hF) / Math.tan(gam), sF = Rf * Math.sin(gam);
+      const sFR = FIELD.freeRollTime * vTD;
+      const clRollL = clRoll0 + dCLflapL;
+      let sB = 0, Vb = vTD;
+      const dec = (Vx) => {
+        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + flapCD0(FIELD.flapLand);
+        const D = q * S * (c0 + phi * cdi(clRollL, c0)), L = q * S * clRollL;
+        return (D + FIELD.muBrake * Math.max(0, W - L)) / m;
+      };
+      while (Vb > 0) {
+        const v2 = Math.max(0, Vb - dV), am = 0.5 * (dec(Vb) + dec(v2));
+        sB += (Vb + v2) / 2 * (Vb - v2) / am; Vb = v2;
+      }
+      return { vs0, vApp, vTD, glideDeg: gam / DEG, air: sA + sF, groundRoll: sFR + sB, total: sA + sF + sFR + sB };
+    }
+    return { takeoff, landing: landing(), h: h || 0 };
+  }
+
   /** Full analysis for one aircraft definition. */
   function analyse(ac) {
     const model = buildModel(ac);
@@ -579,6 +748,8 @@
     const envCr = envelopeAt(model, ac.altitude);
     const ceil = ceilings(model);
     const range = rangeEndurance(model, ac.altitude, ac.cruiseTAS);
+    const vn = vnDiagram(model, 0);
+    const field = fieldPerformance(model, ac.fieldElev || 0);
     const warnings = [];
     if (model.stab.SM < 0) warnings.push({ level: 'bad', text: 'Statically unstable: CG is aft of the neutral point.' });
     else if (model.stab.SM < 0.05) warnings.push({ level: 'warn', text: 'Static margin below 5 % MAC: very light pitch stability.' });
@@ -592,7 +763,8 @@
     if (ceil.absolute === 0) warnings.push({ level: 'bad', text: 'Cannot climb at sea level at this weight.' });
     const stallEta = model.stall.eta;
     if (stallEta > 0.6) warnings.push({ level: 'warn', text: 'Stall begins on the outer wing (' + Math.round(stallEta * 100) + ' % semi-span): poor aileron effectiveness at stall. More washout or less taper helps.' });
-    return { model, cruise, envSL, envCr, ceil, range, warnings };
+    if (field.takeoff.possible === false || !Number.isFinite(field.takeoff.total)) warnings.push({ level: 'bad', text: 'Cannot take off: not enough thrust to accelerate or climb with take-off flap at this field elevation.' });
+    return { model, cruise, envSL, envCr, ceil, range, vn, field, warnings };
   }
 
   const API = {
@@ -602,6 +774,7 @@
     goldenMin, bisect, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
+    vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.WW = API;

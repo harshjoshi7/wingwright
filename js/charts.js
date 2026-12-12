@@ -33,7 +33,7 @@
    */
   function lineChart(svg, cfg) {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    const W = 460, H = 300, m = { l: 58, r: 16, t: 14, b: 44 };
+    const W = cfg.w || 460, H = 300, m = { l: 58, r: 16, t: 14, b: 44 };
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const all = cfg.series.flatMap((s) => s.pts).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
     const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);

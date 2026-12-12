@@ -2,8 +2,11 @@
  * Cessna 172S reference data, transcribed from the Cessna Model 172S NAV III Information
  * Manual 172SIMAUS-03 (2005), which reproduces POH/AFM 172SPHAUS-04 (Rev. 4, 12 Oct 2006):
  *   Section 1 (engine 180 BHP at 2700 RPM; McCauley 1A170E/JHA7660 fixed-pitch, 2 blades, 76 in),
+ *   Section 2 (Fig. 2-1 airspeed limitations; flight load factor limits),
+ *   Section 4 (take-off power check: static rpm),
  *   Fig. 5-1 airspeed calibration (normal static source, flaps up),
  *   Fig. 5-3 stall speeds at 2550 lb (power off, 0 deg bank),
+ *   Fig. 5-5 short-field take-off distance and Fig. 5-11 short-field landing distance at 2550 lb,
  *   Fig. 5-7 time, fuel and distance to climb at 2550 lb (standard temperature),
  *   Fig. 5-8 cruise performance at 2550 lb (standard-temperature columns).
  * Service ceiling from the Information Manual specification page.
@@ -29,6 +32,37 @@
     cal: [[50, 56], [60, 62], [70, 70], [80, 78], [90, 87], [100, 97], [110, 107], [120, 117], [130, 127], [140, 137], [150, 147], [160, 157]],
     stallKCAS: { up: 53, full: 48 },
     ceilingFt: 14000,
+    // Section 4 take-off power check: full-throttle static speed "approximately 2300 - 2400 RPM"
+    staticRpm: 2350,
+    // Section 2, Fig. 2-1 airspeed limitations (KCAS) and flight load factors (normal category, 2550 lb)
+    limits: { vne: 160, vno: 126, va: 102, nPos: 3.8, nNeg: -1.52 },
+    // Fig. 5-5 short-field take-off (flaps 10, full throttle before brake release, lift-off 51 KIAS,
+    // 50 ft at 56 KIAS) and Fig. 5-11 short-field landing (flaps full, power off, maximum braking,
+    // 61 KIAS at 50 ft); paved, level, dry, zero wind. Columns 0, 10, 20, 30, 40 deg C.
+    // Each row: [pressure altitude ft, [ground roll ft x5], [total over 50 ft x5]]
+    takeoff: [
+      [0, [860, 925, 995, 1070, 1150], [1465, 1575, 1690, 1810, 1945]],
+      [1000, [940, 1010, 1090, 1170, 1260], [1600, 1720, 1850, 1990, 2135]],
+      [2000, [1025, 1110, 1195, 1285, 1380], [1755, 1890, 2035, 2190, 2355]],
+      [3000, [1125, 1215, 1310, 1410, 1515], [1925, 2080, 2240, 2420, 2605]],
+      [4000, [1235, 1335, 1440, 1550, 1660], [2120, 2295, 2480, 2685, 2880]],
+      [5000, [1355, 1465, 1585, 1705, 1825], [2345, 2545, 2755, 2975, 3205]],
+      [6000, [1495, 1615, 1745, 1875, 2010], [2605, 2830, 3075, 3320, 3585]],
+      [7000, [1645, 1785, 1920, 2065, 2215], [2910, 3170, 3440, 3730, 4045]],
+      [8000, [1820, 1970, 2120, 2280, 2450], [3265, 3575, 3880, 4225, 4615]],
+    ],
+    landing: [
+      [0, [545, 565, 585, 605, 625], [1290, 1320, 1350, 1380, 1415]],
+      [1000, [565, 585, 605, 625, 650], [1320, 1350, 1385, 1420, 1450]],
+      [2000, [585, 610, 630, 650, 670], [1355, 1385, 1420, 1455, 1490]],
+      [3000, [610, 630, 655, 675, 695], [1385, 1425, 1460, 1495, 1530]],
+      [4000, [630, 655, 675, 700, 725], [1425, 1460, 1495, 1535, 1570]],
+      [5000, [655, 680, 705, 725, 750], [1460, 1500, 1535, 1575, 1615]],
+      [6000, [680, 705, 730, 755, 780], [1500, 1540, 1580, 1620, 1660]],
+      [7000, [705, 730, 760, 785, 810], [1545, 1585, 1625, 1665, 1705]],
+      [8000, [735, 760, 790, 815, 840], [1585, 1630, 1670, 1715, 1755]],
+    ],
+    fieldTempsC: [0, 10, 20, 30, 40],
     mcpW: 180 * 745.7,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = POH;

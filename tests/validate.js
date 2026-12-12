@@ -172,7 +172,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
 // Momentum theory bounds any real propeller: eta <= ideal actuator-disk efficiency at the same CT,
 // eta_i = 2 / (1 + sqrt(1 + 8 CT / (pi J^2)))  (McCormick 1995, ch. 6).
 (function () {
-  const blade = { blades: 2, pitchRatio: 60 / 76, c75: 0.06, alphaL0: -5.55 * W.DEG };
+  const blade = { blades: 2, pitchRatio: 60 / 76, c75: 0.0768, alphaL0: -4.29 * W.DEG };
   let worst = -1, below = true;
   for (let J = 0.2; J <= 0.9; J += 0.05) {
     const b = W.bemtPoint(J, blade, 0);
@@ -184,14 +184,14 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   truthy('Propeller', 'BEMT efficiency below the ideal actuator-disk limit for J 0.2-0.9', below, 'largest eta - eta_ideal = ' + worst.toFixed(3));
   const s = W.bemtPoint(0, blade, 0);
   truthy('Propeller', 'static (J = 0) thrust and power positive', s.CT > 0 && s.CP > 0, `CT ${s.CT.toFixed(3)}, CP ${s.CP.toFixed(3)}`);
-  const af = W.propActivityFactor(0.06);
-  band('Propeller', 'activity factor for c/D = 0.06 at 0.75R (typical light-aircraft blades 80-110)', af, 80, 110);
+  const af = W.propActivityFactor(0.0768);
+  band('Propeller', 'activity factor for c/D = 0.077 at 0.75R (typical light-aircraft blades 80-110)', af, 80, 110);
 })();
 
 // ------------------------- 9. Cessna 172S model versus handbook (POH Section 5)
-// Two inputs are calibrated by tools/calibrate_c172.js: propeller section zero-lift angle (to the
-// handbook power-coefficient data) and the lumped struts/cooling/other drag area (to handbook cruise
-// speeds). Everything else in this block is a prediction. Limits record the agreement achieved;
+// Three inputs are calibrated by tools/calibrate_c172.js: propeller blade chord (to the handbook
+// static rpm), section zero-lift angle (to the handbook power-coefficient data) and the lumped
+// struts/cooling/other drag area (to handbook cruise speeds). Everything else in this block is a prediction. Limits record the agreement achieved;
 // the climb and ceiling limits are deliberately one-sided: the model is still optimistic there.
 (function () {
   const POH = require(path.join(__dirname, '..', 'js', 'c172s_poh.js'));
@@ -206,6 +206,59 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   band('C172S vs POH (predicted)', 'max rate of climb at 12,000 ft, model - POH (220 ft/min)', top.fpmBest - top.fpmP, -60, 60, 'ft/min');
   band('C172S vs POH (predicted)', 'service ceiling, model / POH (14,000 ft)', v.ceiling.model / v.ceiling.poh, 0.9, 1.15);
   band('C172S vs POH (predicted)', 'clean stall speed, model EAS / POH CAS (53 kt)', v.stall.model / v.stall.poh, 0.95, 1.08);
+  band('C172S vs POH (calibrated)', 'full-throttle static rpm (POH approx. 2300-2400)', v.staticRpm.model, 2300, 2400, 'rpm');
+  check('C172S vs POH (predicted)', 'design cruising speed V_C vs V_NO 126 KCAS', v.limits.vc, v.limits.poh.vno, 0.02);
+  check('C172S vs POH (predicted)', '0.9 V_D vs V_NE 160 KCAS', v.limits.vne, v.limits.poh.vne, 0.02);
+  check('C172S vs POH (predicted)', 'limit load factors +3.8 g', v.limits.nPos, v.limits.poh.nPos, 1e-9);
+  check('C172S vs POH (predicted)', 'limit load factors -1.52 g', v.limits.nNeg, v.limits.poh.nNeg, 1e-9);
+  band('C172S vs POH (predicted)', 'manoeuvring speed V_A, model / POH 102 KCAS', v.limits.va / v.limits.poh.va, 0.97, 1.08);
+  // Field lengths: the model is short of the handbook by a near-constant factor at every altitude.
+  // Limits record the present agreement (model / POH) so that regressions are caught.
+  const f0 = v.field[0];
+  band('C172S vs POH (predicted)', 'short-field take-off ground roll, SL ISA, model / POH 960 ft', f0.toRollM / f0.toRollP, 0.75, 1.1);
+  band('C172S vs POH (predicted)', 'short-field take-off over 50 ft, SL ISA, model / POH 1633 ft', f0.toTotM / f0.toTotP, 0.7, 1.1);
+  band('C172S vs POH (predicted)', 'short-field landing ground roll, SL ISA, model / POH 575 ft', f0.ldRollM / f0.ldRollP, 0.7, 1.1);
+  band('C172S vs POH (predicted)', 'short-field landing over 50 ft, SL ISA, model / POH 1335 ft', f0.ldTotM / f0.ldTotP, 0.6, 1.1);
+  const f8 = v.field[v.field.length - 1];
+  band('C172S vs POH (predicted)', 'take-off ground roll growth SL -> 8,000 ft, model / POH ratio', (f8.toRollM / f0.toRollM) / (f8.toRollP / f0.toRollP), 0.9, 1.1);
+})();
+
+// ------------------------------------------ 11. V-n diagram (14 CFR 23.333-23.341)
+(function () {
+  const LBF = 0.45359237 * W.G0, FT2 = 0.09290304, KT = 0.514444;
+  // n+ formula branch above the 3.8 cap: W = 12,500 lb -> 2.1 + 24000/22500 = 3.16667
+  const m = W.buildModel(PRESETS.trainer4);
+  const heavy = W.vnDiagram(m, 0, 12500 * LBF);
+  check('V-n', 'n+ = 2.1 + 24000/(W+10000) at 12,500 lb (23.337)', heavy.nPos, 2.1 + 24000 / 22500, 1e-12);
+  check('V-n', 'n- = -0.4 n+ (23.337)', heavy.nNeg, -0.4 * heavy.nPos, 1e-12);
+  const v = W.vnDiagram(m, 0);
+  check('V-n', 'n+ capped at 3.8 at 2,550 lb', v.nPos, 3.8, 1e-12);
+  // V_C,min = 33 sqrt(W/S) knots with W/S in lb/ft^2 (23.335), evaluated independently in US units
+  const wsPsf = (m.W / LBF) / (PRESETS.trainer4.area / FT2);
+  check('V-n', 'V_C = 33 sqrt(W/S) (US units)', v.vc / KT, 33 * Math.sqrt(wsPsf), 1e-9);
+  check('V-n', 'V_D = 1.40 V_C,min (W/S < 20 psf)', v.vd / KT, 1.4 * 33 * Math.sqrt(wsPsf), 1e-9);
+  // gust: SI form against the 23.341 US form dn = Kg Ude V a / (498 W/S), V in KEAS, Ude ft/s
+  const dnUS = v.Kg * 50 * (v.vc / KT) * v.a / (498 * wsPsf);
+  check('V-n', 'gust increment at V_C: SI form vs 23.341 constant 498', v.gust.vc.up - 1, dnUS, 2e-3);
+  // mass ratio in US units: mu = 2 (W/S) / (rho c a g), slug/ft^3, ft, ft/s^2
+  const muUS = 2 * wsPsf / (0.0023769 * (v.cbar / 0.3048) * v.a * 32.174);
+  check('V-n', 'gust mass ratio: SI vs US units', v.mu, muUS, 2e-4);
+})();
+
+// ------------------------------------- 12. Take-off ground roll: integrator check
+// Raymer (ch. 17) closed form with thrust taken at 0.7 V_LOF: S_G = ln[(K_T + K_A V^2)/K_T] / (2 g K_A),
+// K_T = T/W - mu, K_A = rho/(2 W/S) (mu C_L - C_D0 - K C_L^2). Same inputs, independent method.
+(function () {
+  const ac = PRESETS.trainer4, m = W.buildModel(ac), fp = W.fieldPerformance(m, 0);
+  const vL = fp.takeoff.vLof, rho = W.RHO0, Wt = m.W, S = ac.area, mu = W.FIELD.muRoll;
+  const T = W.propOperate(m.prop, ac.powerSL, 1, 0.7 * vL, rho, 'full').T;
+  const dCL = W.FIELD.toFlapShare * ac.flapDCLmax, CL = m.llt.CL(ac.incidenceDeg * W.DEG) + dCL;
+  const c0 = W.parasiteDrag(ac, m.geom, W.isa(0), 0.7 * vL).cd0 + W.flapCD0(W.FIELD.flapTO);
+  const phi = W.groundEffect(ac.wingMount === 'low' ? 1.0 : 2.2, ac.span);
+  const cdi = phi * (m.llt.CDiFromCL(CL) / m.sFus + m.K_VISC * c0 * CL * CL);
+  const KT_ = T / Wt - mu, KA = rho / (2 * Wt / S) * (mu * CL - c0 - cdi);
+  const sg = Math.log((KT_ + KA * vL * vL) / KT_) / (2 * W.G0 * KA);
+  check('Take-off', 'numerical ground roll vs Raymer closed form (thrust at 0.7 V_LOF)', fp.takeoff.groundRoll - W.FIELD.rotateTime * vL, sg, 0.05);
 })();
 
 // --------------------------------- 10. Whole-aircraft sanity bands (not validation)

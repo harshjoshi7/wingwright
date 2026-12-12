@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261212a';
+import { createScene } from './scene3d.js?v=20261212b';
 
 (function () {
   'use strict';
@@ -53,6 +53,9 @@ import { createScene } from './scene3d.js?v=20261212a';
     { title: 'Cruise condition', open: true, fields: [
       { k: 'altitude', label: 'Pressure altitude (ISA)', unit: 'm', min: 0, max: 8000, step: 50, alt: (v) => Math.round(v / FT).toLocaleString() + ' ft' },
       { k: 'cruiseTAS', label: 'True airspeed', unit: 'm/s', min: 15, max: 150, step: 0.5, alt: (v) => (v / KT).toFixed(0) + ' kt' },
+    ] },
+    { title: 'Airfield', open: false, help: 'Short-field take-off and landing at maximum mass, ISA day, paved dry runway, no wind.', fields: [
+      { k: 'fieldElev', label: 'Field pressure altitude (ISA)', unit: 'm', min: 0, max: 3000, step: 10, alt: (v) => Math.round(v / FT).toLocaleString() + ' ft' },
     ] },
   ];
   const FIELDS = GROUPS.flatMap((g) => g.fields);
@@ -253,6 +256,20 @@ import { createScene } from './scene3d.js?v=20261212a';
     { l: 'Max level speed, cruise altitude', u: 'kt', f: (r) => r.envCr.vmax / KT, d: 0, b: 1, cap: (r) => r.envCr.vmaxCapped },
     { l: 'Service ceiling (100 ft/min)', u: 'ft', f: (r) => r.ceil.service / FT, d: 0, b: 1, alt: (v) => Math.round(v * FT).toLocaleString() + ' m' },
     { l: 'Absolute ceiling', u: 'ft', f: (r) => r.ceil.absolute / FT, d: 0, b: 1 },
+    { g: 'Take-off and landing', gf: (a) => `short field, ${Math.round((a.fieldElev || 0) / FT).toLocaleString()} ft ISA, paved, no wind` },
+    { l: 'Take-off ground roll (flaps 10°)', u: 'ft', f: (r) => r.field.takeoff.groundRoll / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
+    { l: 'Take-off distance over 50 ft', u: 'ft', f: (r) => r.field.takeoff.total / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
+    { l: 'Lift-off speed (1.1 V_s, flaps 10°)', u: 'KTAS', f: (r) => r.field.takeoff.vLof / KT, d: 0, b: 0 },
+    { l: 'Landing distance over 50 ft (flaps full)', u: 'ft', f: (r) => r.field.landing.total / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
+    { l: 'Landing ground roll', u: 'ft', f: (r) => r.field.landing.groundRoll / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
+    { l: 'Approach speed (1.3 V_s0)', u: 'KTAS', f: (r) => r.field.landing.vApp / KT, d: 0, b: 0 },
+    { g: 'Structural flight envelope', gf: () => 'normal category, 14 CFR 23.333–23.341, max mass, sea level' },
+    { l: 'Limit load factor, positive / negative', u: 'g', f: (r) => r.vn.nPos, d: 2, b: 0, alt: (v, r) => '/ ' + r.vn.nNeg.toFixed(2) },
+    { l: 'Design manoeuvring speed V_A', u: 'KEAS', f: (r) => r.vn.va / KT, d: 0, b: 0 },
+    { l: 'Design cruising speed V_C (minimum)', u: 'KEAS', f: (r) => r.vn.vc / KT, d: 0, b: 0 },
+    { l: 'Design dive speed V_D (minimum)', u: 'KEAS', f: (r) => r.vn.vd / KT, d: 0, b: 0, alt: (v) => 'V_NE ≈ 0.9 V_D = ' + (0.9 * v).toFixed(0) },
+    { l: 'Gust load factor at V_C (±50 ft/s)', u: 'g', f: (r) => r.vn.gust.vc.up, d: 2, b: -1, alt: (v, r) => '/ ' + r.vn.gust.vc.down.toFixed(2) },
+    { l: 'Design limit load factor (manoeuvre or gust)', u: 'g', f: (r) => r.vn.nDesignPos, d: 2, b: -1, alt: (v, r) => '/ ' + r.vn.nDesignNeg.toFixed(2) },
     { g: 'Range and endurance', gf: () => 'Breguet, still air, reserve kept' },
     { l: 'Range at the cruise condition', u: 'km', f: (r) => r.range.rangeCruise / 1000, d: 0, b: 1, alt: (v) => (v / 1.852).toFixed(0) + ' nm' },
     { l: 'Maximum range (at max L/D)', u: 'km', f: (r) => r.range.rangeMax / 1000, d: 0, b: 1, alt: (v) => (v / 1.852).toFixed(0) + ' nm' },
@@ -290,7 +307,7 @@ import { createScene } from './scene3d.js?v=20261212a';
     let s = fmtNum(v, row.d);
     if (row.cap && row.cap(r)) s = '> ' + s;
     if (!Number.isFinite(v)) s = v === Infinity ? '> 39,000' : '—';
-    return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${row.alt(v)}</span>` : '' };
+    return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${row.alt(v, r)}</span>` : '' };
   }
 
   function drawDatasheet(r, rb) {
@@ -403,6 +420,30 @@ import { createScene } from './scene3d.js?v=20261212a';
       marks: [{ x: r.model.stall.eta * 100, y: current.clmax, label: 'first to stall', anchor: r.model.stall.eta > 0.6 ? 'end' : 'start' }],
       legend: [{ cls: 's-mod', label: 'at stall onset' }, { cls: 's-thin', label: 'at cruise' }, { cls: 's-base', label: 'baseline at stall' }],
     });
+    drawVn(r, rb);
+  }
+
+  function vnCurves(r) {
+    const v = r.vn, kt = (p) => [p[0] / KT, p[1]];
+    const gust = [];
+    for (let k = 0; k <= 40; k++) { const V = v.vd * k / 40; gust.push([V / KT, v.gustAt(V, 1)]); }
+    const gustDn = gust.map(([x], k) => [x, v.gustAt(v.vd * k / 40, -1)]);
+    return { env: v.env.map(kt), gust, gustDn };
+  }
+  function drawVn(r, rb) {
+    const c = vnCurves(r), b = vnCurves(rb), v = r.vn;
+    const yTop = Math.ceil(Math.max(v.nDesignPos, rb.vn.nDesignPos) + 1.2);
+    const yBot = Math.floor(Math.min(v.nDesignNeg, rb.vn.nDesignNeg) - 0.3);
+    C.lineChart(document.getElementById('ch-vn'), {
+      w: window.matchMedia('(max-width: 860px)').matches ? 460 : 940,
+      x: { label: 'Equivalent airspeed (kt)', min: 0, max: Math.ceil(Math.max(v.vd, rb.vn.vd) / KT / 10) * 10 + 10 },
+      y: { label: 'Load factor n (g)', min: yBot, max: yTop },
+      series: [{ pts: b.env, cls: 's-base' }, { pts: c.gust, cls: 's-thin' }, { pts: c.gustDn, cls: 's-thin' }, { pts: c.env, cls: 's-mod' }],
+      hlines: [{ y: 0 }],
+      vlines: [{ x: v.va / KT, label: 'V_A' }, { x: v.vc / KT, label: 'V_C' }, { x: v.vd / KT, label: 'V_D' }],
+      marks: [{ x: v.vs1 / KT, y: 1, cls: 'm-ink', label: 'V_s1', anchor: 'start' }, { x: v.vc / KT, y: v.gust.vc.up, cls: 'm-ink', label: 'gust ' + v.gust.vc.up.toFixed(2) + ' g', anchor: 'end' }],
+      legend: [{ cls: 's-mod', label: 'manoeuvre' }, { cls: 's-thin', label: 'gust ±50/25 ft/s' }, { cls: 's-base', label: 'baseline' }],
+    });
   }
 
   // ------------------------------------------------------------- 3D view
@@ -434,6 +475,15 @@ import { createScene } from './scene3d.js?v=20261212a';
       ['Max rate of climb, 2,000–12,000 ft', 'predicted', `${v.climb.length - 1} points`, `rms ${v.rms.fpm.toFixed(0)} ft/min, model high`],
       ['Service ceiling', 'predicted', `POH ${v.ceiling.poh.toLocaleString()} ft`, `model ${Math.round(v.ceiling.model).toLocaleString()} ft (${((v.ceiling.model / v.ceiling.poh - 1) * 100).toFixed(0)} %)`],
       ['Clean stall speed', 'predicted', `POH ${v.stall.poh} KCAS`, `model ${v.stall.model.toFixed(1)} KEAS (${((v.stall.model / v.stall.poh - 1) * 100).toFixed(0)} %)`],
+      ['Full-throttle static engine speed', 'calibrated', `POH approx. 2,300–2,400 rpm`, `model ${v.staticRpm.model.toFixed(0)} rpm (sets blade chord)`],
+      ['Limit load factors', 'predicted', `POH +${v.limits.poh.nPos} / ${v.limits.poh.nNeg} g`, `FAR 23.337 +${v.limits.nPos.toFixed(2)} / ${v.limits.nNeg.toFixed(2)} g`],
+      ['V_C (FAR 23.335 min.) vs V_NO', 'predicted', `POH V_NO ${v.limits.poh.vno} KCAS`, `model ${v.limits.vc.toFixed(0)} KEAS`],
+      ['0.9 V_D vs V_NE', 'predicted', `POH V_NE ${v.limits.poh.vne} KCAS`, `model ${v.limits.vne.toFixed(0)} KEAS`],
+      ['Manoeuvring speed V_A at 2,550 lb', 'predicted', `POH ${v.limits.poh.va} KCAS`, `model ${v.limits.va.toFixed(0)} KEAS (${((v.limits.va / v.limits.poh.va - 1) * 100).toFixed(0)} %)`],
+      ...[['Short-field take-off ground roll', 'toRoll'], ['Short-field take-off over 50 ft', 'toTot'], ['Short-field landing ground roll', 'ldRoll'], ['Short-field landing over 50 ft', 'ldTot']].map(([lbl, k]) => {
+        const rat = v.field.map((f) => f[k + 'M'] / f[k + 'P']), lo = Math.min(...rat), hi = Math.max(...rat), f0 = v.field[0];
+        return [lbl, 'predicted', `sea level ${Math.round(f0[k + 'P']).toLocaleString()} ft (ISA)`, `model ${Math.round(f0[k + 'M']).toLocaleString()} ft; ${Math.round((lo - 1) * 100)} to ${Math.round((hi - 1) * 100)} % over SL–8,000 ft`];
+      }),
     ];
     document.getElementById('valtable').innerHTML = '<thead><tr><th>Quantity</th><th>Status</th><th>Handbook data</th><th>Agreement</th></tr></thead><tbody>' +
       rows.map((r) => `<tr><td>${r[0]}</td><td><span class="tagv ${r[1]}">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('') + '</tbody>';
@@ -458,6 +508,13 @@ import { createScene } from './scene3d.js?v=20261212a';
       series: [{ pts: curve, cls: 's-mod' }],
       marks: v.cp.map((p) => ({ x: p.J, y: p.Cp, cls: 'm-base' })),
       legend: [{ cls: 's-mod', label: 'blade-element model' }, { cls: 's-base', label: 'handbook-implied (dots)' }],
+    });
+    const fl = v.field;
+    C.lineChart(document.getElementById('ch-val-field'), {
+      x: { label: 'Distance over 50 ft obstacle (ft)', min: 0, max: 4000 }, y: { label: 'Pressure altitude, ISA (ft)', min: 0, max: 10000 },
+      series: [{ pts: fl.map((f) => [f.toTotM, f.ft]), cls: 's-mod' }, { pts: fl.map((f) => [f.ldTotM, f.ft]), cls: 's-mod2' }],
+      marks: fl.flatMap((f) => [{ x: f.toTotP, y: f.ft, cls: 'm-base' }, { x: f.ldTotP, y: f.ft, cls: 'm-base' }]),
+      legend: [{ cls: 's-mod', label: 'take-off' }, { cls: 's-mod2', label: 'landing' }, { cls: 's-base', label: 'handbook (dots)' }],
     });
   }
 

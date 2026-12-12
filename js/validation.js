@@ -59,9 +59,25 @@
     });
     const ceil = WW.ceilings(model);
     const envSL = WW.envelopeAt(model, 0);
+    // take-off and landing along the ISA temperature line (handbook columns interpolated)
+    const tempAt = (ft) => 15 - 0.0019812 * ft;
+    const colInterp = (vals, tC) => {
+      const T = POH.fieldTempsC, f = Math.max(0, Math.min(T.length - 1.0001, (tC - T[0]) / (T[1] - T[0]))), i = Math.floor(f), u = f - i;
+      return vals[i] * (1 - u) + vals[i + 1] * u;
+    };
+    const field = POH.takeoff.map((row, k) => {
+      const ft = row[0], tC = tempAt(ft), fp = WW.fieldPerformance(model, ft * FT), ld = POH.landing[k];
+      return { ft, tC,
+        toRollP: colInterp(row[1], tC), toTotP: colInterp(row[2], tC), ldRollP: colInterp(ld[1], tC), ldTotP: colInterp(ld[2], tC),
+        toRollM: fp.takeoff.groundRoll / FT, toTotM: fp.takeoff.total / FT, ldRollM: fp.landing.groundRoll / FT, ldTotM: fp.landing.total / FT };
+    });
+    const vn = WW.vnDiagram(model, 0);
+    const stat = WW.propOperate(model.prop, ac.powerSL, 1, 0, WW.RHO0, 'full');
     const rms = (arr, a, b) => Math.sqrt(arr.reduce((s, p) => s + Math.pow(p[a] - p[b], 2), 0) / arr.length);
     return {
-      cruise, cp, climb,
+      cruise, cp, climb, field,
+      limits: { poh: POH.limits, vc: vn.vc / KT, vne: vn.vne / KT, va: vn.va / KT, nPos: vn.nPos, nNeg: vn.nNeg },
+      staticRpm: { poh: POH.staticRpm, model: stat.rpm, thrust: stat.T },
       ceiling: { poh: POH.ceilingFt, model: ceil.service / FT },
       stall: { poh: POH.stallKCAS.up, model: envSL.vsEAS / KT },
       rms: {
