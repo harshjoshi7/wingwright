@@ -165,6 +165,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .chart .ref.limit { stroke: var(--bad); }
 .chart .mark { fill: var(--panel); stroke: var(--mod); stroke-width: 2; }
 .chart .mark.m-ink { stroke: var(--ink); }
+.chart .mark.m-base { fill: var(--base); stroke: none; r: 3; }
+.tagv { font: 600 11px/1 var(--mono, monospace); letter-spacing: .04em; text-transform: uppercase; padding: 3px 6px; border-radius: 3px; border: 1px solid; }
+.tagv.calibrated { color: var(--mod); border-color: color-mix(in srgb, var(--mod) 50%, transparent); }
+.tagv.predicted { color: var(--base); border-color: color-mix(in srgb, var(--base) 50%, transparent); }
+.tagv.consistency { color: var(--ink-3); border-color: var(--line); }
+#validation .charts { margin-top: 14px; }
 
 .foot { padding: 4px 18px 26px; color: var(--ink-3); font-size: 12.5px; }
 

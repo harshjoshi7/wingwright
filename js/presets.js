@@ -17,9 +17,9 @@
       xWing: 2.59, fusLength: 8.28, fusWidth: 1.12,
       hArea: 3.35, hSpan: 3.45, hArm: 4.5, hTc: 0.09,
       vArea: 1.73, vHeight: 1.5, vTc: 0.09,
-      gearDA: 0.09, otherDA: 0.13,
+      gearDA: 0.09, otherDA: 0.224,
       massEmpty: 743, massPayload: 270, massFuel: 144, massReserve: 22, xCg: 2.65,
-      powerSL: 134000, propDiam: 1.93, propProfileEff: 0.85, bsfc: 274,
+      powerSL: 134000, propDiam: 1.93, propPitch: 1.524, propRpm: 2700, propType: 'fixed', propBlades: 2, propC75: 0.06, propAlphaL0Deg: -5.55, bsfc: 274,
       altitude: 2438.4, cruiseTAS: 62.8,
     },
     trainer2: {
@@ -33,7 +33,7 @@
       vArea: 1.4, vHeight: 1.4, vTc: 0.09,
       gearDA: 0.08, otherDA: 0.11,
       massEmpty: 490, massPayload: 180, massFuel: 67, massReserve: 15, xCg: 2.4,
-      powerSL: 82000, propDiam: 1.75, propProfileEff: 0.85, bsfc: 280,
+      powerSL: 82000, propDiam: 1.75, propPitch: 1.37, propRpm: 2550, propType: 'fixed', propBlades: 2, propC75: 0.06, propAlphaL0Deg: -5.55, bsfc: 280,
       altitude: 2000, cruiseTAS: 52,
     },
     motorglider: {
@@ -47,7 +47,7 @@
       vArea: 1.1, vHeight: 1.3, vTc: 0.10,
       gearDA: 0.03, otherDA: 0.05,
       massEmpty: 560, massPayload: 190, massFuel: 58, massReserve: 12, xCg: 2.5,
-      powerSL: 73500, propDiam: 1.7, propProfileEff: 0.85, bsfc: 265,
+      powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.06, propAlphaL0Deg: -5.55, bsfc: 265,
       altitude: 3000, cruiseTAS: 55,
     },
     tourer: {
@@ -61,7 +61,7 @@
       vArea: 1.5, vHeight: 1.5, vTc: 0.09,
       gearDA: 0.0, otherDA: 0.12,
       massEmpty: 1050, massPayload: 350, massFuel: 210, massReserve: 35, xCg: 2.98,
-      powerSL: 224000, propDiam: 2.03, propProfileEff: 0.86, bsfc: 280,
+      powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.06, propAlphaL0Deg: -5.55, bsfc: 280,
       altitude: 2500, cruiseTAS: 80,
     },
   };

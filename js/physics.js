@@ -261,6 +261,133 @@
     return { T, w, eta: T * V / Pshaft, Pavail: T * V };
   }
 
+  // ------------------------------------------------ blade-element propeller
+  /*
+   * Blade-element momentum theory (Glauert) with Prandtl tip loss, as set out in
+   * McCormick, "Aerodynamics, Aeronautics and Flight Mechanics", 2nd ed. (1995), ch. 6.
+   * Blade: constant geometric pitch P, so beta(x) = atan(P / (pi D x)), x = r/R.
+   * Section: cl = a (alpha - alphaL0), cl capped at clmax, cd = cd0 + k (cl - clmd)^2,
+   * with a flat-plate drag rise past stall. Compressibility is neglected: the Cessna 172S
+   * handbook cruise data give the same Cp at equal J across tip Mach 0.63-0.83.
+   * Results are non-dimensional: CT = T/(rho n^2 D^4), CP = P/(rho n^3 D^5), J = V/(n D).
+   */
+  const PROP_SECTION = { a: 5.7, cd0: 0.008, k: 0.0167, clmd: 0.4, clmax: 1.25 };
+  const PROP_HUB = 0.2; // spinner radius / tip radius
+  function propChordRatio(x, c75) { // c/D: mild linear taper, rounded tip; equals c75 at x = 0.75
+    let c = c75 * (1.25 - x / 3);
+    if (x > 0.9) c *= Math.sqrt(Math.max(0, 1 - Math.pow((x - 0.9) / 0.1, 2)));
+    return c;
+  }
+  /** Activity factor per blade, AF = (1e5/16) * integral of (c/D) x^3 dx from hub to tip. */
+  function propActivityFactor(c75) {
+    return 1e5 / 16 * simpson((x) => propChordRatio(x, c75) * x * x * x, PROP_HUB, 1, 200);
+  }
+
+  function bemtPoint(J, blade, dBeta) {
+    const S = PROP_SECTION, B = blade.blades, N = 24;
+    const R = 0.5, Om = 2 * Math.PI, V = J; // D = 1, n = 1, rho = 1
+    const pD = blade.pitchRatio, aL0 = blade.alphaL0;
+    const dx = (1 - PROP_HUB) / N;
+    let CT = 0, CQ = 0;
+    for (let i = 0; i < N; i++) {
+      const x = PROP_HUB + (i + 0.5) * dx, r = x * R, c = propChordRatio(x, blade.c75);
+      const beta = Math.atan(pD / (Math.PI * x)) + (dBeta || 0);
+      let wa = 0.05 * Om * r + 0.1 * V, wt = 0;
+      let dT = 0, dQ = 0;
+      for (let it = 0; it < 300; it++) {
+        const Ua = V + wa, Ut = Om * r - wt;
+        const W2 = Ua * Ua + Ut * Ut, phi = Math.atan2(Ua, Ut), alpha = beta - phi;
+        let cl = S.a * (alpha - aL0), cd;
+        const alphaStall = aL0 + S.clmax / S.a;
+        if (cl > S.clmax) { cl = S.clmax; cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2) + 2 * Math.pow(Math.sin(alpha - alphaStall), 2); }
+        else if (cl < -0.8) { cl = -0.8; cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2) + 2 * Math.pow(Math.sin(alpha - (aL0 - 0.8 / S.a)), 2); }
+        else cd = S.cd0 + S.k * Math.pow(cl - S.clmd, 2);
+        const Cn = cl * Math.cos(phi) - cd * Math.sin(phi), Cq = cl * Math.sin(phi) + cd * Math.cos(phi);
+        const sphi = Math.max(Math.sin(phi), 1e-4);
+        const F = 2 / Math.PI * Math.acos(Math.min(1, Math.exp(-B / 2 * (1 - x) / (x * sphi))));
+        dT = B * 0.5 * W2 * c * Cn;            // per unit radius
+        dQ = B * 0.5 * W2 * c * Cq * r;
+        const Fm = Math.max(F, 0.05);
+        const waN = Math.max(0, dT) / (4 * Math.PI * r * Math.max(Ua, 1e-3) * Fm);
+        const wtN = dQ / r / (4 * Math.PI * r * Math.max(Ua, 1e-3) * Fm);
+        const dw = Math.abs(waN - wa) + Math.abs(wtN - wt);
+        wa += 0.25 * (waN - wa); wt += 0.25 * (wtN - wt);
+        if (dw < 1e-7) break;
+      }
+      CT += dT * dx * R; CQ += dQ * dx * R;
+    }
+    const CP = Om * CQ;
+    return { J, CT, CP, eta: CP > 0 ? CT * J / CP : 0 };
+  }
+
+  const J_GRID = []; for (let j = 0; j <= 56; j++) J_GRID.push(j * 0.025);
+  const DB_GRID = []; for (let k = -6; k <= 12; k++) DB_GRID.push(k * 2.5 * DEG);
+  const propCache = new Map();
+  /** Ct(J), Cp(J) tables for a blade, at blade-angle offsets dBeta (one offset if fixed pitch). */
+  function propTables(blade) {
+    const key = [blade.blades, blade.pitchRatio, blade.c75, blade.alphaL0, blade.variable].join('|');
+    if (propCache.has(key)) return propCache.get(key);
+    const dbs = blade.variable ? DB_GRID : [0];
+    const t = { dbs, J: J_GRID, CT: dbs.map((db) => J_GRID.map((J) => bemtPoint(J, blade, db).CT)) };
+    t.CP = dbs.map((db) => J_GRID.map((J) => bemtPoint(J, blade, db).CP));
+    if (propCache.size > 40) propCache.clear();
+    propCache.set(key, t);
+    return t;
+  }
+  function interpJ(row, J) {
+    const h = 0.025, f = Math.max(0, Math.min(J_GRID.length - 1.0001, J / h)), i = Math.floor(f), u = f - i;
+    return row[i] * (1 - u) + row[i + 1] * u;
+  }
+  function interpTable(t, J, db) {
+    if (t.dbs.length === 1) return { CT: interpJ(t.CT[0], J), CP: interpJ(t.CP[0], J) };
+    const h = 2.5 * DEG, f = Math.max(0, Math.min(t.dbs.length - 1.0001, (db - t.dbs[0]) / h)), i = Math.floor(f), u = f - i;
+    return {
+      CT: interpJ(t.CT[i], J) * (1 - u) + interpJ(t.CT[i + 1], J) * u,
+      CP: interpJ(t.CP[i], J) * (1 - u) + interpJ(t.CP[i + 1], J) * u,
+    };
+  }
+
+  /**
+   * Engine + propeller operating point.
+   * Fixed pitch: rpm settles where the full-throttle engine power (constant torque, so
+   * P = P_rated * lapse * n / n_rated) equals the power the propeller absorbs, capped at
+   * the rated rpm. Constant speed: rpm held at rated, blade angle set to absorb the power.
+   * mode 'full' = full throttle; mode {T} = part throttle delivering thrust T.
+   */
+  function propOperate(prop, Prated, lapse, V, rho, mode) {
+    const D = prop.D, nR = prop.rpm / 60, t = prop.tables;
+    const Pfull = (n) => Prated * lapse * n / nR;
+    const coeff = (n, db) => interpTable(t, V / (n * D), db);
+    const out = (n, db) => {
+      const c = coeff(n, db);
+      const T = c.CT * rho * n * n * Math.pow(D, 4), P = c.CP * rho * n * n * n * Math.pow(D, 5);
+      return { n, rpm: n * 60, J: V / (n * D), T, P, eta: P > 0 ? T * V / P : 0, dBeta: db, PfullAtN: Pfull(n) };
+    };
+    if (lapse <= 0) return { n: 0, rpm: 0, J: 0, T: 0, P: 0, eta: 0, dBeta: 0, PfullAtN: 0 };
+    if (!prop.variable) {
+      if (mode === 'full') {
+        const g = (n) => out(n, 0).P - Pfull(n);
+        if (g(nR) <= 0) return out(nR, 0);       // would overspeed: hold rated rpm
+        return out(bisect(g, 0.15 * nR, nR, 30), 0);
+      }
+      const g = (n) => out(n, 0).T - mode.T;
+      if (g(1.3 * nR) < 0) return Object.assign(out(1.3 * nR, 0), { short: true });
+      return out(bisect(g, 0.05 * nR, 1.3 * nR, 30), 0);
+    }
+    const lo = t.dbs[0], hi = t.dbs[t.dbs.length - 1];
+    if (mode === 'full') {
+      const g = (db) => out(nR, db).P - Pfull(nR);
+      if (g(hi) < 0) return out(nR, hi);
+      if (g(lo) > 0) return out(nR, lo);
+      return out(nR, bisect(g, lo, hi, 26));
+    }
+    const nC = prop.cruiseRpm / 60; // governed cruise rpm
+    const g = (db) => out(nC, db).T - mode.T;
+    if (g(hi) < 0) return Object.assign(out(nC, hi), { short: true });
+    if (g(lo) > 0) return out(nC, lo);
+    return out(nC, bisect(g, lo, hi, 26));
+  }
+
   // -------------------------------------------------------------- utilities
   function goldenMin(f, a, b, tol) {
     const g = (Math.sqrt(5) - 1) / 2;
@@ -314,8 +441,16 @@
     const SM = (xNp - ac.xCg) / geom.mac;
 
     const mass = ac.massEmpty + ac.massPayload + ac.massFuel;
+    const prop = {
+      D: ac.propDiam, rpm: ac.propRpm, cruiseRpm: ac.propCruiseRpm || ac.propRpm,
+      variable: ac.propType === 'cs', blades: ac.propBlades,
+      blade: { blades: ac.propBlades, pitchRatio: ac.propPitch / ac.propDiam, c75: ac.propC75,
+               alphaL0: ac.propAlphaL0Deg * DEG, variable: ac.propType === 'cs' },
+    };
+    prop.tables = propTables(prop.blade);
+    prop.AF = propActivityFactor(ac.propC75);
     return {
-      ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC,
+      ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC, prop,
       stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM,
               xLeMac: xAc - 0.25 * geom.mac },
       mass, W: mass * G0,
@@ -338,14 +473,18 @@
     const CD = dragCoeff(model, CL, pd.cd0);
     const D = q * ac.area * CD;
     const Preq = D * V;
-    const Pshaft = ac.powerSL * pistonLapse(atm.sigma);
-    const prop = propeller(Pshaft, V, atm.rho, ac.propDiam, ac.propProfileEff);
+    const lapse = pistonLapse(atm.sigma);
+    const full = propOperate(model.prop, ac.powerSL, lapse, V, atm.rho, 'full');
+    const req = propOperate(model.prop, ac.powerSL, lapse, V, atm.rho, { T: D });
     const CDi = model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * pd.cd0 * CL * CL;
+    const shaftReq = req.short ? Infinity : req.P;
     return {
-      h, V, atm, q, CL, CD, cd0: pd.cd0, CDi, LD: CL / CD, D, Preq, Pshaft,
-      Pavail: prop.Pavail, etaProp: prop.eta, roc: (prop.Pavail - Preq) / W,
-      throttle: Preq / Math.max(prop.eta, 1e-6) / Math.max(Pshaft, 1e-6),
-      powerFracRated: Preq / Math.max(prop.eta, 1e-6) / ac.powerSL,
+      h, V, atm, q, CL, CD, cd0: pd.cd0, CDi, LD: CL / CD, D, Preq,
+      Pshaft: full.P, Pavail: full.T * V, rpmFull: full.rpm, etaFull: full.eta,
+      etaProp: req.eta, rpm: req.rpm, J: req.J, shaftReq,
+      roc: (full.T * V - Preq) / W,
+      throttle: shaftReq / Math.max(req.PfullAtN, 1e-6),
+      powerFracRated: shaftReq / ac.powerSL,
       mach: V / atm.a, Re: atm.rho * V * model.geom.mac / atm.mu,
       alphaRoot: model.llt.alphaForCL(CL), stalled: CL > model.CLmaxClean,
       parts: pd.parts,
@@ -370,7 +509,7 @@
     const excess = (V) => { const p = pt(V); return p.Pavail - p.Preq; };
     if (excess(mp.x) > 0) {
       if (excess(V_TOP) > 0) { vmax = V_TOP; vmaxCapped = true; }
-      else vmax = bisect(excess, mp.x, V_TOP, 60);
+      else vmax = bisect(excess, mp.x, V_TOP, 30);
     }
     return {
       h, vs, vs0, vsEAS: vs * Math.sqrt(atm.sigma), vs0EAS: vs0 * Math.sqrt(atm.sigma),
@@ -386,7 +525,7 @@
     const find = (target) => {
       if (roc(0) <= target) return 0;
       if (roc(top) > target) return Infinity;
-      return bisect((h) => roc(h) - target, 0, top, 30);
+      return bisect((h) => roc(h) - target, 0, top, 22);
     };
     return { absolute: find(0), service: find(0.508) };
   }
@@ -462,6 +601,7 @@
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
     goldenMin, bisect, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
+    bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.WW = API;

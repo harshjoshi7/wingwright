@@ -168,18 +168,53 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   check('Breguet', 'prop range SI vs US-unit evaluation', R_SI, R_US, 1e-6);
 })();
 
-// --------------------------------- 8. Whole-aircraft sanity bands (not validation)
-// Cessna 172S POH: VS1 53 KCAS (48 KIAS, Fig. 5-3), max ROC 730 ft/min at SL, service ceiling 14,000 ft,
-// cruise ~120 KTAS at 8,000 ft on ~75 % power. Bands are wide on purpose: the model
-// is a conceptual estimate and is known to be optimistic in climb (see README).
+// ------------------------------------- 8. Blade-element propeller physics checks
+// Momentum theory bounds any real propeller: eta <= ideal actuator-disk efficiency at the same CT,
+// eta_i = 2 / (1 + sqrt(1 + 8 CT / (pi J^2)))  (McCormick 1995, ch. 6).
+(function () {
+  const blade = { blades: 2, pitchRatio: 60 / 76, c75: 0.06, alphaL0: -5.55 * W.DEG };
+  let worst = -1, below = true;
+  for (let J = 0.2; J <= 0.9; J += 0.05) {
+    const b = W.bemtPoint(J, blade, 0);
+    if (b.CT <= 0) continue;
+    const ideal = 2 / (1 + Math.sqrt(1 + 8 * b.CT / (Math.PI * J * J)));
+    worst = Math.max(worst, b.eta - ideal);
+    if (b.eta > ideal) below = false;
+  }
+  truthy('Propeller', 'BEMT efficiency below the ideal actuator-disk limit for J 0.2-0.9', below, 'largest eta - eta_ideal = ' + worst.toFixed(3));
+  const s = W.bemtPoint(0, blade, 0);
+  truthy('Propeller', 'static (J = 0) thrust and power positive', s.CT > 0 && s.CP > 0, `CT ${s.CT.toFixed(3)}, CP ${s.CP.toFixed(3)}`);
+  const af = W.propActivityFactor(0.06);
+  band('Propeller', 'activity factor for c/D = 0.06 at 0.75R (typical light-aircraft blades 80-110)', af, 80, 110);
+})();
+
+// ------------------------- 9. Cessna 172S model versus handbook (POH Section 5)
+// Two inputs are calibrated by tools/calibrate_c172.js: propeller section zero-lift angle (to the
+// handbook power-coefficient data) and the lumped struts/cooling/other drag area (to handbook cruise
+// speeds). Everything else in this block is a prediction. Limits record the agreement achieved;
+// the climb and ceiling limits are deliberately one-sided: the model is still optimistic there.
+(function () {
+  const POH = require(path.join(__dirname, '..', 'js', 'c172s_poh.js'));
+  const VAL = require(path.join(__dirname, '..', 'js', 'validation.js'));
+  const v = VAL.compare(W, PRESETS.trainer4, POH);
+  band('C172S vs POH (calibrated)', 'propeller Cp(J), rms error vs handbook-implied values', v.rms.cpPct, 0, 5, '%');
+  band('C172S vs POH (calibrated)', 'cruise true airspeed, rms error over 37 table points', v.rms.kt, 0, 1.5, 'kt');
+  band('C172S vs POH (predicted)', 'cruise shaft power, rms error', v.rms.mcp, 0, 3, '% MCP');
+  band('C172S vs POH (consistency: bsfc 274 g/kWh is handbook-derived)', 'cruise fuel flow, rms error', v.rms.gph, 0, 0.6, 'US gal/h');
+  const sl = v.climb[0], top = v.climb[v.climb.length - 1];
+  band('C172S vs POH (predicted)', 'max rate of climb at sea level, model / POH (730 ft/min)', sl.fpmBest / sl.fpmP, 0.9, 1.2);
+  band('C172S vs POH (predicted)', 'max rate of climb at 12,000 ft, model - POH (220 ft/min)', top.fpmBest - top.fpmP, -60, 60, 'ft/min');
+  band('C172S vs POH (predicted)', 'service ceiling, model / POH (14,000 ft)', v.ceiling.model / v.ceiling.poh, 0.9, 1.15);
+  band('C172S vs POH (predicted)', 'clean stall speed, model EAS / POH CAS (53 kt)', v.stall.model / v.stall.poh, 0.95, 1.08);
+})();
+
+// --------------------------------- 10. Whole-aircraft sanity bands (not validation)
 (function () {
   const r = W.analyse(PRESETS.trainer4);
-  const kt = 0.514444;
-  band('C172S sanity', 'clean stall speed EAS', r.envSL.vsEAS / kt, 45, 60, 'kt');
-  band('C172S sanity', 'cruise CD0', r.cruise.cd0, 0.025, 0.035);
+  // Effective CD0 includes the calibrated lumped drag allowance, which also absorbs installation
+  // losses (cowl blockage, slipstream scrubbing) that the isolated-propeller model leaves out.
+  band('C172S sanity', 'effective cruise CD0 (incl. lumped installation losses)', r.cruise.cd0, 0.025, 0.040);
   band('C172S sanity', 'cruise power, % of rated', r.cruise.powerFracRated * 100, 55, 85, '%');
-  band('C172S sanity', 'max rate of climb at SL (POH 730 ft/min; model optimistic)', r.envSL.rocMax * 196.85, 600, 1200, 'ft/min');
-  band('C172S sanity', 'service ceiling (POH 14,000 ft; model optimistic)', r.ceil.service / 0.3048, 12000, 21000, 'ft');
   band('C172S sanity', 'static margin', r.model.stab.SM, 0.05, 0.35);
   for (const k of Object.keys(PRESETS)) {
     const a = W.analyse(PRESETS[k]);

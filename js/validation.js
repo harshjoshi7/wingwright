@@ -1,0 +1,78 @@
+/*
+ * Model-versus-handbook comparison for the Cessna 172S preset.
+ * Used by the page's Validation panel, by tests/validate.js and by tools/calibrate_c172.js.
+ */
+(function (root) {
+  'use strict';
+  const KT = 0.514444, FT = 0.3048, FPM = 0.00508;
+
+  function interpRow(row, J) {
+    const f = Math.max(0, Math.min(row.length - 1.0001, J / 0.025)), i = Math.floor(f), u = f - i;
+    return row[i] * (1 - u) + row[i + 1] * u;
+  }
+
+  /** Level flight at a fixed-pitch rpm: thrust = drag. Returns TAS and shaft power. */
+  function cruiseAtRpm(WW, model, ft, rpm) {
+    const h = ft * FT, atm = WW.isa(h), n = rpm / 60, D = model.prop.D, t = model.prop.tables;
+    const thrust = (V) => interpRow(t.CT[0], V / (n * D)) * atm.rho * n * n * Math.pow(D, 4);
+    const V = WW.bisect((v) => thrust(v) - WW.levelPoint(model, h, v).D, 30, 100, 40);
+    const P = interpRow(t.CP[0], V / (n * D)) * atm.rho * n * n * n * Math.pow(D, 5);
+    return { V, P };
+  }
+
+  function kiasToKcas(cal, kias) {
+    for (let i = 1; i < cal.length; i++) {
+      if (kias <= cal[i][0]) {
+        const u = (kias - cal[i - 1][0]) / (cal[i][0] - cal[i - 1][0]);
+        return cal[i - 1][1] + u * (cal[i][1] - cal[i - 1][1]);
+      }
+    }
+    return kias;
+  }
+
+  /** Handbook-implied propeller power coefficients (independent of airframe drag). */
+  function cpPoints(POH, D) {
+    return POH.cruise.map(([ft, rpm, pc, kt]) => {
+      const n = rpm / 60, V = kt * KT, rho = isaRho(ft * FT);
+      return { ft, rpm, J: V / (n * D), Cp: pc / 100 * POH.mcpW / (rho * n * n * n * Math.pow(D, 5)) };
+    });
+  }
+  let isaRho = null;
+
+  function compare(WW, ac, POH) {
+    isaRho = (h) => WW.isa(h).rho;
+    const model = WW.buildModel(ac);
+    const D = model.prop.D;
+    const lbPerGal = 6.0, kgPerLb = 0.45359237;
+    const cruise = POH.cruise.map(([ft, rpm, mcp, kt, gph]) => {
+      const c = cruiseAtRpm(WW, model, ft, rpm);
+      const kgph = ac.bsfc / 3.6e9 * c.P * 3600;
+      return { ft, rpm, ktP: kt, ktM: c.V / KT, mcpP: mcp, mcpM: 100 * c.P / POH.mcpW, gphP: gph, gphM: kgph / (lbPerGal * kgPerLb) };
+    });
+    const cp = cpPoints(POH, D).map((p) => Object.assign(p, { CpM: WW.bemtPoint(p.J, model.prop.blade, 0).CP }));
+    const climb = POH.climb.map(([ft, kias, fpm]) => {
+      const h = ft * FT, atm = WW.isa(h);
+      const tas = kiasToKcas(POH.cal, kias) * KT / Math.sqrt(atm.sigma);
+      const env = WW.envelopeAt(model, h);
+      return { ft, kias, fpmP: fpm, fpmAtPoh: WW.levelPoint(model, h, tas).roc / FPM, fpmBest: env.rocMax / FPM,
+        vyKeas: env.vy * Math.sqrt(atm.sigma) / KT };
+    });
+    const ceil = WW.ceilings(model);
+    const envSL = WW.envelopeAt(model, 0);
+    const rms = (arr, a, b) => Math.sqrt(arr.reduce((s, p) => s + Math.pow(p[a] - p[b], 2), 0) / arr.length);
+    return {
+      cruise, cp, climb,
+      ceiling: { poh: POH.ceilingFt, model: ceil.service / FT },
+      stall: { poh: POH.stallKCAS.up, model: envSL.vsEAS / KT },
+      rms: {
+        kt: rms(cruise, 'ktM', 'ktP'), mcp: rms(cruise, 'mcpM', 'mcpP'), gph: rms(cruise, 'gphM', 'gphP'),
+        cpPct: 100 * Math.sqrt(cp.reduce((s, p) => s + Math.pow((p.CpM - p.Cp) / p.Cp, 2), 0) / cp.length),
+        fpm: rms(climb, 'fpmBest', 'fpmP'),
+      },
+    };
+  }
+
+  const API = { compare, cruiseAtRpm, cpPoints: (WW, POH, D) => { isaRho = (h) => WW.isa(h).rho; return cpPoints(POH, D); }, kiasToKcas };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  else root.WW_VAL = API;
+})(typeof self !== 'undefined' ? self : this);

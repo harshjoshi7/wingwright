@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261209b';
+import { createScene } from './scene3d.js?v=20261212a';
 
 (function () {
   'use strict';
@@ -46,7 +46,8 @@ import { createScene } from './scene3d.js?v=20261209b';
     { title: 'Powerplant', open: true, fields: [
       { k: 'powerSL', label: 'Rated power (sea level)', unit: 'kW', min: 20, max: 600, step: 1, scale: 1000 },
       { k: 'propDiam', label: 'Propeller diameter', unit: 'm', min: 0.8, max: 3, step: 0.01 },
-      { k: 'propProfileEff', label: 'Propeller profile efficiency', unit: '', min: 0.6, max: 0.95, step: 0.01 },
+      { k: 'propPitch', label: 'Propeller pitch (at 75 % radius)', unit: 'm', min: 0.5, max: 3, step: 0.01, alt: (v) => (v / 0.0254).toFixed(0) + ' in' },
+      { k: 'propRpm', label: 'Rated engine speed', unit: 'rpm', min: 1500, max: 3500, step: 10 },
       { k: 'bsfc', label: 'Specific fuel consumption', unit: 'g/kWh', min: 180, max: 400, step: 1 },
     ] },
     { title: 'Cruise condition', open: true, fields: [
@@ -237,6 +238,8 @@ import { createScene } from './scene3d.js?v=20261209b';
     { l: 'Shaft power required', u: 'kW', f: (r) => r.cruise.Preq / r.cruise.etaProp / 1000, d: 1, b: -1 },
     { l: 'Shaft power required', u: '% rated', f: (r) => r.cruise.powerFracRated * 100, d: 1, b: -1 },
     { l: 'Propeller efficiency', f: (r) => r.cruise.etaProp, d: 3, b: 1 },
+    { l: 'Engine speed', u: 'rpm', f: (r) => r.cruise.rpm, d: 0, b: 0 },
+    { l: 'Advance ratio J = V/(nD)', f: (r) => r.cruise.J, d: 3, b: 0 },
     { l: 'Fuel flow', u: 'kg/h', f: (r) => r.range.fuelFlow, d: 1, b: -1, alt: (v) => (v / 0.72 / 3.785).toFixed(1) + ' US gal/h' },
     { l: 'Mach number', f: (r) => r.cruise.mach, d: 3, b: 0 },
     { l: 'Reynolds number (MAC)', f: (r) => r.cruise.Re / 1e6, d: 2, b: 0, u: 'million' },
@@ -245,6 +248,7 @@ import { createScene } from './scene3d.js?v=20261209b';
     { l: 'Stall speed, flaps (EAS)', u: 'kt', f: (r) => r.envSL.vs0EAS / KT, d: 1, b: -1 },
     { l: 'Best-climb speed V_y, sea level', u: 'kt', f: (r) => r.envSL.vy / KT, d: 0, b: 0 },
     { l: 'Max rate of climb, sea level', u: 'ft/min', f: (r) => r.envSL.rocMax * FPM, d: 0, b: 1, alt: (v) => (v / FPM).toFixed(2) + ' m/s' },
+    { l: 'Full-throttle engine speed at V_y, sea level', u: 'rpm', f: (r) => W.levelPoint(r.model, 0, r.envSL.vy).rpmFull, d: 0, b: 0 },
     { l: 'Max level speed, sea level', u: 'kt', f: (r) => r.envSL.vmax / KT, d: 0, b: 1, cap: (r) => r.envSL.vmaxCapped },
     { l: 'Max level speed, cruise altitude', u: 'kt', f: (r) => r.envCr.vmax / KT, d: 0, b: 1, cap: (r) => r.envCr.vmaxCapped },
     { l: 'Service ceiling (100 ft/min)', u: 'ft', f: (r) => r.ceil.service / FT, d: 0, b: 1, alt: (v) => Math.round(v * FT).toLocaleString() + ' m' },
@@ -414,7 +418,51 @@ import { createScene } from './scene3d.js?v=20261209b';
   document.getElementById('opt-ghost').addEventListener('change', (e) => scene && scene.setOption('ghost', e.target.checked));
   document.getElementById('opt-markers').addEventListener('change', (e) => scene && scene.setOption('markers', e.target.checked));
 
+  // -------------------------------------------- validation against handbook
+  function drawValidation() {
+    const POH = window.WW_POH, VAL = window.WW_VAL, host = document.getElementById('validation');
+    if (!POH || !VAL || !host) return;
+    let v;
+    try { v = VAL.compare(W, PRESETS.trainer4, POH); } catch (e) { host.querySelector('.fine').textContent = 'Validation could not run: ' + e.message; return; }
+    const sl = v.climb[0];
+    const rows = [
+      ['Propeller power coefficient C_P(J)', 'calibrated', `${v.cp.length} points`, `rms ${v.rms.cpPct.toFixed(1)} %`],
+      ['Cruise true airspeed', 'calibrated', `${v.cruise.length} points, 2,000–12,000 ft`, `rms ${v.rms.kt.toFixed(1)} kt`],
+      ['Cruise shaft power', 'predicted', `${v.cruise.length} points`, `rms ${v.rms.mcp.toFixed(1)} % MCP`],
+      ['Cruise fuel flow', 'consistency', 'bsfc taken from the handbook', `rms ${v.rms.gph.toFixed(2)} US gal/h`],
+      ['Max rate of climb, sea level', 'predicted', `POH ${sl.fpmP} ft/min`, `model ${sl.fpmBest.toFixed(0)} ft/min (${((sl.fpmBest / sl.fpmP - 1) * 100).toFixed(0)} %)`],
+      ['Max rate of climb, 2,000–12,000 ft', 'predicted', `${v.climb.length - 1} points`, `rms ${v.rms.fpm.toFixed(0)} ft/min, model high`],
+      ['Service ceiling', 'predicted', `POH ${v.ceiling.poh.toLocaleString()} ft`, `model ${Math.round(v.ceiling.model).toLocaleString()} ft (${((v.ceiling.model / v.ceiling.poh - 1) * 100).toFixed(0)} %)`],
+      ['Clean stall speed', 'predicted', `POH ${v.stall.poh} KCAS`, `model ${v.stall.model.toFixed(1)} KEAS (${((v.stall.model / v.stall.poh - 1) * 100).toFixed(0)} %)`],
+    ];
+    document.getElementById('valtable').innerHTML = '<thead><tr><th>Quantity</th><th>Status</th><th>Handbook data</th><th>Agreement</th></tr></thead><tbody>' +
+      rows.map((r) => `<tr><td>${r[0]}</td><td><span class="tagv ${r[1]}">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('') + '</tbody>';
+
+    C.lineChart(document.getElementById('ch-val-climb'), {
+      x: { label: 'Max rate of climb (ft/min)', min: 0 }, y: { label: 'Pressure altitude (ft)', min: 0, max: 15000 },
+      series: [{ pts: v.climb.map((c) => [c.fpmBest, c.ft]), cls: 's-mod' }],
+      marks: v.climb.map((c) => ({ x: c.fpmP, y: c.ft, cls: 'm-base' })),
+      legend: [{ cls: 's-mod', label: 'model' }, { cls: 's-base', label: 'handbook (dots)' }],
+    });
+    const lo = 85, hi = 128;
+    C.lineChart(document.getElementById('ch-val-cruise'), {
+      x: { label: 'Handbook true airspeed (kt)', min: lo, max: hi }, y: { label: 'Model true airspeed (kt)', min: lo, max: hi },
+      series: [{ pts: [[lo, lo], [hi, hi]], cls: 's-thin' }],
+      marks: v.cruise.map((c) => ({ x: c.ktP, y: c.ktM, cls: 'm-base' })),
+      legend: [{ cls: 's-thin', label: 'perfect agreement' }],
+    });
+    const blade = W.buildModel(PRESETS.trainer4).prop.blade, curve = [];
+    for (let J = 0.3; J <= 0.95; J += 0.01) curve.push([J, W.bemtPoint(J, blade, 0).CP]);
+    C.lineChart(document.getElementById('ch-val-prop'), {
+      x: { label: 'Advance ratio J = V/(nD)', min: 0.3, max: 0.95 }, y: { label: 'Power coefficient C_P', min: 0, max: 0.075 },
+      series: [{ pts: curve, cls: 's-mod' }],
+      marks: v.cp.map((p) => ({ x: p.J, y: p.Cp, cls: 'm-base' })),
+      legend: [{ cls: 's-mod', label: 'blade-element model' }, { cls: 's-base', label: 'handbook-implied (dots)' }],
+    });
+  }
+
   // ------------------------------------------------------------------- go
   syncInputs();
   render();
+  setTimeout(drawValidation, 50);
 })();

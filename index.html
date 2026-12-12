@@ -6,7 +6,7 @@
   <title>Wingwright · light-aircraft modification bench</title>
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23121418'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23f2a93b'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261210a">
+  <link rel="stylesheet" href="css/style.css?v=20261212a">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
@@ -85,6 +85,16 @@
         <div class="panel-head"><h3>Parasite drag buildup at cruise</h3></div>
         <div class="table-wrap"><table id="dragtable" class="datasheet compact"></table></div>
       </div>
+      <div class="panel" id="validation">
+        <div class="panel-head"><h3>Validation: Cessna 172S handbook</h3>
+          <span class="fine">Stock C172S preset against the Cessna 172S Information Manual (POH 172SPHAUS-04), Section 5, 2,550 lb, standard day. Two inputs are calibrated (propeller section zero-lift angle, lumped cooling/strut drag); the rest are predictions. Your modifications do not change this panel.</span></div>
+        <div class="table-wrap"><table id="valtable" class="datasheet compact"></table></div>
+        <div class="charts">
+          <figure class="panel"><figcaption><h3>Max rate of climb</h3></figcaption><svg id="ch-val-climb" class="chart"></svg></figure>
+          <figure class="panel"><figcaption><h3>Cruise speed, 37 handbook points</h3></figcaption><svg id="ch-val-cruise" class="chart"></svg></figure>
+          <figure class="panel"><figcaption><h3>Propeller power coefficient</h3></figcaption><svg id="ch-val-prop" class="chart"></svg></figure>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -93,9 +103,11 @@
     Inspired by <a href="https://github.com/saxenatrishir9/planemod-pro">PlaneMod Pro</a> by Trishir Saxena. 3D rendering uses <a href="https://threejs.org/">three.js</a> (MIT).</p>
   </footer>
 
-  <script src="js/physics.js?v=20261210a"></script>
-  <script src="js/presets.js?v=20261210a"></script>
-  <script src="js/charts.js?v=20261210a"></script>
-  <script type="module" src="js/app.js?v=20261210a"></script>
+  <script src="js/physics.js?v=20261212a"></script>
+  <script src="js/presets.js?v=20261212a"></script>
+  <script src="js/charts.js?v=20261212a"></script>
+  <script src="js/c172s_poh.js?v=20261212a"></script>
+  <script src="js/validation.js?v=20261212a"></script>
+  <script type="module" src="js/app.js?v=20261212a"></script>
 </body>
 </html>

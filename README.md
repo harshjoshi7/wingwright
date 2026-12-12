@@ -32,8 +32,8 @@ All internal quantities are SI (m, m², kg, N, W, Pa, K, s, rad). The display al
 | Wing C_L,max | Critical-section method: the wing C_L at which the first section reaches c_l,max. Flap ΔC_L,max is a user input. | Phillips, *Mechanics of Flight* |
 | Parasite drag | Component buildup C_D0 = Σ C_f·FF·Q·S_wet / S. Turbulent Prandtl–Schlichting C_f with compressibility and surface-roughness cut-off; Raymer form factors; Torenbeek fuselage wetted area. Landing-gear and "struts, cooling, other" drag areas are inputs. Leakage and protuberances add 5 %. | Raymer, *Aircraft Design: A Conceptual Approach*, ch. 12 |
 | Drag polar | C_D = C_D0 + C_Di,LLT(C_L)/s + 0.38·C_D0·C_L², with fuselage factor s = 1 − 2(d/b)². | Kroo, *Aircraft Design: Synthesis and Analysis* |
-| Engine | Normally aspirated piston lapse P/P₀ = 1.132σ − 0.132 (Gagg–Ferrar). | Gudmundsson, *General Aviation Aircraft Design* |
-| Propeller | Actuator-disk momentum theory with a constant profile-loss factor, so efficiency falls at low speed and the static thrust is finite. | McCormick, *Aerodynamics, Aeronautics and Flight Mechanics* |
+| Engine | Normally aspirated piston lapse P/P₀ = 1.132σ − 0.132 (Gagg–Ferrar). At full throttle the torque is taken as constant, so power is proportional to rpm: P = P_rated·lapse·n/n_rated. Against the C172S handbook this reproduces the handbook's maximum available power within about 2 % at 8,000, 10,000 and 12,000 ft. | Gudmundsson, *General Aviation Aircraft Design* |
+| Propeller | Blade-element momentum theory (Glauert) with Prandtl tip loss: 24 radial stations, constant geometric pitch, tapered chord (activity factor about 85 per blade), cambered section with stall and drag rise. Fixed pitch: the rpm settles where the propeller absorbs the full-throttle engine power, capped at rated rpm. Constant speed: rpm is held and the blade angle is set to absorb the power. C_T(J) and C_P(J) tables are built once per propeller and interpolated. Compressibility is neglected (the handbook data show no Mach effect on C_P at tip Mach 0.63–0.83). | McCormick, *Aerodynamics, Aeronautics and Flight Mechanics*, ch. 6 |
 | Performance | Steady level flight (L = W). Golden-section searches find the minimum-drag speed, minimum-power speed and best-climb speed. Bisection finds the maximum level speed and the absolute (0 ft/min) and service (100 ft/min) ceilings. | Anderson, *Aircraft Performance and Design* |
 | Range and endurance | Breguet equations for propeller aircraft, using L/D and propeller efficiency at the chosen condition. Maximum endurance maximises η·C_L^1.5/C_D, flying no slower than 1.2 V_s. Reserve fuel is not burned. | Anderson; Raymer ch. 17 |
 | Stability | Stick-fixed neutral point from wing plus tailplane: h_n = h_ac + η_t·V_H·(a_t/a_w)·(1 − dε/dα). Wing slope a_w from lifting-line theory, tail slope a_t from Helmbold's formula, downwash dε/dα = 2a_w/(πA), η_t = 0.9. | Nelson, *Flight Stability and Automatic Control* |
@@ -42,7 +42,7 @@ Stall speeds are given as equivalent airspeed (EAS). Cruise and max-range speeds
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **59 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **83 passed, 0 failed**.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -56,28 +56,34 @@ Run `node tests/validate.js` (Node 18 or later). The current result is **59 pass
 | Skin friction | Prandtl–Schlichting against the Kármán–Schoenherr relation at Re = 10⁶, 10⁷ and 10⁸ | within 3 % |
 | Performance | Anderson's CP-1 example: (L/D)max = 13.6, plus the closed-form V_md, V_mp = V_md/3^¼ and C_L at minimum power | 13.61; exact |
 | Propulsion | Gagg–Ferrar lapse at sea level; actuator-disk static thrust (2ρAP²)^⅓; Glauert form of ideal efficiency | exact |
+| Propeller | Blade-element efficiency stays below the ideal actuator-disk limit for J = 0.2–0.9; positive static thrust; activity factor in the light-aircraft range | pass |
 | Breguet | Same range case computed in SI and in US units | identical |
-| C172S sanity | Model outputs for the four-seat preset against wide bands around POH values (below) | in band |
+| C172S vs handbook | See below | within the recorded limits |
 
-The C172S rows are sanity checks, not validation. The bands are wide on purpose.
+### Cessna 172S against its handbook
 
-| Quantity | Wingwright | Cessna 172S POH (approx.) |
-|---|---|---|
-| Clean stall speed | 55 KEAS | 53 KCAS (48 KIAS), flaps up, power idle, wings level at 2,550 lb ([POH Fig. 5-3](https://calaero.edu/wp-content/uploads/2023/05/Cessna_172SP_NavIII_POH_opt.pdf#page=167)) |
-| Cruise C_D0 | 0.030 | about 0.027–0.032 in published estimates |
-| Power at 8,000 ft, 122 KTAS | 67 % of rated | about 75 % |
-| Max rate of climb, sea level | 1,040 ft/min | 730 ft/min |
-| Service ceiling | 18,800 ft | 14,000 ft |
+Reference: Cessna Model 172S NAV III Information Manual 172SIMAUS-03, which reproduces POH 172SPHAUS-04: Section 1 engine and propeller data, Fig. 5-1 airspeed calibration, Fig. 5-3 stall speeds, Fig. 5-7 climb, Fig. 5-8 cruise performance. All figures are at 2,550 lb on a standard day. The transcribed tables are in `js/c172s_poh.js`. The same comparison is shown on the page, in the Validation panel.
 
-So the model is **optimistic in climb and ceiling** by roughly 30–40 %. The likely reasons, none of which are modelled:
+Two inputs are **calibrated** by `node tools/calibrate_c172.js`; everything else is a **prediction**:
 
-- A fixed-pitch propeller cannot reach rated rpm at climb speed, so less than full power is available.
-- Cooling drag, trim drag and propeller-slipstream drag rise in climb.
-- Installation losses.
+1. **Propeller section zero-lift angle: −5.55°.** It is fitted to the power coefficient C_P(J) implied by the handbook cruise table, which lists power, rpm and true airspeed together, so the fit does not involve airframe drag. Blade pitch (60 in) and diameter (76 in) come from the McCauley 1A170E/JHA7660 designation; the blade chord (c/D = 0.06 at 75 % radius) is an assumption.
+2. **"Struts, cooling, other" drag area: 0.224 m².** It is fitted to the 37 handbook cruise speeds, replacing my earlier estimate of 0.13 m². It is a lumped term: it also absorbs installation losses that the isolated-propeller model leaves out, such as cowl blockage and slipstream scrubbing. That is why the effective C_D0 (0.036) is above the 0.027–0.032 usually quoted for the bare airframe.
 
-The landing-gear and "other" drag areas of the C172S preset were chosen to give C_D0 ≈ 0.030. They are a calibration, not a prediction.
+| Quantity | Status | Model | Handbook |
+|---|---|---|---|
+| Propeller C_P(J), 37 points | calibrated | rms error 3.0 % | from Fig. 5-8 |
+| Cruise true airspeed, 37 points, 2,000–12,000 ft | calibrated | rms error 0.7 kt | Fig. 5-8 |
+| Cruise shaft power, 37 points | predicted | rms error 1.4 % of max continuous power | Fig. 5-8 |
+| Cruise fuel flow | consistency check (bsfc 274 g/kWh was taken from the handbook) | rms error 0.39 US gal/h | Fig. 5-8 |
+| Max rate of climb, sea level | predicted | 851 ft/min (+17 %) | 730 ft/min (Fig. 5-7) |
+| Max rate of climb, 8,000–12,000 ft | predicted | about 45–50 ft/min high | 410–220 ft/min |
+| Service ceiling | predicted | 15,700 ft (+12 %) | 14,000 ft |
+| Clean stall speed | predicted | 55.3 KEAS (+4 %) | 53 KCAS (Fig. 5-3) |
+| Full-throttle rpm at best-climb speed | predicted | about 2,410 rpm | not tabulated |
 
-Passing these checks shows that the equations are implemented correctly and agree with textbook cases. It does not show that the model predicts the performance of a real aircraft.
+Before the blade-element propeller, the model gave 1,040 ft/min at sea level and an 18,800 ft service ceiling: 43 % and 35 % high. Most of that error came from treating the fixed-pitch propeller as if it could absorb full rated power at climb speed. The remaining climb overestimate is probably cooling drag and trim drag in the climb, which the level-flight drag model does not raise. I have not tuned the model to close it, so it stays visible as a known limitation.
+
+Passing these checks shows that the equations are implemented correctly and that, after the two stated calibrations, the model reproduces one real aircraft's handbook cruise data and predicts its climb to within the errors listed. It does not show the same accuracy for other aircraft or for large modifications.
 
 ## Assumptions and limitations
 
@@ -87,7 +93,8 @@ Passing these checks shows that the equations are implemented correctly and agre
 - The wing carries all the lift. Tail trim load, elevator deflection and trim drag are not modelled.
 - The neutral point leaves out the fuselage, nacelle and propeller contributions, which usually move it forward by several % MAC. The static margin shown is therefore optimistic.
 - There is no structural or weight model. Empty mass is an input, and MTOW and load limits are not checked.
-- The propeller has a constant profile efficiency, with no blade-element model, pitch or rpm limits. Power does not depend on mixture or rpm.
+- The propeller blade section, chord distribution and constant-pitch twist are generic. Only the zero-lift angle is calibrated, and only for the C172S. Compressibility and the effect of the propeller slipstream on the airframe are not modelled. Engine power ignores mixture setting and temperature deviation.
+- Climb is computed with level-flight drag. Extra cooling and trim drag in the climb are not modelled, which is probably why climb rates still come out high.
 - Only steady, still-air ISA conditions are covered. There is no take-off, landing, turn, wind or temperature deviation.
 - The results are for learning and comparing modifications. They are not for flight planning, operations or certification.
 
@@ -99,10 +106,10 @@ Serve the folder with any static web server (for example `npx serve .` or `pytho
 node tests/validate.js
 ```
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/app.js` the interface, `tests/validate.js` the validation, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the two-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 
-Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a momentum-theory propeller and baseline-versus-modified comparison.
+Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a blade-element propeller calibrated against the Cessna 172S handbook, and baseline-versus-modified comparison.
 
 3D rendering uses [three.js](https://github.com/mrdoob/three.js) (MIT licence, copyright the three.js authors).
