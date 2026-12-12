@@ -415,6 +415,52 @@
     return (a + b) / 2;
   }
 
+  // -------------------------------------------------------- weight and balance
+  /*
+   * Loading from discrete stations: m = sum(m_i), x_cg = sum(m_i x_i)/m. Stations are metres aft of
+   * the nose; CG is also given in % of the wing MAC, (x - x_LE,MAC)/c_MAC.
+   * CG envelope (normal-category style, as in the C172S handbook): forward limit cgFwdLight
+   * (% MAC) at or below massFwdBreak, straight line to cgFwdMtow at mtow; aft limit cgAft at all
+   * masses; maximum take-off mass mtow. Three conditions are checked: take-off (all fuel),
+   * landing (fuel burned down to the reserve) and zero fuel.
+   */
+  function weightBalance(ac, mac, xLeMac) {
+    const items = [
+      { k: 'empty', m: ac.massEmpty, x: ac.xEmpty },
+      { k: 'front', m: ac.massFront, x: ac.xFront },
+      { k: 'rear', m: ac.massRear, x: ac.xRear },
+      { k: 'bag', m: ac.massBag, x: ac.xBag },
+      { k: 'fuel', m: ac.massFuel, x: ac.xFuel },
+    ];
+    const pct = (x) => 100 * (x - xLeMac) / mac;
+    const sum = (list) => {
+      const m = list.reduce((s, i) => s + i.m, 0), mx = list.reduce((s, i) => s + i.m * i.x, 0);
+      const x = m > 0 ? mx / m : NaN;
+      return { m, moment: mx, x, pct: pct(x) };
+    };
+    const fwdLimitAt = (m) => {
+      if (m <= ac.massFwdBreak || ac.mtow <= ac.massFwdBreak) return ac.cgFwdLight;
+      return ac.cgFwdLight + (ac.cgFwdMtow - ac.cgFwdLight) * (m - ac.massFwdBreak) / (ac.mtow - ac.massFwdBreak);
+    };
+    const check = (c) => {
+      c.fwdLimit = fwdLimitAt(c.m);
+      c.aftLimit = ac.cgAft;
+      c.fwdOk = c.pct >= c.fwdLimit - 1e-9;
+      c.aftOk = c.pct <= c.aftLimit + 1e-9;
+      c.massOk = c.m <= ac.mtow + 1e-9;
+      c.ok = c.fwdOk && c.aftOk && c.massOk;
+      return c;
+    };
+    const burn = Math.max(0, ac.massFuel - Math.min(ac.massReserve, ac.massFuel));
+    const to = check(sum(items));
+    const landing = check(sum(items.map((i) => (i.k === 'fuel' ? { k: 'fuel', m: i.m - burn, x: i.x } : i))));
+    const zfm = check(sum(items.filter((i) => i.k !== 'fuel')));
+    const mLow = Math.min(ac.massFwdBreak, zfm.m, ac.massEmpty) * 0.95;
+    const envelope = [[ac.cgFwdLight, mLow], [ac.cgFwdLight, Math.min(ac.massFwdBreak, ac.mtow)], [ac.cgFwdMtow, ac.mtow],
+      [ac.cgAft, ac.mtow], [ac.cgAft, mLow], [ac.cgFwdLight, mLow]];
+    return { items, to, landing, zfm, burn, fwdLimitAt, envelope, pct, mtowMargin: ac.mtow - to.m, xLeMac, mac };
+  }
+
   // -------------------------------------------------------- aircraft model
   /**
    * Build the altitude-independent part of the model (geometry, lifting line, stability).
@@ -445,9 +491,11 @@
     const npShift = etaT * VH * (aT / aW) * (1 - downwash); // fraction of MAC aft of wing a.c.
     const xAc = ac.xWing;                                   // unswept quarter chord => a.c. at x_qc
     const xNp = xAc + npShift * geom.mac;
-    const SM = (xNp - ac.xCg) / geom.mac;
+    const xLeMac = xAc - 0.25 * geom.mac;
+    const wb = weightBalance(ac, geom.mac, xLeMac);
+    const SM = (xNp - wb.to.x) / geom.mac;
 
-    const mass = ac.massEmpty + ac.massPayload + ac.massFuel;
+    const mass = wb.to.m;
     const prop = {
       D: ac.propDiam, rpm: ac.propRpm, cruiseRpm: ac.propCruiseRpm || ac.propRpm,
       variable: ac.propType === 'cs', blades: ac.propBlades,
@@ -458,9 +506,11 @@
     prop.AF = propActivityFactor(ac.propC75);
     return {
       ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC, prop,
-      stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM,
-              xLeMac: xAc - 0.25 * geom.mac },
-      mass, W: mass * G0,
+      stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM, xLeMac,
+              npPctMac: 100 * (xNp - xLeMac) / geom.mac,
+              smAftLimit: (xNp - xLeMac) / geom.mac - ac.cgAft / 100,
+              smFwdLimit: (xNp - xLeMac) / geom.mac - ac.cgFwdLight / 100 },
+      wb, mass, W: mass * G0,
     };
   }
 
@@ -595,7 +645,7 @@
   const LB = 0.45359237, FT2 = 0.09290304, KT = 0.514444;
   function vnDiagram(model, h, W) {
     const ac = model.ac;
-    W = W || model.W;
+    W = W || (ac.mtow ? ac.mtow * G0 : model.W); // design maximum take-off weight (23.335, 23.337)
     const S = ac.area, atm = isa(h || 0);
     const wsPsf = W / G0 / LB / (S / FT2);
     const wlb = W / G0 / LB;
@@ -759,6 +809,13 @@
     if (cruise.Pavail < cruise.Preq) warnings.push({ level: 'bad', text: 'Not enough power for level flight at the chosen cruise speed and altitude.' });
     else if (cruise.throttle > 0.95) warnings.push({ level: 'warn', text: 'Cruise needs more than 95 % of the power available at this altitude.' });
     if (cruise.mach > 0.4) warnings.push({ level: 'warn', text: 'Mach above 0.4: incompressible lifting-line results lose accuracy.' });
+    const wb = model.wb;
+    if (!wb.to.massOk) warnings.push({ level: 'bad', text: `Take-off mass ${wb.to.m.toFixed(0)} kg is above the maximum take-off mass (${ac.mtow.toFixed(0)} kg).` });
+    [['take-off', wb.to], ['landing', wb.landing], ['zero-fuel', wb.zfm]].forEach(([n, c]) => {
+      if (!c.fwdOk) warnings.push({ level: 'bad', text: `CG at ${n} (${c.pct.toFixed(1)} % MAC) is forward of the limit (${c.fwdLimit.toFixed(1)} % MAC).` });
+      if (!c.aftOk) warnings.push({ level: 'bad', text: `CG at ${n} (${c.pct.toFixed(1)} % MAC) is aft of the limit (${c.aftLimit.toFixed(1)} % MAC).` });
+    });
+    if (model.stab.smAftLimit < 0.05) warnings.push({ level: 'warn', text: `Aft CG limit leaves ${(model.stab.smAftLimit * 100).toFixed(1)} % MAC static margin: move the limit forward or the neutral point aft.` });
     if (ac.massReserve > ac.massFuel) warnings.push({ level: 'warn', text: 'Reserve fuel exceeds fuel on board: no range available.' });
     if (ceil.absolute === 0) warnings.push({ level: 'bad', text: 'Cannot climb at sea level at this weight.' });
     const stallEta = model.stall.eta;
@@ -771,7 +828,7 @@
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, weightBalance, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,

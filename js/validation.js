@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  const KT = 0.514444, FT = 0.3048, FPM = 0.00508;
+  const KT = 0.514444, FT = 0.3048, FPM = 0.00508, IN = 0.0254, LB = 0.45359237;
 
   function interpRow(row, J) {
     const f = Math.max(0, Math.min(row.length - 1.0001, J / 0.025)), i = Math.floor(f), u = f - i;
@@ -73,9 +73,28 @@
     });
     const vn = WW.vnDiagram(model, 0);
     const stat = WW.propOperate(model.prop, ac.powerSL, 1, 0, WW.RHO0, 'full');
+    // weight and balance: handbook sample loading run through the same weightBalance() code, in
+    // handbook units (inches, pounds; take-off = ramp minus start/taxi fuel), then model checks
+    const P = POH.wb, pm = (inch) => 100 * (inch - P.leMacIn) / P.macIn, it = P.sample.items;
+    const arm = (i) => it[i][2] * 1000 / it[i][1];
+    const fuelLb = it[1][1] + it[5][1], fuelArm = (it[1][2] + it[5][2]) * 1000 / fuelLb;
+    const sampleAc = { massEmpty: it[0][1], xEmpty: arm(0), massFront: it[2][1], xFront: arm(2), massRear: it[3][1], xRear: arm(3),
+      massBag: it[4][1], xBag: arm(4), massFuel: fuelLb, xFuel: fuelArm, massReserve: fuelLb,
+      mtow: P.normal.mtowLb, cgFwdLight: pm(P.normal.fwdLightIn), massFwdBreak: P.normal.breakLb, cgFwdMtow: pm(P.normal.fwdMtowIn), cgAft: pm(P.normal.aftIn) };
+    const sample = WW.weightBalance(sampleAc, P.macIn, P.leMacIn).to;
+    const xFw = model.stab.xLeMac - P.leMacIn * IN;          // model position of the handbook datum
+    const toIn = (x) => (x - xFw) / IN;
+    const wbm = model.wb;
+    const wb = {
+      sample: { lb: sample.m, cgIn: sample.x, ok: sample.ok, pohLb: P.sample.takeoff[0], pohCgIn: P.sample.takeoff[1] * 1000 / P.sample.takeoff[0] },
+      macIn: model.geom.mac / IN, pohMacIn: P.macIn,
+      toLb: wbm.to.m / LB, toCgIn: toIn(wbm.to.x), ldgCgIn: toIn(wbm.landing.x),
+      fwdLimitIn: toIn(model.stab.xLeMac + wbm.to.fwdLimit / 100 * model.geom.mac), aftLimitIn: toIn(model.stab.xLeMac + ac.cgAft / 100 * model.geom.mac),
+      npIn: toIn(model.stab.xNp), npPct: model.stab.npPctMac, aftPohPct: pm(P.normal.aftIn), smAft: model.stab.smAftLimit,
+    };
     const rms = (arr, a, b) => Math.sqrt(arr.reduce((s, p) => s + Math.pow(p[a] - p[b], 2), 0) / arr.length);
     return {
-      cruise, cp, climb, field,
+      cruise, cp, climb, field, wb,
       limits: { poh: POH.limits, vc: vn.vc / KT, vne: vn.vne / KT, va: vn.va / KT, nPos: vn.nPos, nNeg: vn.nNeg },
       staticRpm: { poh: POH.staticRpm, model: stat.rpm, thrust: stat.T },
       ceiling: { poh: POH.ceilingFt, model: ceil.service / FT },

@@ -1,10 +1,10 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261212b';
+import { createScene } from './scene3d.js?v=20261212c';
 
 (function () {
   'use strict';
   const W = window.WW, PRESETS = window.WW_PRESETS, C = window.WWChart;
-  const KT = 0.514444, FT = 0.3048, FPM = 196.850394;
+  const KT = 0.514444, FT = 0.3048, FPM = 196.850394; const LB = 0.45359237;
 
   // ----------------------------------------------------------- input schema
   // scale: displayed value = internal / scale
@@ -37,11 +37,26 @@ import { createScene } from './scene3d.js?v=20261212b';
       { k: 'otherDA', label: 'Struts, cooling, other D/q', unit: 'm²', min: 0, max: 0.5, step: 0.005 },
     ] },
     { title: 'Mass & balance', open: true, fields: [
-      { k: 'massEmpty', label: 'Empty mass', unit: 'kg', min: 150, max: 3000, step: 1 },
-      { k: 'massPayload', label: 'Crew + payload', unit: 'kg', min: 0, max: 1000, step: 1 },
-      { k: 'massFuel', label: 'Fuel on board', unit: 'kg', min: 0, max: 800, step: 1 },
+      { k: 'massEmpty', label: 'Empty mass (unusable fuel, oil)', unit: 'kg', min: 150, max: 3000, step: 0.1 },
+      { k: 'xEmpty', label: 'Empty-mass CG station', unit: 'm', min: 0.5, max: 8, step: 0.001 },
+      { k: 'massFront', label: 'Front seats', unit: 'kg', min: 0, max: 400, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+      { k: 'massRear', label: 'Rear seats', unit: 'kg', min: 0, max: 600, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+      { k: 'massBag', label: 'Baggage', unit: 'kg', min: 0, max: 200, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+      { k: 'massFuel', label: 'Usable fuel on board', unit: 'kg', min: 0, max: 800, step: 1, alt: (v) => (v / 0.72 / 3.785).toFixed(0) + ' US gal' },
       { k: 'massReserve', label: 'Reserve fuel (not burned)', unit: 'kg', min: 0, max: 200, step: 1 },
-      { k: 'xCg', label: 'CG station', unit: 'm', min: 0.5, max: 8, step: 0.01 },
+    ] },
+    { title: 'Loading stations', open: false, help: 'Distance of each load\'s centre of gravity aft of the nose.', fields: [
+      { k: 'xFront', label: 'Front seats', unit: 'm', min: 0.5, max: 8, step: 0.001 },
+      { k: 'xRear', label: 'Rear seats', unit: 'm', min: 0.5, max: 8, step: 0.001 },
+      { k: 'xBag', label: 'Baggage', unit: 'm', min: 0.5, max: 8, step: 0.001 },
+      { k: 'xFuel', label: 'Fuel tanks', unit: 'm', min: 0.5, max: 8, step: 0.001 },
+    ] },
+    { title: 'Mass and CG limits', open: false, help: 'CG limits are % of the wing mean aerodynamic chord, so they move with the wing. Forward limit: constant up to the break mass, then a straight line to the value at maximum take-off mass.', fields: [
+      { k: 'mtow', label: 'Maximum take-off mass', unit: 'kg', min: 150, max: 4000, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+      { k: 'cgFwdLight', label: 'Forward CG limit, light', unit: '% MAC', min: 0, max: 50, step: 0.01 },
+      { k: 'massFwdBreak', label: 'Forward limit break mass', unit: 'kg', min: 100, max: 4000, step: 0.1 },
+      { k: 'cgFwdMtow', label: 'Forward CG limit at max mass', unit: '% MAC', min: 0, max: 50, step: 0.01 },
+      { k: 'cgAft', label: 'Aft CG limit', unit: '% MAC', min: 0, max: 60, step: 0.01 },
     ] },
     { title: 'Powerplant', open: true, fields: [
       { k: 'powerSL', label: 'Rated power (sea level)', unit: 'kW', min: 20, max: 600, step: 1, scale: 1000 },
@@ -263,7 +278,7 @@ import { createScene } from './scene3d.js?v=20261212b';
     { l: 'Landing distance over 50 ft (flaps full)', u: 'ft', f: (r) => r.field.landing.total / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
     { l: 'Landing ground roll', u: 'ft', f: (r) => r.field.landing.groundRoll / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
     { l: 'Approach speed (1.3 V_s0)', u: 'KTAS', f: (r) => r.field.landing.vApp / KT, d: 0, b: 0 },
-    { g: 'Structural flight envelope', gf: () => 'normal category, 14 CFR 23.333–23.341, max mass, sea level' },
+    { g: 'Structural flight envelope', gf: () => 'normal category, 14 CFR 23.333–23.341, max take-off mass, sea level' },
     { l: 'Limit load factor, positive / negative', u: 'g', f: (r) => r.vn.nPos, d: 2, b: 0, alt: (v, r) => '/ ' + r.vn.nNeg.toFixed(2) },
     { l: 'Design manoeuvring speed V_A', u: 'KEAS', f: (r) => r.vn.va / KT, d: 0, b: 0 },
     { l: 'Design cruising speed V_C (minimum)', u: 'KEAS', f: (r) => r.vn.vc / KT, d: 0, b: 0 },
@@ -276,18 +291,28 @@ import { createScene } from './scene3d.js?v=20261212b';
     { l: 'Speed for maximum range', u: 'KTAS', f: (r) => r.range.vRange / KT, d: 0, b: 0 },
     { l: 'Endurance at the cruise condition', u: 'h', f: (r) => r.range.enduranceCruise / 3600, d: 2, b: 1 },
     { l: 'Maximum endurance (≥ 1.2 V_s)', u: 'h', f: (r) => r.range.enduranceMax / 3600, d: 2, b: 1 },
+    { g: 'Weight and balance', gf: () => 'CG as % of MAC; landing = fuel burned to the reserve' },
+    { l: 'Take-off mass', u: 'kg', f: (r) => r.model.mass, d: 1, b: 0, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+    { l: 'Margin to maximum take-off mass', u: 'kg', f: (r) => r.model.wb.mtowMargin, d: 1, b: 0 },
+    { l: 'CG at take-off', u: '% MAC', f: (r) => r.model.wb.to.pct, d: 1, b: 0, alt: (v, r) => r.model.wb.to.x.toFixed(3) + ' m' },
+    { l: 'CG at landing', u: '% MAC', f: (r) => r.model.wb.landing.pct, d: 1, b: 0 },
+    { l: 'CG at zero fuel', u: '% MAC', f: (r) => r.model.wb.zfm.pct, d: 1, b: 0 },
+    { l: 'Forward / aft limit at take-off mass', u: '% MAC', f: (r) => r.model.wb.to.fwdLimit, d: 1, b: 0, alt: (v, r) => '/ ' + r.model.wb.to.aftLimit.toFixed(1) },
+    { l: 'Loading within limits', f: (r) => (r.model.wb.to.ok && r.model.wb.landing.ok && r.model.wb.zfm.ok ? 1 : 0), d: 0, b: 1, txt: (v) => (v ? 'yes' : 'NO') },
     { g: 'Mass and stability' },
-    { l: 'Take-off mass', u: 'kg', f: (r) => r.model.mass, d: 0, b: 0 },
     { l: 'Wing loading', u: 'kg/m²', f: (r, a) => r.model.mass / a.area, d: 1, b: 0 },
     { l: 'Power loading', u: 'kg/kW', f: (r, a) => r.model.mass / (a.powerSL / 1000), d: 2, b: -1 },
     { l: 'Tail volume coefficient V_H', f: (r) => r.model.stab.VH, d: 3, b: 0 },
     { l: 'Downwash gradient dε/dα', f: (r) => r.model.stab.downwash, d: 3, b: 0 },
     { l: 'Neutral point station', u: 'm', f: (r) => r.model.stab.xNp, d: 3, b: 0 },
+    { l: 'Neutral point (stick fixed)', u: '% MAC', f: (r) => r.model.stab.npPctMac, d: 1, b: 0 },
     { l: 'Static margin', u: '% MAC', f: (r) => r.model.stab.SM * 100, d: 1, b: 0, sm: true },
+    { l: 'Static margin at the aft CG limit', u: '% MAC', f: (r) => r.model.stab.smAftLimit * 100, d: 1, b: 1 },
   ];
 
   function deltaCell(row, vb, vc) {
     if (!Number.isFinite(vb) || !Number.isFinite(vc)) return '<td class="delta flat">—</td>';
+    if (row.txt) return vb === vc ? '<td class="delta flat">·</td>' : `<td class="delta ${vc > vb ? 'good' : 'bad'}">${vc > vb ? 'now within' : 'now outside'}</td>`;
     const diff = vc - vb;
     const tolAbs = Math.pow(10, -row.d) / 2;
     if (Math.abs(diff) < tolAbs) return '<td class="delta flat">·</td>';
@@ -306,6 +331,7 @@ import { createScene } from './scene3d.js?v=20261212b';
     const v = row.f(r, a);
     let s = fmtNum(v, row.d);
     if (row.cap && row.cap(r)) s = '> ' + s;
+    if (row.txt) s = row.txt(v);
     if (!Number.isFinite(v)) s = v === Infinity ? '> 39,000' : '—';
     return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${row.alt(v, r)}</span>` : '' };
   }
@@ -420,6 +446,7 @@ import { createScene } from './scene3d.js?v=20261212b';
       marks: [{ x: r.model.stall.eta * 100, y: current.clmax, label: 'first to stall', anchor: r.model.stall.eta > 0.6 ? 'end' : 'start' }],
       legend: [{ cls: 's-mod', label: 'at stall onset' }, { cls: 's-thin', label: 'at cruise' }, { cls: 's-base', label: 'baseline at stall' }],
     });
+    drawWb(r, rb);
     drawVn(r, rb);
   }
 
@@ -430,12 +457,26 @@ import { createScene } from './scene3d.js?v=20261212b';
     const gustDn = gust.map(([x], k) => [x, v.gustAt(v.vd * k / 40, -1)]);
     return { env: v.env.map(kt), gust, gustDn };
   }
+  function drawWb(r, rb) {
+    const w = r.model.wb, wb = rb.model.wb;
+    const path = [[w.zfm.pct, w.zfm.m], [w.landing.pct, w.landing.m], [w.to.pct, w.to.m]];
+    const xs = w.envelope.concat(wb.envelope, path).map((p) => p[0]).concat([r.model.stab.npPctMac]);
+    const ms = w.envelope.concat(wb.envelope, path).map((p) => p[1]);
+    C.lineChart(document.getElementById('ch-wb'), {
+      x: { label: 'Centre of gravity (% MAC)', min: Math.floor(Math.min(...xs) / 5) * 5 - 5, max: Math.ceil(Math.max(...xs) / 5) * 5 + 5 },
+      y: { label: 'Mass (kg)', min: Math.floor(Math.min(...ms) / 50) * 50, max: Math.ceil(Math.max(...ms) * 1.12 / 50) * 50 },
+      series: [{ pts: wb.envelope, cls: 's-base' }, { pts: w.envelope, cls: 's-mod2' }, { pts: path, cls: 's-mod' }],
+      vlines: [{ x: r.model.stab.npPctMac, cls: 'limit', label: 'NP' }],
+      marks: [{ x: w.to.pct, y: w.to.m, label: 'take-off', anchor: 'start' }, { x: w.landing.pct, y: w.landing.m, cls: 'm-ink', label: 'landing', anchor: 'start' },
+        { x: w.zfm.pct, y: w.zfm.m, cls: 'm-ink', label: 'zero fuel', anchor: 'end' }],
+      legend: [{ cls: 's-mod2', label: 'limits' }, { cls: 's-mod', label: 'fuel burn' }, { cls: 's-base', label: 'baseline limits' }],
+    });
+  }
   function drawVn(r, rb) {
     const c = vnCurves(r), b = vnCurves(rb), v = r.vn;
     const yTop = Math.ceil(Math.max(v.nDesignPos, rb.vn.nDesignPos) + 1.2);
     const yBot = Math.floor(Math.min(v.nDesignNeg, rb.vn.nDesignNeg) - 0.3);
     C.lineChart(document.getElementById('ch-vn'), {
-      w: window.matchMedia('(max-width: 860px)').matches ? 460 : 940,
       x: { label: 'Equivalent airspeed (kt)', min: 0, max: Math.ceil(Math.max(v.vd, rb.vn.vd) / KT / 10) * 10 + 10 },
       y: { label: 'Load factor n (g)', min: yBot, max: yTop },
       series: [{ pts: b.env, cls: 's-base' }, { pts: c.gust, cls: 's-thin' }, { pts: c.gustDn, cls: 's-thin' }, { pts: c.env, cls: 's-mod' }],
@@ -480,6 +521,9 @@ import { createScene } from './scene3d.js?v=20261212b';
       ['V_C (FAR 23.335 min.) vs V_NO', 'predicted', `POH V_NO ${v.limits.poh.vno} KCAS`, `model ${v.limits.vc.toFixed(0)} KEAS`],
       ['0.9 V_D vs V_NE', 'predicted', `POH V_NE ${v.limits.poh.vne} KCAS`, `model ${v.limits.vne.toFixed(0)} KEAS`],
       ['Manoeuvring speed V_A at 2,550 lb', 'predicted', `POH ${v.limits.poh.va} KCAS`, `model ${v.limits.va.toFixed(0)} KEAS (${((v.limits.va / v.limits.poh.va - 1) * 100).toFixed(0)} %)`],
+      ['Sample loading problem (Fig. 6-3)', 'consistency', `${v.wb.sample.pohLb} lb at ${v.wb.sample.pohCgIn.toFixed(2)} in, inside envelope`, `${v.wb.sample.lb.toFixed(0)} lb at ${v.wb.sample.cgIn.toFixed(2)} in, ${v.wb.sample.ok ? 'inside' : 'outside'}`],
+      ['Mean aerodynamic chord', 'predicted', `${v.wb.pohMacIn.toFixed(2)} in (Fig. 6-1)`, `model ${v.wb.macIn.toFixed(2)} in (${((v.wb.macIn / v.wb.pohMacIn - 1) * 100).toFixed(1)} %)`],
+      ['Aft CG limit vs model neutral point', 'predicted', `aft limit 47.3 in = ${v.wb.aftPohPct.toFixed(1)} % MAC`, `NP ${v.wb.npPct.toFixed(1)} % MAC: ${(v.wb.smAft * 100).toFixed(1)} % MAC margin (no fuselage term)`],
       ...[['Short-field take-off ground roll', 'toRoll'], ['Short-field take-off over 50 ft', 'toTot'], ['Short-field landing ground roll', 'ldRoll'], ['Short-field landing over 50 ft', 'ldTot']].map(([lbl, k]) => {
         const rat = v.field.map((f) => f[k + 'M'] / f[k + 'P']), lo = Math.min(...rat), hi = Math.max(...rat), f0 = v.field[0];
         return [lbl, 'predicted', `sea level ${Math.round(f0[k + 'P']).toLocaleString()} ft (ISA)`, `model ${Math.round(f0[k + 'M']).toLocaleString()} ft; ${Math.round((lo - 1) * 100)} to ${Math.round((hi - 1) * 100)} % over SL–8,000 ft`];

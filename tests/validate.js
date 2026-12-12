@@ -207,6 +207,15 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   band('C172S vs POH (predicted)', 'service ceiling, model / POH (14,000 ft)', v.ceiling.model / v.ceiling.poh, 0.9, 1.15);
   band('C172S vs POH (predicted)', 'clean stall speed, model EAS / POH CAS (53 kt)', v.stall.model / v.stall.poh, 0.95, 1.08);
   band('C172S vs POH (calibrated)', 'full-throttle static rpm (POH approx. 2300-2400)', v.staticRpm.model, 2300, 2400, 'rpm');
+  const wb = v.wb;
+  check('C172S vs POH (W&B)', 'sample loading problem (Fig. 6-3): take-off weight 2,550 lb', wb.sample.lb, wb.sample.pohLb, 1e-9);
+  check('C172S vs POH (W&B)', 'sample loading problem: CG = 112.8/2.550 = 44.24 in', wb.sample.cgIn, wb.sample.pohCgIn, 1e-9);
+  check('C172S vs POH (W&B)', 'sample loading problem is within the normal envelope (handbook step 10)', wb.sample.ok ? 1 : 0, 1, 0);
+  check('C172S vs POH (predicted)', 'mean aerodynamic chord from span, area and taper vs 58.80 in (Fig. 6-1)', wb.macIn, wb.pohMacIn, 0.01);
+  check('C172S vs POH (W&B)', 'preset forward limit at 2,550 lb maps to FS 41.0 in', wb.fwdLimitIn, 41.0, 0.002);
+  check('C172S vs POH (W&B)', 'preset aft limit maps to FS 47.3 in', wb.aftLimitIn, 47.3, 0.002);
+  band('C172S vs POH (W&B)', 'preset take-off CG inside the handbook range 41.0-47.3 in', wb.toCgIn, 41.0, 47.3, 'in');
+  band('C172S vs POH (predicted)', 'model stick-fixed neutral point aft of the handbook aft CG limit (static margin there, % MAC)', wb.smAft * 100, 5, 20);
   check('C172S vs POH (predicted)', 'design cruising speed V_C vs V_NO 126 KCAS', v.limits.vc, v.limits.poh.vno, 0.02);
   check('C172S vs POH (predicted)', '0.9 V_D vs V_NE 160 KCAS', v.limits.vne, v.limits.poh.vne, 0.02);
   check('C172S vs POH (predicted)', 'limit load factors +3.8 g', v.limits.nPos, v.limits.poh.nPos, 1e-9);
@@ -234,7 +243,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const v = W.vnDiagram(m, 0);
   check('V-n', 'n+ capped at 3.8 at 2,550 lb', v.nPos, 3.8, 1e-12);
   // V_C,min = 33 sqrt(W/S) knots with W/S in lb/ft^2 (23.335), evaluated independently in US units
-  const wsPsf = (m.W / LBF) / (PRESETS.trainer4.area / FT2);
+  const wsPsf = (PRESETS.trainer4.mtow * W.G0 / LBF) / (PRESETS.trainer4.area / FT2); // design max take-off weight
   check('V-n', 'V_C = 33 sqrt(W/S) (US units)', v.vc / KT, 33 * Math.sqrt(wsPsf), 1e-9);
   check('V-n', 'V_D = 1.40 V_C,min (W/S < 20 psf)', v.vd / KT, 1.4 * 33 * Math.sqrt(wsPsf), 1e-9);
   // gust: SI form against the 23.341 US form dn = Kg Ude V a / (498 W/S), V in KEAS, Ude ft/s
@@ -259,6 +268,31 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const KT_ = T / Wt - mu, KA = rho / (2 * Wt / S) * (mu * CL - c0 - cdi);
   const sg = Math.log((KT_ + KA * vL * vL) / KT_) / (2 * W.G0 * KA);
   check('Take-off', 'numerical ground roll vs Raymer closed form (thrust at 0.7 V_LOF)', fp.takeoff.groundRoll - W.FIELD.rotateTime * vL, sg, 0.05);
+})();
+
+// ------------------------------------------- 13. Weight and balance (POH Section 6)
+(function () {
+  // envelope in handbook units: MAC 58.80 in from FS 25.90; limits from POH Section 2
+  const pm = (inch) => 100 * (inch - 25.9) / 58.8;
+  const base = { massEmpty: 1500, xEmpty: 40, massFront: 0, xFront: 37, massRear: 0, xRear: 73, massBag: 0, xBag: 95,
+    massFuel: 0, xFuel: 48, massReserve: 0, mtow: 2550, cgFwdLight: pm(35), massFwdBreak: 1950, cgFwdMtow: pm(41), cgAft: pm(47.3) };
+  const wbAt = (lb, inch) => W.weightBalance(Object.assign({}, base, { massEmpty: lb, xEmpty: inch }), 58.8, 25.9).to;
+  const toIn = (pct) => 25.9 + pct / 100 * 58.8;
+  const f = W.weightBalance(base, 58.8, 25.9).fwdLimitAt;
+  check('W&B', 'forward limit at 1,800 lb = 35.0 in (Section 2)', toIn(f(1800)), 35.0, 1e-12);
+  check('W&B', 'forward limit at 2,250 lb = 38.0 in (straight line 35.0 -> 41.0)', toIn(f(2250)), 38.0, 1e-12);
+  check('W&B', 'forward limit at 2,550 lb = 41.0 in', toIn(f(2550)), 41.0, 1e-12);
+  check('W&B', '2,550 lb at FS 40.9 is outside (forward)', wbAt(2550, 40.9).fwdOk ? 0 : 1, 1, 0);
+  check('W&B', '2,550 lb at FS 41.1 is inside', wbAt(2550, 41.1).ok ? 1 : 0, 1, 0);
+  check('W&B', '2,000 lb at FS 47.4 is outside (aft)', wbAt(2000, 47.4).aftOk ? 0 : 1, 1, 0);
+  check('W&B', '2,560 lb is over maximum take-off weight', wbAt(2560, 44).massOk ? 0 : 1, 1, 0);
+  // moment arithmetic against an independent hand sum: two items
+  const two = W.weightBalance(Object.assign({}, base, { massFront: 340, xFront: 37 }), 58.8, 25.9).to;
+  check('W&B', 'two-item CG (1500 lb @ 40 + 340 lb @ 37)', two.x, (1500 * 40 + 340 * 37) / 1840, 1e-12);
+  // fuel burn: landing keeps the reserve only
+  const fb = W.weightBalance(Object.assign({}, base, { massFuel: 300, massReserve: 50 }), 58.8, 25.9);
+  check('W&B', 'landing mass = take-off mass - (fuel - reserve)', fb.landing.m, fb.to.m - 250, 1e-12);
+  check('W&B', 'zero-fuel mass = take-off mass - fuel', fb.zfm.m, fb.to.m - 300, 1e-12);
 })();
 
 // --------------------------------- 10. Whole-aircraft sanity bands (not validation)

@@ -1,6 +1,6 @@
 # Wingwright
 
-A light-aircraft modification bench in the browser. Start from a baseline aircraft, change the wing, tail, mass, engine, propeller or cruise condition, and watch a 3D model of the aircraft reshape while stall speed, climb, ceiling, range, endurance, take-off and landing distances, the V-n diagram and pitch stability update. Every result is shown next to the baseline value with the change.
+A light-aircraft modification bench in the browser. Start from a baseline aircraft, change the wing, tail, mass, engine, propeller or cruise condition, and watch a 3D model of the aircraft reshape while stall speed, climb, ceiling, range, endurance, take-off and landing distances, weight and balance, the V-n diagram and pitch stability update. Every result is shown next to the baseline value with the change.
 
 Live: https://harshjoshi7.github.io/wingwright/
 
@@ -11,10 +11,10 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 - **3D view:** a procedural model built from the inputs, with NACA wing and tail sections, taper, twist, fuselage, fin, propeller, gear and struts. You can orbit, zoom and pan, or jump to 3/4, top, side and front views. The wing can be coloured by local c_l / c_l,max at cruise or at stall onset, so you can see where it stalls first. A dashed teal outline shows the baseline aircraft, and CG and neutral-point markers drop to the ground with labels.
 - **Live readout cards** over the 3D view: stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. Flags for envelope or stability problems appear at the top.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
-- **Datasheet:** about 60 quantities (aerodynamics, cruise, envelope, take-off and landing, structural flight envelope, range and endurance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.
-- **Charts:** power required and available against speed, best rate of climb against altitude, the drag polar with the maximum-L/D tangent, section lift along the span at stall onset (showing where the wing stalls first), and the V-n diagram with manoeuvre and gust lines.
+- **Datasheet:** about 70 quantities (aerodynamics, cruise, envelope, take-off and landing, structural flight envelope, range and endurance, weight and balance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.
+- **Charts:** power required and available against speed, best rate of climb against altitude, the drag polar with the maximum-L/D tangent, section lift along the span at stall onset (showing where the wing stalls first), the weight-and-balance envelope with the take-off, landing and zero-fuel points and the neutral point, and the V-n diagram with manoeuvre and gust lines.
 - **Drag buildup:** each component's drag area, D/q, and its share of C_D0.
-- **Flags:** unstable or very nose-heavy CG, cruise below or near stall, too little power, tip stall, Mach above 0.4, and no climb at sea level.
+- **Flags:** over maximum take-off mass, CG outside the limits at take-off, landing or zero fuel, an aft CG limit too close to the neutral point, unstable or very nose-heavy CG, cruise below or near stall, too little power, tip stall, Mach above 0.4, and no climb at sea level.
 
 The 3D model is a visual aid. Its fuselage shape, canopy, dihedral, wing position (high or low), struts, gear layout and propeller are drawn for illustration and do not feed the physics. The fuselage is a Cessna 172-style loft through stations I estimated from published C172S overall dimensions, scaled by the length and width inputs; it is not a surveyed shape. Only the inputs listed in the modifications panel do.
 
@@ -37,7 +37,8 @@ All internal quantities are SI (m, m², kg, N, W, Pa, K, s, rad). The display al
 | Performance | Steady level flight (L = W). Golden-section searches find the minimum-drag speed, minimum-power speed and best-climb speed. Bisection finds the maximum level speed and the absolute (0 ft/min) and service (100 ft/min) ceilings. | Anderson, *Aircraft Performance and Design* |
 | Take-off | Ground roll integrated in 0.1 m/s speed steps: m·dV/dt = T − D − μ(W − L), μ = 0.04 (dry paved), with blade-element full-throttle thrust at each speed. Flaps 10° assumed to give 40 % of the full-flap ΔC_L,max (from the C172S stall speeds 53/51/48 KCAS for flaps up/10°/full). Flap drag ΔC_D0 = 0.9(c_f/c)^1.38(S_flap/S)sin²δ with c_f/c = 0.3 and half-span flaps; induced drag in ground effect × (16h/b)²/(1 + (16h/b)²), wing height 2.2 m (high wing) or 1.0 m (low wing). Lift-off at 1.1 V_s, 1 s rotation, transition arc at 1.15 V_s and n = 1.2, then a steady climb to 50 ft. | Raymer, *Aircraft Design: A Conceptual Approach*, ch. 17; McCormick (ground effect) |
 | Landing | Power-off glide at 1.3 V_s0 with full flap (30°), flare arc at 1.23 V_s0 and n = 1.2, touch-down at 1.15 V_s0, 1 s free roll, then braking with μ = 0.4, integrated in speed steps. | Raymer, ch. 17 |
-| V-n diagram | Normal category, 14 CFR Part 23 before Amendment 23-64 (now ASTM F3116): n₊ = 2.1 + 24,000/(W + 10,000), not above 3.8, n₋ = −0.4 n₊ (§23.337); V_C,min = 33√(W/S) kt and V_D,min = 1.40 V_C,min (§23.335, W/S in lb/ft²); gusts of 50 ft/s at V_C and 25 ft/s at V_D (§23.333); Δn = ρ₀·V·U_de·a·K_g/(2W/S) with K_g = 0.88μ/(5.3 + μ), μ = 2(W/S)/(ρ·c̄·a·g) (§23.341, written in SI), using the lifting-line wing lift slope. Negative C_L,max is taken as −0.6 × the clean C_L,max (an assumption). V_NE is shown as 0.9 V_D. | 14 CFR 23.333–23.341 (2016 edition, govinfo.gov) |
+| V-n diagram | At the design maximum take-off weight. Normal category, 14 CFR Part 23 before Amendment 23-64 (now ASTM F3116): n₊ = 2.1 + 24,000/(W + 10,000), not above 3.8, n₋ = −0.4 n₊ (§23.337); V_C,min = 33√(W/S) kt and V_D,min = 1.40 V_C,min (§23.335, W/S in lb/ft²); gusts of 50 ft/s at V_C and 25 ft/s at V_D (§23.333); Δn = ρ₀·V·U_de·a·K_g/(2W/S) with K_g = 0.88μ/(5.3 + μ), μ = 2(W/S)/(ρ·c̄·a·g) (§23.341, written in SI), using the lifting-line wing lift slope. Negative C_L,max is taken as −0.6 × the clean C_L,max (an assumption). V_NE is shown as 0.9 V_D. | 14 CFR 23.333–23.341 (2016 edition, govinfo.gov) |
+| Weight and balance | Loads at stations (empty aircraft, front seats, rear seats, baggage, fuel): m = Σm_i, x_CG = Σm_i·x_i/m, checked at take-off, at landing (fuel burned down to the reserve) and at zero fuel. CG limits are inputs in % of the wing MAC, so they move with the wing: forward limit constant up to a break mass, then a straight line to the value at maximum take-off mass; aft limit constant. The take-off CG feeds the static margin. | Method of the C172S handbook, Section 6 |
 | Range and endurance | Breguet equations for propeller aircraft, using L/D and propeller efficiency at the chosen condition. Maximum endurance maximises η·C_L^1.5/C_D, flying no slower than 1.2 V_s. Reserve fuel is not burned. | Anderson; Raymer ch. 17 |
 | Stability | Stick-fixed neutral point from wing plus tailplane: h_n = h_ac + η_t·V_H·(a_t/a_w)·(1 − dε/dα). Wing slope a_w from lifting-line theory, tail slope a_t from Helmbold's formula, downwash dε/dα = 2a_w/(πA), η_t = 0.9. | Nelson, *Flight Stability and Automatic Control* |
 
@@ -45,7 +46,7 @@ Stall speeds are given as equivalent airspeed (EAS). Cruise and max-range speeds
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **102 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **120 passed, 0 failed**.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -62,12 +63,13 @@ Run `node tests/validate.js` (Node 18 or later). The current result is **102 pas
 | Propeller | Blade-element efficiency stays below the ideal actuator-disk limit for J = 0.2–0.9; positive static thrust; activity factor in the light-aircraft range | pass |
 | Breguet | Same range case computed in SI and in US units | identical |
 | V-n diagram | n₊ formula below the 3.8 cap (12,500 lb), n₋ = −0.4 n₊, V_C and V_D evaluated independently in US units, SI gust increment against the §23.341 US form with its constant 498, mass ratio in SI against US units | exact; gust 0.1 % (rounded constant) |
+| Weight and balance | Forward-limit line at 1,800, 2,250 and 2,550 lb (35.0, 38.0, 41.0 in); points just inside and outside each limit and above maximum weight; a two-item CG against a hand sum; landing and zero-fuel masses | exact |
 | Take-off | Numerical ground roll against Raymer's closed form with thrust taken at 0.7 V_LOF (same inputs, independent method) | 0.5 % apart |
 | C172S vs handbook | See below | within the recorded limits |
 
 ### Cessna 172S against its handbook
 
-Reference: Cessna Model 172S NAV III Information Manual 172SIMAUS-03, which reproduces POH 172SPHAUS-04: Section 1 engine and propeller data, Section 2 airspeed and load-factor limits, Section 4 take-off power check, Fig. 5-1 airspeed calibration, Fig. 5-3 stall speeds, Fig. 5-5 short-field take-off, Fig. 5-7 climb, Fig. 5-8 cruise performance, Fig. 5-11 short-field landing. All figures are at 2,550 lb on a standard day. The transcribed tables are in `js/c172s_poh.js`. The same comparison is shown on the page, in the Validation panel.
+Reference: Cessna Model 172S NAV III Information Manual 172SIMAUS-03, which reproduces POH 172SPHAUS-04: Section 1 engine and propeller data, Section 2 airspeed and load-factor limits, Section 4 take-off power check, Section 6 weight and balance (Figs. 6-1, 6-3, 6-5, 6-8), Fig. 5-1 airspeed calibration, Fig. 5-3 stall speeds, Fig. 5-5 short-field take-off, Fig. 5-7 climb, Fig. 5-8 cruise performance, Fig. 5-11 short-field landing. All figures are at 2,550 lb on a standard day. The transcribed tables are in `js/c172s_poh.js`. The same comparison is shown on the page, in the Validation panel.
 
 Three inputs are **calibrated** by `node tools/calibrate_c172.js`; everything else is a **prediction**:
 
@@ -86,6 +88,9 @@ Three inputs are **calibrated** by `node tools/calibrate_c172.js`; everything el
 | Service ceiling | predicted | 15,400 ft (+10 %) | 14,000 ft |
 | Clean stall speed | predicted | 55.3 KEAS (+4 %) | 53 KCAS (Fig. 5-3) |
 | Full-throttle rpm at best-climb speed | predicted | about 2,350 rpm | not tabulated |
+| Handbook sample loading problem (Fig. 6-3), run through the app's weight-and-balance code | consistency | 2,550 lb at FS 44.24 in, inside the envelope | 2,550 lb, moment 112.8, inside |
+| Mean aerodynamic chord from span, area and taper | predicted | 58.54 in (−0.4 %) | 58.80 in (Fig. 6-1) |
+| Model neutral point vs handbook aft CG limit | predicted | NP at 51.1 % MAC, 14.6 % MAC aft of the limit | aft limit 47.3 in = 36.4 % MAC |
 | Limit load factors | predicted (§23.337) | +3.80 / −1.52 g | +3.8 / −1.52 g (Section 2) |
 | Design cruising speed V_C (§23.335 minimum) | predicted | 126 KEAS | V_NO 126 KCAS |
 | 0.9 V_D (§23.335 minimum) | predicted | 159 KEAS | V_NE 160 KCAS |
@@ -95,7 +100,7 @@ Three inputs are **calibrated** by `node tools/calibrate_c172.js`; everything el
 | Short-field landing ground roll | predicted | 17–19 % short (480 ft at SL) | 575 ft at SL (Fig. 5-11) |
 | Short-field landing over 50 ft | predicted | 28–30 % short (968 ft at SL) | 1,335 ft at SL |
 
-The handbook distances are interpolated to the ISA temperature at each altitude. The model is consistently shorter than the handbook, by a near-constant factor at all altitudes, so the trend with altitude is right (take-off ground roll grows 1.86× from sea level to 8,000 ft in the model and 1.90× in the handbook). Likely reasons, none tuned away: handbook distances come from flight tests flown to a procedure, with real rotation, flare and float times, and the landing figure assumes a 61 KIAS approach with power off and a longer float than the textbook flare; the friction and braking coefficients are textbook values; and the take-off thrust is the isolated-propeller value without installation losses at low speed. The V-n speeds are certification minimums from the rules, not values Cessna chose, which is why V_C and V_D land on the handbook's V_NO and V_NE.
+The handbook distances are interpolated to the ISA temperature at each altitude. The model is consistently shorter than the handbook, by a near-constant factor at all altitudes, so the trend with altitude is right (take-off ground roll grows 1.86× from sea level to 8,000 ft in the model and 1.90× in the handbook). Likely reasons, none tuned away: handbook distances come from flight tests flown to a procedure, with real rotation, flare and float times, and the landing figure assumes a 61 KIAS approach with power off and a longer float than the textbook flare; the friction and braking coefficients are textbook values; and the take-off thrust is the isolated-propeller value without installation losses at low speed. For weight and balance, the model places the handbook datum (lower front face of the firewall, FS 0) so that the handbook MAC leading edge, FS 25.90, falls on the model's MAC leading edge. Stations then convert as x = 1.560 m + FS × 0.0254 m from the nose. The C172S preset loads the handbook's sample empty airplane (1,642 lb at FS 38.12), 340 lb in the front seats (FS 37), 194 lb in the rear (FS 73), 56 lb of baggage (FS 95) and full fuel (FS 48): 2,549 lb with the CG at FS 43.1 in. The handbook's sample loading uses FS 82 for its baggage moment, while Fig. 6-5 gives FS 95 as the centre of area A; the preset uses FS 95. The neutral point comparison is only a plausibility check: the model leaves out the fuselage's destabilising contribution, so its neutral point is too far aft. The V-n speeds are certification minimums from the rules, not values Cessna chose, which is why V_C and V_D land on the handbook's V_NO and V_NE.
 
 Before the blade-element propeller, the model gave 1,040 ft/min at sea level and an 18,800 ft service ceiling: 43 % and 35 % high. Most of that error came from treating the fixed-pitch propeller as if it could absorb full rated power at climb speed. The remaining climb overestimate is probably cooling drag and trim drag in the climb, which the level-flight drag model does not raise. I have not tuned the model to close it, so it stays visible as a known limitation.
 
@@ -108,7 +113,7 @@ Passing these checks shows that the equations are implemented correctly and that
 - Section c_l,max, a₀ and the flap increment are inputs. Reynolds-number effects on them are ignored.
 - The wing carries all the lift. Tail trim load, elevator deflection and trim drag are not modelled.
 - The neutral point leaves out the fuselage, nacelle and propeller contributions, which usually move it forward by several % MAC. The static margin shown is therefore optimistic.
-- There is no structural or weight model. Empty mass is an input. The V-n diagram gives the load factors the structure must be designed for, but structural strength is not checked.
+- There is no structural or component-weight model. Empty mass and its CG are inputs, so a modification that adds structure (a longer wing, say) must also have its mass and CG change entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for, but structural strength is not checked.
 - The propeller blade section, chord distribution and constant-pitch twist are generic. Only the chord and zero-lift angle are calibrated, and only for the C172S. Compressibility and the effect of the propeller slipstream on the airframe are not modelled. Engine power ignores mixture setting and temperature deviation.
 - Climb is computed with level-flight drag. Extra cooling and trim drag in the climb are not modelled, which is probably why climb rates still come out high.
 - Only still-air ISA conditions are covered: no wind, runway slope, temperature deviation, turns or soft-field surfaces. Take-off and landing are short-field technique at the aircraft mass entered, on a dry paved runway; the flap settings (10° take-off, 30° landing), flap chord and span, and the wing height above the runway are fixed assumptions, not inputs. The V-n diagram is for the normal category at sea level; negative C_L,max is an assumed −0.6 × clean C_L,max.

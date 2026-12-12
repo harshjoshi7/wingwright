@@ -4,6 +4,8 @@
  * class examples, not data for any specific type.
  * All values SI: m, m^2, kg, W, g/kWh, deg where named *Deg.
  * wingMount and struts only change the 3D drawing, not the physics.
+ * Loading stations (x*) are metres aft of the nose; CG limits are % of the wing MAC.
+ * Loading and limits of the three illustrative aircraft are illustrative too.
  */
 (function (root) {
   'use strict';
@@ -18,7 +20,17 @@
       hArea: 3.35, hSpan: 3.45, hArm: 4.5, hTc: 0.09,
       vArea: 1.73, vHeight: 1.5, vTc: 0.09,
       gearDA: 0.09, otherDA: 0.218,
-      massEmpty: 743, massPayload: 270, massFuel: 144, massReserve: 22, xCg: 2.65,
+      // Loading (POH Section 6). Stations are metres from the nose in this model's frame,
+      // x = 1.5604 m + FS(in) x 0.0254: the firewall datum (FS 0) is placed so that the handbook's MAC
+      // leading edge (FS 25.90) falls on the model's MAC leading edge. Empty mass and arm are the
+      // handbook's sample airplane (1,642 lb at FS 38.12, unusable fuel and full oil included);
+      // seats FS 37 and 73, baggage area A FS 95, usable fuel FS 48. Payload: 340 lb front,
+      // 194 lb rear, 56 lb baggage, full fuel 53 US gal -> 2,550 lb.
+      massEmpty: 744.8, xEmpty: 2.529, massFront: 154.2, xFront: 2.5, massRear: 88, xRear: 3.415,
+      massBag: 25.4, xBag: 3.973, massFuel: 144, xFuel: 2.78, massReserve: 22,
+      // Normal-category limits (POH Section 2) as % of the model MAC: forward 35.0 in at 1,950 lb or
+      // less, straight line to 41.0 in at 2,550 lb; aft 47.3 in at all weights.
+      mtow: 1156.7, cgFwdLight: 15.55, massFwdBreak: 884.5, cgFwdMtow: 25.8, cgAft: 36.56,
       powerSL: 134000, propDiam: 1.93, propPitch: 1.524, propRpm: 2700, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 274,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
     },
@@ -32,7 +44,9 @@
       hArea: 2.7, hSpan: 3.0, hArm: 4.1, hTc: 0.09,
       vArea: 1.4, vHeight: 1.4, vTc: 0.09,
       gearDA: 0.08, otherDA: 0.11,
-      massEmpty: 490, massPayload: 180, massFuel: 67, massReserve: 15, xCg: 2.4,
+      massEmpty: 490, xEmpty: 2.469, massFront: 170, xFront: 2.15, massRear: 0, xRear: 2.75,
+      massBag: 10, xBag: 2.95, massFuel: 67, xFuel: 2.45, massReserve: 15,
+      mtow: 737, cgFwdLight: 15, massFwdBreak: 590, cgFwdMtow: 22, cgAft: 36,
       powerSL: 82000, propDiam: 1.75, propPitch: 1.37, propRpm: 2550, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       altitude: 2000, cruiseTAS: 52, fieldElev: 0,
     },
@@ -46,7 +60,9 @@
       hArea: 1.9, hSpan: 3.0, hArm: 4.3, hTc: 0.10,
       vArea: 1.1, vHeight: 1.3, vTc: 0.10,
       gearDA: 0.03, otherDA: 0.05,
-      massEmpty: 560, massPayload: 190, massFuel: 58, massReserve: 12, xCg: 2.5,
+      massEmpty: 560, xEmpty: 2.624, massFront: 180, xFront: 2.1, massRear: 0, xRear: 2.6,
+      massBag: 10, xBag: 2.75, massFuel: 58, xFuel: 2.5, massReserve: 12,
+      mtow: 808, cgFwdLight: 18, massFwdBreak: 650, cgFwdMtow: 25, cgAft: 40,
       powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 265,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
     },
@@ -60,7 +76,9 @@
       hArea: 3.0, hSpan: 3.8, hArm: 4.6, hTc: 0.09,
       vArea: 1.5, vHeight: 1.5, vTc: 0.09,
       gearDA: 0.0, otherDA: 0.12,
-      massEmpty: 1050, massPayload: 350, massFuel: 210, massReserve: 35, xCg: 2.98,
+      massEmpty: 1050, xEmpty: 3.013, massFront: 170, xFront: 2.45, massRear: 150, xRear: 3.35,
+      massBag: 30, xBag: 3.9, massFuel: 210, xFuel: 2.85, massReserve: 35,
+      mtow: 1610, cgFwdLight: 14, massFwdBreak: 1290, cgFwdMtow: 22, cgAft: 36,
       powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
     },

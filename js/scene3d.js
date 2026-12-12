@@ -375,7 +375,7 @@ function buildAircraft(a, res, opts) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), bodyMat);
       p.scale.set(0.12, r * 1.15, r * 2.3); p.position.set(x, gy + r * 1.12, z + r * 0.25); return add(p);
     };
-    const zm = a.xCg + 0.45, half = 1.27 * sw;
+    const zm = a.xWing + 0.5, half = 1.27 * sw;
     [-1, 1].forEach((sd) => {
       wheel(sd * half, zm, rM); pant(sd * half, zm, rM);
       add(rod([sd * S.hwZ(zm) * 0.7, S.botZ(zm) + 0.04, zm - 0.05], [sd * (half - 0.08), gy + rM * 1.4, zm], 0.05, darkMat, 0.35));
@@ -505,20 +505,20 @@ export function createScene(container, labelLayer) {
     ghost = buildGhost(b, rb); ghost.visible = opts.ghost; scene.add(ghost);
 
     markers = new THREE.Group();
-    const cgY = craft.Lo.shape.yc(Math.min(0.9, a.xCg / a.fusLength));
-    const cg = checkerSphere(0.13); cg.position.set(0, cgY, a.xCg); markers.add(cg);
+    const cgY = craft.Lo.shape.yc(Math.min(0.9, res.model.wb.to.x / a.fusLength));
+    const cg = checkerSphere(0.13); cg.position.set(0, cgY, res.model.wb.to.x); markers.add(cg);
     const np = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.26, 20), new THREE.MeshBasicMaterial({ color: COL.np, depthTest: false }));
     np.rotation.x = Math.PI; np.position.set(0, cgY + 0.05, res.model.stab.xNp); np.renderOrder = 10; markers.add(np);
     const dropMat = new THREE.LineDashedMaterial({ color: 0x9aa3ad, dashSize: 0.08, gapSize: 0.06, depthTest: false, transparent: true, opacity: 0.8 });
-    [a.xCg, res.model.stab.xNp].forEach((z) => {
+    [res.model.wb.to.x, res.model.stab.xNp].forEach((z) => {
       const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, cgY, z), new THREE.Vector3(0, gy, z)]), dropMat);
       l.computeLineDistances(); l.renderOrder = 9; markers.add(l);
     });
     markers.visible = opts.markers;
     scene.add(markers);
 
-    label('cg', 'tag-cg').pos.set(0, gy, a.xCg);
-    label('cg', 'tag-cg').el.textContent = `CG ${a.xCg.toFixed(2)} m`;
+    label('cg', 'tag-cg').pos.set(0, gy, res.model.wb.to.x);
+    label('cg', 'tag-cg').el.textContent = `CG ${res.model.wb.to.x.toFixed(2)} m`;
     label('np', 'tag-np').pos.set(0, gy, res.model.stab.xNp);
     label('np', 'tag-np').el.textContent = `NP ${res.model.stab.xNp.toFixed(2)} m`;
     label('span', 'tag-dim').pos.set(a.span / 2, craft.Lo.wingY + 0.25, a.xWing);

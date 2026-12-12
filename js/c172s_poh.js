@@ -7,6 +7,7 @@
  *   Fig. 5-1 airspeed calibration (normal static source, flaps up),
  *   Fig. 5-3 stall speeds at 2550 lb (power off, 0 deg bank),
  *   Fig. 5-5 short-field take-off distance and Fig. 5-11 short-field landing distance at 2550 lb,
+ *   Section 2 weight and CG limits, Section 6 (Figs. 6-1, 6-3, 6-5, 6-8) weight and balance,
  *   Fig. 5-7 time, fuel and distance to climb at 2550 lb (standard temperature),
  *   Fig. 5-8 cruise performance at 2550 lb (standard-temperature columns).
  * Service ceiling from the Information Manual specification page.
@@ -63,6 +64,22 @@
       [8000, [735, 760, 790, 815, 840], [1585, 1630, 1670, 1715, 1755]],
     ],
     fieldTempsC: [0, 10, 20, 30, 40],
+    // Section 6 weight and balance (datum: lower front face of firewall, FS 0; inches, pounds).
+    // Fig. 6-1: MAC 58.80 in, leading edge FS 25.90. Section 2: normal-category CG range, forward
+    // 35.0 in at 1,950 lb or less, straight line to 41.0 in at 2,550 lb; aft 47.3 in at all weights;
+    // utility category forward 35.0 in at 1,950 lb to 37.5 in at 2,200 lb, aft 40.5 in.
+    // Fig. 6-5 loading arms; Fig. 6-3 sample loading problem (weights in lb, moments in lb-in/1000).
+    wb: {
+      macIn: 58.80, leMacIn: 25.90,
+      normal: { fwdLightIn: 35.0, breakLb: 1950, fwdMtowIn: 41.0, aftIn: 47.3, mtowLb: 2550 },
+      utility: { fwdLightIn: 35.0, breakLb: 1950, fwdMtowIn: 37.5, aftIn: 40.5, mtowLb: 2200 },
+      arms: { front: 37, rear: 73, bagA: 95, bagB: 123, fuel: 48 },
+      sample: {
+        items: [['Basic empty weight', 1642, 62.6], ['Usable fuel, 30 gal', 180, 8.6], ['Pilot and front passenger', 340, 12.6],
+          ['Rear passengers', 340, 24.8], ['Baggage A', 56, 4.6], ['Fuel for start, taxi and run-up', -8, -0.4]],
+        takeoff: [2550, 112.8],
+      },
+    },
     mcpW: 180 * 745.7,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = POH;
