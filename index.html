@@ -6,7 +6,7 @@
   <title>Wingwright · light-aircraft modification bench</title>
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261213b">
+  <link rel="stylesheet" href="css/style.css?v=20261213c">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
@@ -103,6 +103,7 @@
           <button type="button" role="tab" id="tab-field" aria-controls="pane-field" aria-selected="false" tabindex="-1">Field &amp; loads</button>
           <button type="button" role="tab" id="tab-mass" aria-controls="pane-mass" aria-selected="false" tabindex="-1">Mass &amp; balance</button>
           <button type="button" role="tab" id="tab-stab" aria-controls="pane-stab" aria-selected="false" tabindex="-1">Stability &amp; control</button>
+          <button type="button" role="tab" id="tab-trade" aria-controls="pane-trade" aria-selected="false" tabindex="-1">Trade studies</button>
           <button type="button" role="tab" id="tab-val" aria-controls="pane-val" aria-selected="false" tabindex="-1">Validation</button>
         </div>
         <label class="chk only"><input type="checkbox" id="opt-changed"> Changed rows only</label>
@@ -153,6 +154,63 @@
         <div class="table-wrap"><table id="modeshapes" class="datasheet compact"></table></div>
       </div>
 
+      <div class="tabpane" role="tabpanel" id="pane-trade" aria-labelledby="tab-trade" hidden>
+        <section class="study" aria-labelledby="h-sweep">
+          <div class="study-head"><h3 id="h-sweep">Parameter sweep</h3><p class="fine">Varies one input about the modified design, all else fixed, and recomputes the full analysis at each point.</p></div>
+          <div class="ctl-row">
+            <label>Input <select id="sw-in"></select></label>
+            <label>From <input id="sw-lo" type="number" step="any"></label>
+            <label>to <input id="sw-hi" type="number" step="any"></label>
+            <label>Points <select id="sw-n"><option>5</option><option selected>9</option><option>13</option><option>17</option></select></label>
+          </div>
+          <div class="ctl-row">
+            <label>Outputs <select id="sw-o1" class="osel"></select></label>
+            <select id="sw-o2" class="osel" aria-label="Output 2"></select>
+            <select id="sw-o3" class="osel" aria-label="Output 3"></select>
+            <select id="sw-o4" class="osel" aria-label="Output 4"></select>
+            <button type="button" class="tbtn" id="sw-run">Run sweep</button>
+            <span class="prog" id="sw-prog" aria-live="polite"></span>
+          </div>
+          <div class="figs" id="sw-figs"></div>
+        </section>
+
+        <section class="study" aria-labelledby="h-carpet">
+          <div class="study-head"><h3 id="h-carpet">Carpet plot</h3><p class="fine">Two inputs varied together; each line holds one input constant. Use it to find the combination that meets two requirements at once.</p></div>
+          <div class="ctl-row">
+            <label>Input A <select id="cp-a"></select></label>
+            <label>from <input id="cp-alo" type="number" step="any"></label>
+            <label>to <input id="cp-ahi" type="number" step="any"></label>
+            <label>Input B <select id="cp-b"></select></label>
+            <label>from <input id="cp-blo" type="number" step="any"></label>
+            <label>to <input id="cp-bhi" type="number" step="any"></label>
+          </div>
+          <div class="ctl-row">
+            <label>Horizontal axis <select id="cp-x" class="osel"></select></label>
+            <label>Vertical axis <select id="cp-y" class="osel"></select></label>
+            <label>Levels <select id="cp-n"><option>3</option><option>4</option><option selected>5</option></select></label>
+            <button type="button" class="tbtn" id="cp-run">Run carpet</button>
+            <span class="prog" id="cp-prog" aria-live="polite"></span>
+          </div>
+          <figure class="wide-fig"><figcaption id="cp-cap">Carpet plot</figcaption><svg id="ch-carpet" class="chart"></svg></figure>
+        </section>
+
+        <div class="pane-grid two">
+          <section class="study" aria-labelledby="h-pr">
+            <div class="study-head"><h3 id="h-pr">Payload-range</h3><p class="fine">Cruise altitude and speed of the modified design. Payload is occupants plus baggage, in the current loading's proportions; CG limits are not re-checked along the lines.</p></div>
+            <figure><figcaption>Payload-range diagram</figcaption><svg id="ch-pr" class="chart"></svg></figure>
+            <div class="table-wrap"><table id="prtable" class="datasheet compact"></table></div>
+          </section>
+          <section class="study" aria-labelledby="h-var">
+            <div class="study-head"><h3 id="h-var">Design variants</h3><p class="fine">Save the current design to compare it with others. Variants are kept in this browser only.</p></div>
+            <div class="ctl-row">
+              <label>Name <input id="var-name" type="text" maxlength="40" placeholder="e.g. long-span wing"></label>
+              <button type="button" class="tbtn" id="var-save">Save current design</button>
+            </div>
+            <div class="table-wrap"><table id="vartable" class="datasheet compact"></table></div>
+          </section>
+        </div>
+      </div>
+
       <div class="tabpane" role="tabpanel" id="pane-val" aria-labelledby="tab-val" hidden>
         <div id="validation">
           <p class="fine val-note">Stock C172S preset against the Cessna 172S Information Manual (POH 172SPHAUS-04), Sections 2, 4, 5 and 6, 2,550 lb, standard day. Three inputs are calibrated (propeller blade chord and section zero-lift angle, lumped cooling/strut drag); the rest are predictions. Stability derivatives and modes are compared with a published derivative set (UIUC, Roskam-based), not with flight test. Your modifications do not change this panel.</p>
@@ -173,11 +231,11 @@
     </section>
   </main>
 
-  <script src="js/physics.js?v=20261213b"></script>
-  <script src="js/presets.js?v=20261213b"></script>
-  <script src="js/charts.js?v=20261213b"></script>
-  <script src="js/c172s_poh.js?v=20261213b"></script>
-  <script src="js/validation.js?v=20261213b"></script>
-  <script type="module" src="js/app.js?v=20261213b"></script>
+  <script src="js/physics.js?v=20261213c"></script>
+  <script src="js/presets.js?v=20261213c"></script>
+  <script src="js/charts.js?v=20261213c"></script>
+  <script src="js/c172s_poh.js?v=20261213c"></script>
+  <script src="js/validation.js?v=20261213c"></script>
+  <script type="module" src="js/app.js?v=20261213c"></script>
 </body>
 </html>

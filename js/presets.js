@@ -6,6 +6,7 @@
  * wingMount and struts only change the 3D drawing, not the physics.
  * Loading stations (x*) are metres aft of the nose; CG limits are % of the wing MAC.
  * Loading and limits of the three illustrative aircraft are illustrative too.
+ * fuelCap: usable tank capacity (C172S 53 US gal at 6 lb/gal, POH Section 1; other presets assume the listed fuel is full tanks).
  * Dynamics: dihedralDeg (C172S 1 deg 44 min, from J. McIver's 2003 C172 assessment citing 1956 prototype data; others illustrative); tailIncDeg is assumed,
  * set so that the elevator is near zero at the preset cruise (not a published value); elevChord is
  * the elevator chord / tailplane chord (assumed 0.4); rgx, rgy, rgz are Roskam's non-dimensional
@@ -33,7 +34,7 @@
       // seats FS 37 and 73, baggage area A FS 95, usable fuel FS 48. Payload: 340 lb front,
       // 194 lb rear, 56 lb baggage, full fuel 53 US gal -> 2,550 lb.
       massEmpty: 744.8, xEmpty: 2.529, massFront: 154.2, xFront: 2.5, massRear: 88, xRear: 3.415,
-      massBag: 25.4, xBag: 3.973, massFuel: 144, xFuel: 2.78, massReserve: 22,
+      massBag: 25.4, xBag: 3.973, massFuel: 144, xFuel: 2.78, fuelCap: 144, massReserve: 22,
       // Normal-category limits (POH Section 2) as % of the model MAC: forward 35.0 in at 1,950 lb or
       // less, straight line to 41.0 in at 2,550 lb; aft 47.3 in at all weights.
       mtow: 1156.7, cgFwdLight: 15.55, massFwdBreak: 884.5, cgFwdMtow: 25.8, cgAft: 36.56,
@@ -52,7 +53,7 @@
       vArea: 1.4, vHeight: 1.4, vTc: 0.09,
       gearDA: 0.08, otherDA: 0.11,
       massEmpty: 490, xEmpty: 2.469, massFront: 170, xFront: 2.15, massRear: 0, xRear: 2.75,
-      massBag: 10, xBag: 2.95, massFuel: 67, xFuel: 2.45, massReserve: 15,
+      massBag: 10, xBag: 2.95, massFuel: 67, xFuel: 2.45, fuelCap: 67, massReserve: 15,
       mtow: 737, cgFwdLight: 15, massFwdBreak: 590, cgFwdMtow: 22, cgAft: 36,
       powerSL: 82000, propDiam: 1.75, propPitch: 1.37, propRpm: 2550, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       dihedralDeg: 1.0, tailIncDeg: -2.0, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
@@ -69,7 +70,7 @@
       vArea: 1.1, vHeight: 1.3, vTc: 0.10,
       gearDA: 0.03, otherDA: 0.05,
       massEmpty: 560, xEmpty: 2.624, massFront: 180, xFront: 2.1, massRear: 0, xRear: 2.6,
-      massBag: 10, xBag: 2.75, massFuel: 58, xFuel: 2.5, massReserve: 12,
+      massBag: 10, xBag: 2.75, massFuel: 58, xFuel: 2.5, fuelCap: 58, massReserve: 12,
       mtow: 808, cgFwdLight: 18, massFwdBreak: 650, cgFwdMtow: 25, cgAft: 40,
       powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 265,
       dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
@@ -86,7 +87,7 @@
       vArea: 1.5, vHeight: 1.5, vTc: 0.09,
       gearDA: 0.0, otherDA: 0.12,
       massEmpty: 1050, xEmpty: 3.013, massFront: 170, xFront: 2.45, massRear: 150, xRear: 3.35,
-      massBag: 30, xBag: 3.9, massFuel: 210, xFuel: 2.85, massReserve: 35,
+      massBag: 30, xBag: 3.9, massFuel: 210, xFuel: 2.85, fuelCap: 210, massReserve: 35,
       mtow: 1610, cgFwdLight: 14, massFwdBreak: 1290, cgFwdMtow: 22, cgAft: 36,
       powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,

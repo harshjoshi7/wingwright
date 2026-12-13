@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261213b';
+import { createScene } from './scene3d.js?v=20261213c';
 
 (function () {
   'use strict';
@@ -43,6 +43,7 @@ import { createScene } from './scene3d.js?v=20261213b';
       { k: 'massRear', label: 'Rear seats', unit: 'kg', min: 0, max: 600, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
       { k: 'massBag', label: 'Baggage', unit: 'kg', min: 0, max: 200, step: 0.1, alt: (v) => (v / LB).toFixed(0) + ' lb' },
       { k: 'massFuel', label: 'Usable fuel on board', unit: 'kg', min: 0, max: 800, step: 1, alt: (v) => (v / 0.72 / 3.785).toFixed(0) + ' US gal' },
+      { k: 'fuelCap', label: 'Usable tank capacity', unit: 'kg', min: 0, max: 800, step: 1, alt: (v) => (v / 0.72 / 3.785).toFixed(0) + ' US gal' },
       { k: 'massReserve', label: 'Reserve fuel (not burned)', unit: 'kg', min: 0, max: 200, step: 1 },
     ] },
     { title: 'Loading stations', open: false, help: 'Distance of each load\'s centre of gravity aft of the nose.', fields: [
@@ -209,6 +210,7 @@ import { createScene } from './scene3d.js?v=20261213b';
     drawDatasheet(res, baseResult);
     drawModeShapes(res);
     player.refresh(res);
+    trade.refresh(res);
     drawDragTable(res, baseResult);
     drawCharts(res, baseResult);
   }
@@ -754,6 +756,212 @@ import { createScene } from './scene3d.js?v=20261213b';
     host.innerHTML = h + '</tbody>';
   }
 
+  // ---------------------------------------------------------- trade studies
+  const trade = (function () {
+    const $ = (id) => document.getElementById(id);
+    const NUMF = FIELDS.filter((f) => !f.text);
+    const OUTS = ROWS.map((r, i) => ({ r, i })).filter((o) => !o.r.g && !o.r.txt);
+    const groupOf = (() => { const g = {}; let cur = ''; ROWS.forEach((r, i) => { if (r.g) cur = r.g; else g[i] = cur; }); return g; })();
+    const outLabel = (o) => o.r.l + (o.r.u ? ` (${o.r.u})` : '');
+    const inLabel = (f) => f.label + (f.unit ? ` (${f.unit})` : '');
+    const findOut = (prefix) => OUTS.find((o) => o.r.l.startsWith(prefix));
+    let lastRes = null, prStale = true;
+
+    function fillInputs(sel, k0) {
+      sel.innerHTML = GROUPS.map((g) => `<optgroup label="${g.title}">` + g.fields.filter((f) => !f.text).map((f) => `<option value="${f.k}"${f.k === k0 ? ' selected' : ''}>${inLabel(f)}</option>`).join('') + '</optgroup>').join('');
+    }
+    function fillOutputs(sel, i0, allowNone) {
+      let h = allowNone ? '<option value="">None</option>' : '', g = '';
+      OUTS.forEach((o) => {
+        if (groupOf[o.i] !== g) { if (g) h += '</optgroup>'; g = groupOf[o.i]; h += `<optgroup label="${g}">`; }
+        h += `<option value="${o.i}"${o.i === i0 ? ' selected' : ''}>${outLabel(o)}</option>`;
+      });
+      sel.innerHTML = h + '</optgroup>';
+    }
+    const fieldOf = (k) => NUMF.find((f) => f.k === k);
+    function defaultRange(k, lo, hi) {
+      const f = fieldOf(k), v = display(f, current[k]);
+      let a = v === 0 ? f.min : v * 0.8, b = v === 0 ? f.max : v * 1.2;
+      if (a > b) [a, b] = [b, a];
+      a = Math.max(f.min, a); b = Math.min(f.max, b);
+      const dp = Math.max(0, -Math.floor(Math.log10(f.step || 0.01)));
+      lo.value = +a.toFixed(dp); hi.value = +b.toFixed(dp);
+    }
+    // evaluate one design; returns analyse result or null
+    function evalDesign(over) {
+      const a = Object.assign(clone(current), over);
+      try { return { r: W.analyse(a), a }; } catch (e) { return null; }
+    }
+    const outVal = (o, e) => { if (!e) return NaN; try { const v = o.r.f(e.r, e.a); return Number.isFinite(v) ? v : NaN; } catch (err) { return NaN; } };
+    // run a list of jobs in small slices so the page stays responsive
+    function runJobs(jobs, prog, done) {
+      const out = new Array(jobs.length); let i = 0; const t0 = performance.now();
+      const step = () => {
+        const tEnd = performance.now() + 40;
+        while (i < jobs.length && performance.now() < tEnd) { out[i] = jobs[i](); i++; }
+        prog.textContent = i < jobs.length ? `Computing ${i} / ${jobs.length}…` : `${jobs.length} analyses in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+        if (i < jobs.length) setTimeout(step, 0); else done(out);
+      };
+      prog.textContent = `Computing 0 / ${jobs.length}…`; setTimeout(step, 0);
+    }
+    const linspace = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+    function readRange(lo, hi, f) {
+      let a = parseFloat(lo.value), b = parseFloat(hi.value);
+      if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return null;
+      a = Math.max(f.min, Math.min(f.max, a)); b = Math.max(f.min, Math.min(f.max, b));
+      lo.value = a; hi.value = b; return [a, b];
+    }
+
+    // ------- sweep
+    function runSweep() {
+      const f = fieldOf($('sw-in').value), rg = readRange($('sw-lo'), $('sw-hi'), f);
+      if (!rg) { $('sw-prog').textContent = 'Enter two different values for the range.'; return; }
+      const outs = ['sw-o1', 'sw-o2', 'sw-o3', 'sw-o4'].map((id) => $(id).value).filter((v) => v !== '').map((v) => OUTS.find((o) => o.i === +v));
+      if (!outs.length) { $('sw-prog').textContent = 'Choose at least one output.'; return; }
+      const xs = linspace(rg[0], rg[1], +$('sw-n').value), sc = f.scale || 1;
+      $('sw-run').disabled = true;
+      runJobs(xs.map((x) => () => evalDesign({ [f.k]: x * sc })), $('sw-prog'), (res) => {
+        $('sw-run').disabled = false;
+        const xNow = display(f, current[f.k]);
+        $('sw-figs').innerHTML = outs.map((o, j) => `<figure><figcaption>${outLabel(o)}</figcaption><svg id="sw-ch${j}" class="chart"></svg></figure>`).join('');
+        outs.forEach((o, j) => {
+          const pts = xs.map((x, k) => [x, outVal(o, res[k])]);
+          const yb = o.r.f(baseResult, baseline);
+          C.lineChart($('sw-ch' + j), {
+            x: { label: inLabel(f) }, y: { label: o.r.u || 'value' },
+            series: [{ pts, cls: 's-mod' }],
+            marks: pts.filter((p) => Number.isFinite(p[1])).map((p) => ({ x: p[0], y: p[1], cls: 'm-small' })),
+            vlines: xNow >= Math.min(...xs) && xNow <= Math.max(...xs) ? [{ x: xNow, label: 'current' }] : [],
+            hlines: Number.isFinite(yb) ? [{ y: yb, label: 'baseline' }] : [],
+          });
+        });
+      });
+    }
+
+    // ------- carpet
+    function runCarpet() {
+      const fa = fieldOf($('cp-a').value), fb = fieldOf($('cp-b').value);
+      if (fa === fb) { $('cp-prog').textContent = 'Choose two different inputs.'; return; }
+      const ra = readRange($('cp-alo'), $('cp-ahi'), fa), rb = readRange($('cp-blo'), $('cp-bhi'), fb);
+      if (!ra || !rb) { $('cp-prog').textContent = 'Enter two different values for each range.'; return; }
+      const n = +$('cp-n').value, A = linspace(ra[0], ra[1], n), B = linspace(rb[0], rb[1], n);
+      const ox = OUTS.find((o) => o.i === +$('cp-x').value), oy = OUTS.find((o) => o.i === +$('cp-y').value);
+      const jobs = []; A.forEach((a) => B.forEach((b) => jobs.push(() => evalDesign({ [fa.k]: a * (fa.scale || 1), [fb.k]: b * (fb.scale || 1) }))));
+      $('cp-run').disabled = true;
+      runJobs(jobs, $('cp-prog'), (res) => {
+        $('cp-run').disabled = false;
+        const P = (i, j) => { const e = res[i * n + j]; return [outVal(ox, e), outVal(oy, e)]; };
+        const fmt = (v, f) => +v.toFixed(Math.max(0, -Math.floor(Math.log10(f.step || 0.01))));
+        const series = [], marks = [];
+        A.forEach((a, i) => { const pts = B.map((_, j) => P(i, j)); series.push({ pts, cls: 's-mod' }); const e = pts.filter((p) => p.every(Number.isFinite)).pop(); if (e) marks.push({ x: e[0], y: e[1], cls: 'm-none', label: `${fa.label.split(' (')[0]} ${fmt(a, fa)}`, anchor: 'start' }); });
+        B.forEach((b, j) => { const pts = A.map((_, i) => P(i, j)); series.push({ pts, cls: 's-base' }); const e = pts.filter((p) => p.every(Number.isFinite))[0]; if (e) marks.push({ x: e[0], y: e[1], cls: 'm-none', label: `${fb.label.split(' (')[0]} ${fmt(b, fb)}`, anchor: 'end' }); });
+        const cx = outVal(ox, { r: lastRes, a: current }), cy = outVal(oy, { r: lastRes, a: current });
+        if (Number.isFinite(cx) && Number.isFinite(cy)) marks.push({ x: cx, y: cy, cls: 'm-ink', label: 'current design', anchor: 'start' });
+        $('cp-cap').textContent = `${outLabel(oy)} against ${outLabel(ox)}`;
+        const all = series.flatMap((sr) => sr.pts).filter((p) => p.every(Number.isFinite));
+        if (!all.length) { $('cp-prog').textContent += ' · no valid points'; return; }
+        const xl = Math.min(...all.map((p) => p[0])), xh = Math.max(...all.map((p) => p[0])), yl = Math.min(...all.map((p) => p[1])), yh = Math.max(...all.map((p) => p[1]));
+        const dx = (xh - xl) || 1, dy = (yh - yl) || 1;
+        C.lineChart($('ch-carpet'), {
+          w: 900, h: 460, x: { label: outLabel(ox), min: xl - 0.16 * dx, max: xh + 0.16 * dx }, y: { label: outLabel(oy), min: yl - 0.08 * dy, max: yh + 0.12 * dy }, series, marks,
+          legend: [{ cls: 's-mod', label: 'constant ' + fa.label.split(' (')[0].toLowerCase() }, { cls: 's-base', label: 'constant ' + fb.label.split(' (')[0].toLowerCase() }],
+        });
+      });
+    }
+
+    // ------- payload-range
+    function drawPR() {
+      if ($('pane-trade').hidden) { prStale = true; return; }
+      prStale = false;
+      let pr; try { pr = W.payloadRange(current); } catch (e) { return; }
+      const line = (arr) => arr.map((p) => [p.range, p.payload]).filter((p) => Number.isFinite(p[0]));
+      const marks = [];
+      if (Number.isFinite(pr.current.range)) marks.push({ x: pr.current.range, y: pr.current.payload, cls: 'm-ink', label: 'current loading', anchor: 'end' });
+      if (Number.isFinite(pr.pilotOnly.range)) marks.push({ x: pr.pilotOnly.range, y: pr.pilotOnly.payload, label: 'pilot only', anchor: 'end' });
+      C.lineChart($('ch-pr'), {
+        x: { label: 'Range at cruise, reserve kept (nm)', min: 0 }, y: { label: 'Payload (kg)', min: 0, max: pr.pMax * 1.3 },
+        series: [{ pts: line(pr.mtowLine), cls: 's-mod' }, { pts: line(pr.capLine), cls: 's-mod2' }],
+        marks, legend: [{ cls: 's-mod', label: 'MTOW limit' }, { cls: 's-mod2', label: 'tank capacity limit' }],
+      });
+      const row = (l, p) => `<tr><td>${l}</td><td class="num">${p.payload.toFixed(0)}</td><td class="num">${p.fuel.toFixed(0)}</td><td class="num">${Number.isFinite(p.range) ? p.range.toFixed(0) : '—'}</td></tr>`;
+      const m0 = pr.mtowLine[0], m1 = pr.mtowLine[pr.mtowLine.length - 1];
+      $('prtable').innerHTML = '<thead><tr><th>Point</th><th>Payload (kg)</th><th>Fuel (kg)</th><th>Range (nm)</th></tr></thead><tbody>' +
+        row('Max payload at MTOW, reserve fuel only', m0) + row(pr.capLine.length ? 'Full tanks at MTOW' : 'Max fuel at MTOW (tanks not full)', m1) +
+        row('Pilot only (77 kg)', pr.pilotOnly) + row('Current loading', pr.current) + '</tbody>';
+    }
+
+    // ------- variants
+    const VKEY = 'ww-variants';
+    const load = () => { try { return JSON.parse(localStorage.getItem(VKEY)) || []; } catch (e) { return []; } };
+    const store = (v) => { try { localStorage.setItem(VKEY, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } };
+    const vCache = new Map();
+    const VM = [
+      ['Take-off mass', 'kg', 1, (r) => r.model.mass],
+      ['Clean stall speed', 'KEAS', 1, (r) => r.envSL.vsEAS / KT],
+      ['Max climb, sea level', 'ft/min', 0, (r) => r.envSL.rocMax * FPM],
+      ['Service ceiling', 'ft', 0, (r) => r.ceil.service / FT],
+      ['Cruise L/D', '', 2, (r) => r.cruise.LD],
+      ['Range at cruise', 'nm', 0, (r) => r.range.rangeCruise / 1852],
+      ['Take-off over 50 ft', 'ft', 0, (r) => r.field.takeoff.total / FT],
+      ['Landing over 50 ft', 'ft', 0, (r) => r.field.landing.total / FT],
+      ['Static margin', '% MAC', 1, (r) => r.model.stab.SM * 100],
+      ['Dutch roll damping', 'ζ', 3, (r) => (r.dyn ? r.dyn.dr.zeta : NaN)],
+      ['Phugoid damping', 'ζ', 3, (r) => (r.dyn ? r.dyn.ph.zeta : NaN)],
+      ['Checks raised', '', 0, (r) => r.warnings.length],
+    ];
+    function resultOf(v) {
+      const key = JSON.stringify(v.values);
+      if (!vCache.has(key)) { let r = null; try { r = W.analyse(v.values); } catch (e) { /* invalid */ } vCache.set(key, r); }
+      return vCache.get(key);
+    }
+    const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function drawVariants() {
+      const vs = load();
+      const cols = [{ name: 'Baseline', r: baseResult }, ...vs.map((v, i) => ({ name: v.name, r: resultOf(v), i, preset: v.preset })), { name: 'Current', r: lastRes }];
+      let h = '<thead><tr><th scope="col">Quantity</th>' + cols.map((c) => `<th scope="col" class="num">${esc(c.name)}${c.i != null && c.preset !== presetKey ? `<span class="vp">${esc((PRESETS[c.preset] || {}).name || c.preset).replace(/\s*\(.*$/, '')}</span>` : ''}</th>`).join('') + '</tr></thead><tbody>';
+      VM.forEach(([l, u, d, f]) => {
+        h += `<tr><td>${l}${u ? ` <span class="unit">${u}</span>` : ''}</td>` + cols.map((c) => { let v = NaN; try { v = c.r ? f(c.r) : NaN; } catch (e) { /* n/a */ } return `<td class="num">${Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'}</td>`; }).join('') + '</tr>';
+      });
+      if (vs.length) h += '<tr class="vact"><td></td><td></td>' + vs.map((v, i) => `<td class="num"><button type="button" class="lbtn" data-load="${i}">Load</button> <button type="button" class="lbtn" data-del="${i}" aria-label="Delete ${esc(v.name)}">Delete</button></td>`).join('') + '<td></td></tr>';
+      else h += `<tr><td colspan="${cols.length + 1}" class="fine">No saved variants yet. Change the design, name it above and save it to compare.</td></tr>`;
+      $('vartable').innerHTML = h + '</tbody>';
+    }
+    $('vartable').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const vs = load();
+      if (b.dataset.del != null) { vs.splice(+b.dataset.del, 1); store(vs); drawVariants(); return; }
+      const v = vs[+b.dataset.load]; if (!v) return;
+      if (v.preset !== presetKey && PRESETS[v.preset]) { presetKey = v.preset; presetSel.value = v.preset; baseline = clone(PRESETS[v.preset]); baseResult = null; }
+      current = Object.assign(clone(baseline), v.values); syncInputs(); schedule();
+    });
+    $('var-save').addEventListener('click', () => {
+      const vs = load(), nm = $('var-name').value.trim() || `Variant ${vs.length + 1}`;
+      vs.push({ name: nm, preset: presetKey, values: clone(current) }); store(vs); $('var-name').value = ''; drawVariants();
+    });
+
+    // ------- setup
+    fillInputs($('sw-in'), 'span'); fillInputs($('cp-a'), 'span'); fillInputs($('cp-b'), 'area');
+    const pick = (p) => (findOut(p) || OUTS[0]).i;
+    fillOutputs($('sw-o1'), pick('Stall speed, clean'), false);
+    fillOutputs($('sw-o2'), pick('Max rate of climb'), true);
+    fillOutputs($('sw-o3'), pick('Range at the cruise'), true);
+    fillOutputs($('sw-o4'), pick('Take-off distance over 50'), true);
+    fillOutputs($('cp-x'), pick('Stall speed, clean'), false);
+    fillOutputs($('cp-y'), pick('Range at the cruise'), false);
+    const syncRanges = () => { defaultRange($('sw-in').value, $('sw-lo'), $('sw-hi')); defaultRange($('cp-a').value, $('cp-alo'), $('cp-ahi')); defaultRange($('cp-b').value, $('cp-blo'), $('cp-bhi')); };
+    $('sw-in').addEventListener('change', () => defaultRange($('sw-in').value, $('sw-lo'), $('sw-hi')));
+    $('cp-a').addEventListener('change', () => defaultRange($('cp-a').value, $('cp-alo'), $('cp-ahi')));
+    $('cp-b').addEventListener('change', () => defaultRange($('cp-b').value, $('cp-blo'), $('cp-bhi')));
+    $('sw-run').addEventListener('click', runSweep);
+    $('cp-run').addEventListener('click', runCarpet);
+    presetSel.addEventListener('change', () => setTimeout(syncRanges, 0));
+    let rangesSet = false;
+    return {
+      refresh(r) { lastRes = r; if (!rangesSet) { syncRanges(); rangesSet = true; } drawPR(); drawVariants(); },
+      shown() { if (prStale) drawPR(); },
+    };
+  })();
+
   // analysis tabs (WAI-ARIA tabs pattern, automatic activation)
   const tabs = [...document.querySelectorAll('[role=tab]')];
   function selectTab(t, focus) {
@@ -762,6 +970,7 @@ import { createScene } from './scene3d.js?v=20261213b';
       b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
       document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
     });
+    if (t.id === 'tab-trade') trade.shown();
     if (focus) t.focus();
     // if the tab bar is pinned (dock scrolled past), bring the new pane's top into view
     const dock = document.querySelector('.dock'), bar = document.querySelector('.topbar');

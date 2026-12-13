@@ -662,6 +662,41 @@
              rangeCruise, enduranceCruise, fuelFlow, cruiseFlyable };
   }
 
+  /*
+   * Payload-range diagram at the preset cruise altitude and speed. Payload = occupants + baggage
+   * (pilot included), redistributed in the current loading's proportions. Two boundaries:
+   * the MTOW line (take-off at MTOW, fuel from the reserve up to tank capacity) and the
+   * fuel-capacity line (full tanks, payload from the MTOW-limited value down to zero).
+   * CG limits are not re-checked along the lines.
+   */
+  function payloadRange(ac, n) {
+    n = n || 8;
+    const oew = ac.massEmpty, cap = ac.fuelCap != null ? ac.fuelCap : ac.massFuel, res = Math.min(ac.massReserve, cap);
+    const pNow = ac.massFront + ac.massRear + ac.massBag;
+    const share = pNow > 0 ? [ac.massFront / pNow, ac.massRear / pNow, ac.massBag / pNow] : [1, 0, 0];
+    const rangeAt = (payload, fuel) => {
+      const a = Object.assign({}, ac, { massFront: payload * share[0], massRear: payload * share[1], massBag: payload * share[2], massFuel: fuel });
+      try { const m = buildModel(a); return rangeEndurance(m, a.altitude, a.cruiseTAS).rangeCruise / 1852; } catch (e) { return NaN; }
+    };
+    const pAtRes = Math.max(0, ac.mtow - oew - res);
+    const fuelTop = Math.min(cap, ac.mtow - oew);              // tanks can be filled only up to MTOW
+    const mtowLine = [];
+    for (let i = 0; i <= n; i++) {
+      const fuel = res + (fuelTop - res) * i / n, payload = Math.max(0, ac.mtow - oew - fuel);
+      mtowLine.push({ payload, fuel, range: rangeAt(payload, fuel) });
+    }
+    const pFull = Math.max(0, ac.mtow - oew - cap), capLine = [];
+    if (cap <= ac.mtow - oew) for (let i = 0; i <= n; i++) {
+      const payload = pFull * (1 - i / n);
+      capLine.push({ payload, fuel: cap, range: rangeAt(payload, cap) });
+    }
+    // one occupant at the FAA standard 170 lb (77 kg), tanks as full as MTOW allows
+    const pPilot = Math.min(77.1, pAtRes), fPilot = Math.min(cap, ac.mtow - oew - pPilot);
+    return { oew, cap, reserve: res, pMax: pAtRes, pFull, mtowLine, capLine,
+      pilotOnly: { payload: pPilot, fuel: fPilot, range: rangeAt(pPilot, fPilot) },
+      current: { payload: pNow, fuel: ac.massFuel, range: rangeAt(pNow, ac.massFuel) } };
+  }
+
   // ------------------------------------------------------------ V-n diagram
   /*
    * Normal-category flight envelope after 14 CFR Part 23 as in effect before Amendment 23-64
@@ -1061,6 +1096,7 @@
       if (!c.aftOk) warnings.push({ level: 'bad', text: `CG at ${n} (${c.pct.toFixed(1)} % MAC) is aft of the limit (${c.aftLimit.toFixed(1)} % MAC).` });
     });
     if (model.stab.smAftLimit < 0.05) warnings.push({ level: 'warn', text: `Aft CG limit leaves ${(model.stab.smAftLimit * 100).toFixed(1)} % MAC static margin: move the limit forward or the neutral point aft.` });
+    if (ac.fuelCap != null && ac.massFuel > ac.fuelCap + 1e-9) warnings.push({ level: 'bad', text: 'Fuel on board exceeds the usable tank capacity.' });
     if (ac.massReserve > ac.massFuel) warnings.push({ level: 'warn', text: 'Reserve fuel exceeds fuel on board: no range available.' });
     if (ceil.absolute === 0) warnings.push({ level: 'bad', text: 'Cannot climb at sea level at this weight.' });
     const stallEta = model.stall.eta;
@@ -1078,7 +1114,7 @@
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,

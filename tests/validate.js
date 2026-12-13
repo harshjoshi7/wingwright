@@ -367,6 +367,21 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   check('Dynamics', 'Dutch roll amplitude after one period = exp(sigma T)', Hd(d.dr.period).beta / Hd(0).beta, Math.exp(d.dr.re * d.dr.period), 1e-9);
 })();
 
+// ------------------------------------------------------------ 15. Payload-range
+(function () {
+  const ac = PRESETS.trainer4, pr = W.payloadRange(ac), r = W.analyse(ac);
+  check('Payload-range', 'current loading reproduces the analysis range (nm)', pr.current.range, r.range.rangeCruise / 1852, 1e-9);
+  check('Payload-range', 'reserve-only point has zero range', 1 + pr.mtowLine[0].range, 1, 1e-9);
+  pr.mtowLine.forEach((p, i) => { if (i % 4 === 0) check('Payload-range', `MTOW line point ${i}: empty + payload + fuel = MTOW`, ac.massEmpty + p.payload + p.fuel, ac.mtow, 1e-12); });
+  check('Payload-range', 'full-tank point: payload = MTOW - empty - capacity', pr.pFull, ac.mtow - ac.massEmpty - ac.fuelCap, 1e-12);
+  const rs = pr.capLine.map((p) => p.range);
+  band('Payload-range', 'range rises as payload falls at full tanks (min step, nm)', Math.min(...rs.slice(1).map((v, i) => v - rs[i])), 0, 1e9);
+  // Breguet check at the pilot-only point: same eta, L/D, bsfc as the model's own cruise point
+  const a = Object.assign({}, ac, { massFront: pr.pilotOnly.payload * ac.massFront / (ac.massFront + ac.massRear + ac.massBag), massRear: pr.pilotOnly.payload * ac.massRear / (ac.massFront + ac.massRear + ac.massBag), massBag: pr.pilotOnly.payload * ac.massBag / (ac.massFront + ac.massRear + ac.massBag), massFuel: pr.pilotOnly.fuel });
+  const m = W.buildModel(a), cr = W.levelPoint(m, a.altitude, a.cruiseTAS), W0 = m.W, W1 = W0 - (a.massFuel - a.massReserve) * W.G0;
+  check('Payload-range', 'pilot-only range equals Breguet with the cruise-point eta and L/D (nm)', pr.pilotOnly.range, cr.etaProp / (W.G0 * a.bsfc / 3.6e9) * cr.LD * Math.log(W0 / W1) / 1852, 1e-9);
+})();
+
 // --------------------------------- 10. Whole-aircraft sanity bands (not validation)
 (function () {
   const r = W.analyse(PRESETS.trainer4);

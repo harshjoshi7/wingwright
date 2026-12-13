@@ -11,6 +11,11 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 - **3D view:** a procedural model built from the inputs, with NACA wing and tail sections, taper, twist, fuselage, fin, propeller, gear and struts. You can orbit, zoom and pan, or jump to 3/4, top, side and front views. The wing can be coloured by local c_l / c_l,max at cruise or at stall onset, so you can see where it stalls first. A dashed outline shows the baseline aircraft, and CG and neutral-point markers drop to the ground with labels. A drawing-style title block in the corner gives the aircraft, configuration, take-off mass, CG and cruise speed.
 - **Animated stability modes:** choose short period, phugoid, Dutch roll, roll mode or spiral under "Animate" and the 3D aircraft flies that mode about its CG, controls fixed. The motion is the exact linear modal solution, x(t) = Re(c·v·e^(λt)), from the eigenvector v of the computed state matrix, started at a reference amplitude (α 3°, Δu 5 kt, β 5°, or φ 15°). Height, forward, sideways and heading changes are integrated exactly from the same solution. Angles are drawn true; displacements at 1/10 so the aircraft stays in view. Slow or fast modes are replayed at a stated speed (for example ×0.25 for the short period, ×10 for the phugoid). A panel shows the eigenvalue, period, damping, a time trace with a cursor and live values. A mode-shape table on the Stability & control tab lists each eigenvector's components with phase.
 - **Layout:** an engineering-workstation screen. Modifications on the left, the 3D model in the centre, key results and checks on the right, and the analyses in a tabbed dock below the model (Performance, Field & loads, Mass & balance, Stability & control, Validation). Each tab shows how many of its quantities differ from the baseline, and a "Changed rows only" switch hides the rest. On narrower screens the panels stack.
+- **Trade studies** (its own tab):
+  - *Parameter sweep:* vary any numeric input over a range, re-running the full analysis at each point, and plot up to four outputs (any datasheet quantity) against it, with the current value and the baseline marked.
+  - *Carpet plot:* vary two inputs together and plot one output against another. Each line holds one input constant, so you can read off the combination that meets two requirements, for example stall speed and range for span and area.
+  - *Payload-range diagram:* the MTOW-limited and tank-capacity-limited boundaries at the cruise condition, with the current loading and a pilot-only (77 kg) point. CG limits are not re-checked along the lines.
+  - *Design variants:* save the current design under a name, compare saved variants with the baseline and current design on twelve key results, and load one back. Variants are stored in the browser only.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
 - **Datasheet** (split across the tabs): about 90 quantities (aerodynamics, cruise, envelope, take-off and landing, structural flight envelope, trim, dynamic stability, range and endurance, weight and balance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.
@@ -50,7 +55,7 @@ Stall speeds are given as equivalent airspeed (EAS). Cruise and max-range speeds
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **158 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **166 passed, 0 failed**.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -70,6 +75,7 @@ Run `node tests/validate.js` (Node 18 or later). The current result is **158 pas
 | Weight and balance | Forward-limit line at 1,800, 2,250 and 2,550 lb (35.0, 38.0, 41.0 in); points just inside and outside each limit and above maximum weight; a two-item CG against a hand sum; landing and zero-fuel masses | exact |
 | Trim | Pitching moment about the CG is zero at the cruise trim (independent sum of forces × arms); wing + tail lift = weight; elevator effectiveness against the thin-airfoil closed form | exact |
 | Dynamics | Eigenvalue solver on a matrix with known eigenvalues; full 4 × 4 modes against the classic short-period, phugoid (Lanchester), roll and Dutch roll approximations; eigenvectors satisfy A·v = λ·v; animated mode histories obey dh/dt = u0·θ − w, dψ/dt = r and dy/dt = u0(ψ + β) and decay by e^(σT) per period | exact; approximations within 1–13 % |
+| Payload-range | Current loading reproduces the analysis range; every MTOW-line point sums to MTOW; reserve-only point has zero range; pilot-only range equals the Breguet formula evaluated independently | exact |
 | Take-off | Numerical ground roll against Raymer's closed form with thrust taken at 0.7 V_LOF (same inputs, independent method) | 0.5 % apart |
 | C172S vs handbook | See below | within the recorded limits |
 
