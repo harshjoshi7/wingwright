@@ -583,6 +583,78 @@
   }
 
   const V_TOP = 160; // upper bound of speed searches, m/s
+  const N_GRID = 96; // speed samples for the feasible-set scan
+
+  /** A level-flight point can be flown: above the clean stall and with enough power. */
+  function flyable(p) { return !p.stalled && p.Pavail >= p.Preq; }
+
+  /*
+   * Speeds at which level flight is possible at (h, W), as a list of [lo, hi] intervals.
+   * With a variable propeller efficiency the excess power Pavail - Preq need not be largest at
+   * the minimum-power speed, and the feasible set can be narrow, so it is found by scanning a
+   * speed grid from the stall speed to V_TOP, adding the refined maximum-excess-power speed to the
+   * samples, and bisecting every change of feasibility. Margin = excess power, or -Infinity if stalled.
+   */
+  function feasibleSpeeds(model, h, W, vs) {
+    const margin = (V) => { const p = levelPoint(model, h, V, W); return p.stalled ? -Infinity : p.Pavail - p.Preq; };
+    const V = [], M = [];
+    for (let i = 0; i <= N_GRID; i++) { const v = vs + (V_TOP - vs) * i / N_GRID; V.push(v); M.push(margin(v)); }
+    let k = 0;
+    for (let i = 1; i < M.length; i++) if (M[i] > M[k]) k = i;
+    const pe = goldenMin((v) => -margin(v), V[Math.max(0, k - 1)], V[Math.min(N_GRID, k + 1)], 1e-4);
+    let vPE = V[k], ePE = M[k];
+    if (-pe.f > ePE) { vPE = pe.x; ePE = -pe.f; }
+    if (vPE !== V[k]) { const j = vPE > V[k] ? k + 1 : k; V.splice(j, 0, vPE); M.splice(j, 0, ePE); }
+    // Where the margin is near zero (within 5 % of the largest excess power) the excess-power curve
+    // can cross zero more than once inside one grid cell (the propeller tables give small ripples),
+    // so such cells are subdivided 16 times before the feasibility changes are located.
+    const near = 0.05 * Math.max(Math.abs(ePE), 1);
+    for (let i = V.length - 1; i > 0; i--) {
+      if (Math.min(Math.abs(M[i - 1]), Math.abs(M[i])) >= near) continue;
+      const a = V[i - 1], b = V[i], vs2 = [], ms2 = [];
+      for (let s = 1; s < 16; s++) { const v = a + (b - a) * s / 16; vs2.push(v); ms2.push(margin(v)); }
+      V.splice(i, 0, ...vs2); M.splice(i, 0, ...ms2);
+    }
+    const ok = M.map((m) => m >= 0), intervals = [];
+    const edge = (a, b) => bisect((v) => (margin(v) >= 0 ? 1 : -1), a, b, 40);
+    let lo = ok[0] ? V[0] : null;
+    for (let i = 1; i < V.length; i++) {
+      if (ok[i] === ok[i - 1]) continue;
+      const x = edge(V[i - 1], V[i]);
+      if (ok[i]) lo = x; else { intervals.push([lo, x]); lo = null; }
+    }
+    if (lo !== null) intervals.push([lo, V_TOP]);
+    return { intervals, vMaxExcess: vPE, maxExcess: ePE, capped: ok[ok.length - 1] };
+  }
+
+  /*
+   * Maximise f(V) over the feasible intervals (restricted to V >= vMin). f can have kinks and more
+   * than one local peak (a constant-speed propeller reaching its blade-angle limit), so each
+   * interval is scanned coarsely, every local peak of the scan is rescanned finely, and the best
+   * fine sample is refined by golden section; the interval end points are included.
+   * Returns { V, f } or null when no feasible speed exists.
+   */
+  function maxOverIntervals(intervals, f, vMin) {
+    let best = null;
+    const take = (v, y) => { if (y === undefined) y = f(v); if (Number.isFinite(y) && (!best || y > best.f)) best = { V: v, f: y }; };
+    const scan = (a, b, n) => { const xs = [], ys = []; for (let i = 0; i <= n; i++) { const x = a + (b - a) * i / n; xs.push(x); ys.push(f(x)); take(x, ys[i]); } return { xs, ys }; };
+    const val = (y) => (Number.isFinite(y) ? y : -Infinity);
+    for (const [a0, b] of intervals) {
+      const a = Math.max(a0, vMin || 0);
+      if (!(b >= a)) continue;
+      if (b === a) { take(a); continue; }
+      const n = 24, c = scan(a, b, n);
+      for (let i = 0; i <= n; i++) {
+        const y = val(c.ys[i]);
+        if (y === -Infinity || (i > 0 && val(c.ys[i - 1]) > y) || (i < n && val(c.ys[i + 1]) > y)) continue; // local peaks only
+        const lo = c.xs[Math.max(0, i - 1)], hi = c.xs[Math.min(n, i + 1)], m = 32, fine = scan(lo, hi, m);
+        let k = 0;
+        for (let j = 1; j <= m; j++) if (val(fine.ys[j]) > val(fine.ys[k])) k = j;
+        take(goldenMin((v) => -f(v), fine.xs[Math.max(0, k - 1)], fine.xs[Math.min(m, k + 1)], 1e-6).x);
+      }
+    }
+    return best;
+  }
 
   /** Envelope at one altitude: stall, min drag, min power, best climb, max level speed. */
   function envelopeAt(model, h, W) {
@@ -596,22 +668,24 @@
     const mp = goldenMin((V) => pt(V).Preq, vs, V_TOP, 1e-3);
     const bc = goldenMin((V) => -pt(V).roc, vs, V_TOP, 1e-3);
     const rocMax = -bc.f;
-    let vmax = NaN, vmaxCapped = false;
-    const excess = (V) => { const p = pt(V); return p.Pavail - p.Preq; };
-    if (excess(mp.x) > 0) {
-      if (excess(V_TOP) > 0) { vmax = V_TOP; vmaxCapped = true; }
-      else vmax = bisect(excess, mp.x, V_TOP, 30);
-    }
+    // Max level speed: upper end of the highest feasible interval (NaN if level flight is impossible).
+    const fs = feasibleSpeeds(model, h, W, vs);
+    const last = fs.intervals[fs.intervals.length - 1];
+    const vmax = last ? last[1] : NaN, vmaxCapped = !!last && fs.capped;
     return {
       h, vs, vs0, vsEAS: vs * Math.sqrt(atm.sigma), vs0EAS: vs0 * Math.sqrt(atm.sigma),
       vmd: md.x, LDmax: W / md.f, vmp: mp.x, Pmin: mp.f,
       vy: bc.x, rocMax, vmax, vmaxCapped,
+      feasible: fs.intervals, vMaxExcess: fs.vMaxExcess, maxExcess: fs.maxExcess,
     };
   }
 
   /** Absolute (ROC = 0) and service (ROC = 0.508 m/s, 100 ft/min) ceilings. */
   function ceilings(model, W) {
-    const roc = (h) => envelopeAt(model, h, W).rocMax;
+    const roc = (h) => {   // best rate of climb only (same search as envelopeAt, without the feasible-set scan)
+      const w = W || model.W, vs = Math.sqrt(2 * w / (isa(h).rho * model.ac.area * model.CLmaxTrim));
+      return -goldenMin((V) => -levelPoint(model, h, V, w).roc, vs, V_TOP, 1e-3).f;
+    };
     const top = 12000;
     const find = (target) => {
       if (roc(0) <= target) return 0;
@@ -630,26 +704,23 @@
     const lnW = Math.log(W0 / W1);
     const atm = isa(h);
 
-    // Max range: fly at (L/D)max; eta_p evaluated at that speed
+    // Max range: the propeller efficiency varies with speed, so maximise eta_p * L/D over the speeds
+    // at which level flight is possible (not at the (L/D)max speed, which is reported separately as
+    // vMaxLD). The result does not depend on the chosen cruise speed. Each Breguet result is
+    // reported only if its operating point can be flown (above the clean stall, enough power);
+    // otherwise NaN, which the page shows as unavailable.
     const env = envelopeAt(model, h, W0);
-    const atMd = levelPoint(model, h, env.vmd, W0);
-    // Each Breguet result is reported only if its own operating point can be flown:
-    // above the clean stall speed and with enough power for level flight. Otherwise NaN,
-    // which the page shows as unavailable.
-    const flyable = (p) => !p.stalled && p.Pavail >= p.Preq;
-    const rangeMax = flyable(atMd) ? atMd.etaProp / (G0 * c) * atMd.LD * lnW : NaN;
+    const pt = (V) => levelPoint(model, h, V, W0);
+    const rangeOpt = maxOverIntervals(env.feasible, (V) => { const p = pt(V); return p.etaProp * p.LD; });
+    const rangeMax = rangeOpt ? rangeOpt.f / (G0 * c) * lnW : NaN;
 
-    // Max endurance: maximise eta * CL^1.5/CD, flown no slower than 1.2 Vs
-    const clCap = model.CLmaxTrim / 1.44;
-    const endur = goldenMin((cl) => {
-      const V = Math.sqrt(2 * W0 / (atm.rho * ac.area * cl));
-      const p = levelPoint(model, h, V, W0);
-      return -p.etaProp * Math.pow(p.CL, 1.5) / p.CD;
-    }, 0.1, clCap, 1e-5);
-    const vEndur = Math.sqrt(2 * W0 / (atm.rho * ac.area * endur.x));
-    const enduranceMax = flyable(levelPoint(model, h, vEndur, W0))
-      ? -endur.f / (G0 * c) * Math.sqrt(2 * atm.rho * ac.area) * (1 / Math.sqrt(W1) - 1 / Math.sqrt(W0))
+    // Max endurance: maximise eta * CL^1.5/CD over the feasible speeds, flown no slower than 1.2 Vs
+    const vs = Math.sqrt(2 * W0 / (atm.rho * ac.area * model.CLmaxTrim));
+    const endur = maxOverIntervals(env.feasible, (V) => { const p = pt(V); return p.etaProp * Math.pow(p.CL, 1.5) / p.CD; }, 1.2 * vs);
+    const enduranceMax = endur
+      ? endur.f / (G0 * c) * Math.sqrt(2 * atm.rho * ac.area) * (1 / Math.sqrt(W1) - 1 / Math.sqrt(W0))
       : NaN;
+    const clEndurance = endur ? 2 * W0 / (atm.rho * ac.area * endur.V * endur.V) : NaN;
 
     // At the chosen cruise speed (constant L/D and eta approximation)
     const cr = levelPoint(model, h, Vcruise, W0);
@@ -658,7 +729,8 @@
     const enduranceCruise = rangeCruise / Vcruise;
     const fuelFlow = cruiseFlyable ? c * cr.Preq / Math.max(cr.etaProp, 1e-6) * 3600 : NaN; // kg/h
 
-    return { fuelBurn, W0, W1, rangeMax, vRange: env.vmd, enduranceMax, clEndurance: endur.x,
+    return { fuelBurn, W0, W1, rangeMax, vRange: rangeOpt ? rangeOpt.V : NaN, vMaxLD: env.vmd,
+             vEndurance: endur ? endur.V : NaN, enduranceMax, clEndurance,
              rangeCruise, enduranceCruise, fuelFlow, cruiseFlyable };
   }
 

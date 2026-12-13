@@ -406,6 +406,101 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   }
 })();
 
+// ------------------------------------------------ envelope and range over the feasible speeds
+// With a speed-dependent propeller efficiency, the maximum range is the maximum of eta*L/D over the
+// speeds at which level flight is possible, and the maximum level speed is the top of that set.
+// 4 presets x 8 power levels x 4 altitudes x 3 fuel states = 384 configurations, each compared with a
+// dense brute-force speed grid; the cruise speed is varied to check that the maximum does not move.
+(function () {
+  const G0 = 9.80665, TOL = 1e-6, NG = 240;
+  const powers = [0.3, 0.35, 0.45, 0.6, 0.8, 1, 1.5, 2.5], alts = [0, 1500, 3000, 4500];
+  let n = 0, nFeas = 0, nNone = 0, nCapped = 0, vmaxBad = 0, gridOutside = 0, maxLow = 0, cruiseOver = 0,
+      maxMoved = 0, noneBad = 0, reserveBad = 0, worst = 0, firstBad = [];
+  const bad = (s) => { if (firstBad.length < 5) firstBad.push(s); };
+  for (const k of Object.keys(PRESETS)) for (const pf of powers) for (const h of alts) for (const fuel of ['full', 'half', 'reserve']) {
+    const base = PRESETS[k], res = base.massReserve;
+    const massFuel = fuel === 'full' ? base.massFuel : fuel === 'half' ? res + 0.5 * (base.massFuel - res) : res;
+    const ac = Object.assign({}, base, { powerSL: base.powerSL * pf, altitude: h, massFuel });
+    const m = W.buildModel(ac), env = W.envelopeAt(m, h), re = W.rangeEndurance(m, h, ac.cruiseTAS);
+    const c = ac.bsfc / 3.6e9, lnW = Math.log(re.W0 / re.W1), tag = `${k} x${pf} h${h} ${fuel}`;
+    const inSet = (V) => env.feasible.some(([a, b]) => V >= a - 1e-6 && V <= b + 1e-6);
+    n++;
+    let top = -Infinity, best = -Infinity;
+    for (let i = 0; i <= NG; i++) {
+      const V = env.vs + (160 - env.vs) * i / NG, p = W.levelPoint(m, h, V, m.W);
+      if (p.stalled || p.Pavail < p.Preq) continue;
+      top = V; best = Math.max(best, p.etaProp * p.LD / (G0 * c) * lnW);
+      if (!inSet(V)) { gridOutside++; bad(`${tag}: flyable ${V.toFixed(3)} m/s outside the feasible set`); }
+    }
+    if (top > -Infinity) {
+      nFeas++;
+      if (!(env.vmax >= top - 1e-9)) { vmaxBad++; bad(`${tag}: vmax ${env.vmax} below flyable ${top}`); }
+      if (env.vmaxCapped) { nCapped++; if (env.vmax !== 160) { vmaxBad++; bad(`${tag}: capped vmax ${env.vmax}`); } }
+      if (!(re.rangeMax >= best * (1 - TOL) - 1e-9)) { maxLow++; firstBad.unshift(`${tag}: max range ${re.rangeMax} < grid ${best}`); }
+      // Cruise speeds across the flyable range: cruise range never above the maximum, maximum unchanged.
+      for (const f of [0, 0.15, 0.4, 0.7, 1]) {
+        const [a, b] = env.feasible[Math.min(env.feasible.length - 1, Math.floor(f * env.feasible.length))];
+        const V = a + (b - a) * (f === 1 ? 1 : (f * 7) % 1), r2 = W.rangeEndurance(m, h, V);
+        if (!Object.is(r2.rangeMax, re.rangeMax) || !Object.is(r2.enduranceMax, re.enduranceMax) || !Object.is(r2.vRange, re.vRange)) { maxMoved++; bad(`${tag}: maximum moved at cruise ${V}`); }
+        if (r2.cruiseFlyable) {
+          const over = re.rangeMax > 0 ? r2.rangeCruise / re.rangeMax - 1 : r2.rangeCruise - re.rangeMax;
+          worst = Math.max(worst, over);
+          if (over > TOL) { cruiseOver++; bad(`${tag}: cruise ${r2.rangeCruise} at ${V} > max ${re.rangeMax}`); }
+        }
+      }
+    } else {
+      nNone++;
+      if (env.feasible.length || !Number.isNaN(env.vmax) || !Number.isNaN(re.rangeMax) || !Number.isNaN(re.enduranceMax) || re.cruiseFlyable) {
+        noneBad++; bad(`${tag}: no flyable speed but results reported`);
+      }
+    }
+    // endurance is NaN when no flyable speed is at or above 1.2 Vs (then it is unavailable, not zero)
+    const endurOK = re.enduranceMax === 0 || (Number.isNaN(re.enduranceMax) && !(env.vmax >= 1.2 * env.vs));
+    if (fuel === 'reserve' && top > -Infinity && !(re.rangeMax === 0 && endurOK && (!re.cruiseFlyable || re.rangeCruise === 0))) {
+      reserveBad++; bad(`${tag}: reserve-only fuel gave range ${re.rangeMax}`);
+    }
+  }
+  truthy('Feasible envelope', `${n} configurations (>= 384) checked against a ${NG + 1}-point speed grid`, n >= 384,
+    `${nFeas} flyable, ${nNone} with no level flight, ${nCapped} capped at 160 m/s`);
+  truthy('Feasible envelope', 'test set covers flyable and not-flyable cases', nFeas > 0 && nNone > 0);
+  {   // capped: tourer at 4x rated power is still flyable at the 160 m/s search limit
+    const ac = Object.assign({}, PRESETS.tourer, { powerSL: 4 * PRESETS.tourer.powerSL, altitude: 0 }), m = W.buildModel(ac);
+    const e = W.envelopeAt(m, 0), re = W.rangeEndurance(m, 0, 150);
+    truthy('Feasible envelope', 'tourer at 4x power: max level speed capped at the 160 m/s search limit and flagged',
+      e.vmax === 160 && e.vmaxCapped && Number.isFinite(re.rangeMax) && re.rangeCruise <= re.rangeMax * (1 + TOL));
+  }
+  truthy('Feasible envelope', 'every flyable grid speed lies inside a reported feasible interval', gridOutside === 0, `${gridOutside} outside`);
+  truthy('Feasible envelope', 'max level speed is at or above every flyable grid speed', vmaxBad === 0, `${vmaxBad} bad`);
+  truthy('Feasible envelope', 'no flyable speed: vmax, max range and endurance withheld (NaN)', noneBad === 0, `${noneBad} bad`);
+  truthy('Range', 'max range at or above eta*L/D range at every flyable grid speed', maxLow === 0, `${maxLow} low`);
+  truthy('Range', 'cruise range never exceeds max range (rel. tol 1e-6)', cruiseOver === 0, `${cruiseOver} over; worst ${worst.toExponential(2)}`);
+  truthy('Range', 'changing only the cruise speed leaves max range, endurance and their speeds unchanged', maxMoved === 0, `${maxMoved} moved`);
+  truthy('Range', 'reserve-only fuel: max range and endurance are zero', reserveBad === 0, `${reserveBad} bad`);
+  if (firstBad.length) out.push('      first problems: ' + firstBad.join(' | '));
+
+  // Near the absolute ceiling the feasible set shrinks to a narrow interval; above it there is none.
+  for (const k of Object.keys(PRESETS)) {
+    const m = W.buildModel(PRESETS[k]), hc = W.ceilings(m).absolute;
+    if (!Number.isFinite(hc)) continue;
+    const below = W.envelopeAt(m, hc - 30), above = W.envelopeAt(m, hc + 200);
+    const reB = W.rangeEndurance(m, hc - 30, PRESETS[k].cruiseTAS);
+    const width = below.feasible.reduce((s, [a, b]) => s + b - a, 0);
+    truthy('Near ceiling', `preset ${k}, 30 m below the absolute ceiling (${hc.toFixed(0)} m): narrow feasible set, vmax and max range found`,
+      width > 0 && width < 15 && Number.isFinite(below.vmax) && Number.isFinite(reB.rangeMax), `width ${width.toFixed(2)} m/s`);
+    truthy('Near ceiling', `preset ${k}, 200 m above the absolute ceiling: no level flight, vmax NaN`,
+      above.feasible.length === 0 && Number.isNaN(above.vmax));
+  }
+  // The below-stall cruise warning at 15 m/s is kept.
+  for (const k of Object.keys(PRESETS)) {
+    const a = W.analyse(Object.assign({}, PRESETS[k], { cruiseTAS: 15 }));
+    truthy('Infeasible cruise', `preset ${k} at 15 m/s: below-stall warning shown`, a.warnings.some((w) => /below the clean stall speed/.test(w.text)));
+  }
+  // The max-L/D speed is reported separately from the best-range speed (variable eta_p).
+  const r4 = W.analyse(PRESETS.trainer4).range;
+  truthy('Range', 'max-L/D speed reported separately from the best-range speed', Number.isFinite(r4.vMaxLD) && Number.isFinite(r4.vRange),
+    `V(L/D)max ${r4.vMaxLD.toFixed(2)}, V best range ${r4.vRange.toFixed(2)} m/s`);
+})();
+
 console.log(out.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
