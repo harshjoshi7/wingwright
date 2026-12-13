@@ -64,6 +64,15 @@
       [8000, [735, 760, 790, 815, 840], [1585, 1630, 1670, 1715, 1755]],
     ],
     fieldTempsC: [0, 10, 20, 30, 40],
+    // Not handbook data: published Cessna 172 stability derivatives (per rad) and inertias
+    // (slug ft^2 at 2,300 lb) of the UIUC linear C172 model (J. Scott and M. Selig, University of
+    // Illinois, 2000; values attributed to Roskam). The flight condition and CG are not stated.
+    deriv: {
+      source: 'UIUC Cessna 172 linear model (Scott & Selig, 2000), Roskam-based',
+      lon: { CLa: 5.143, Cma: -0.89, Cmq: -12.4, Cmad: -5.2, CLq: 3.9, CLad: 1.7, Cmde: -1.28, CLde: 0.43 },
+      lat: { CYb: -0.31, CYp: -0.037, CYr: 0.21, Clb: -0.089, Clp: -0.47, Clr: 0.096, Cnb: 0.065, Cnp: -0.03, Cnr: -0.099 },
+      inertiaSlugFt2: { Ixx: 948, Iyy: 1346, Izz: 1967, weightLb: 2300 },
+    },
     // Section 6 weight and balance (datum: lower front face of firewall, FS 0; inches, pounds).
     // Fig. 6-1: MAC 58.80 in, leading edge FS 25.90. Section 2: normal-category CG range, forward
     // 35.0 in at 1,950 lb or less, straight line to 41.0 in at 2,550 lb; aft 47.3 in at all weights;

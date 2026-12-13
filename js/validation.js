@@ -85,6 +85,15 @@
     const xFw = model.stab.xLeMac - P.leMacIn * IN;          // model position of the handbook datum
     const toIn = (x) => (x - xFw) / IN;
     const wbm = model.wb;
+    // dynamic stability: our estimated derivatives against the published set, and the modes
+    // from each set at the same flight condition with the same inertias
+    function dynCompare() {
+      const own = WW.dynamicModes(model, ac.altitude, ac.cruiseTAS);
+      const ref = WW.dynamicModes(model, ac.altitude, ac.cruiseTAS, { lon: POH.deriv.lon, lat: POH.deriv.lat });
+      const SLUG_FT2 = 1.3558179, I = POH.deriv.inertiaSlugFt2, mRef = I.weightLb * LB;
+      const inertia = { Ixx: I.Ixx * SLUG_FT2 * model.mass / mRef, Iyy: I.Iyy * SLUG_FT2 * model.mass / mRef, Izz: I.Izz * SLUG_FT2 * model.mass / mRef };
+      return { own, ref, refDer: POH.deriv, inertiaRefScaled: inertia, source: POH.deriv.source };
+    }
     const wb = {
       sample: { lb: sample.m, cgIn: sample.x, ok: sample.ok, pohLb: P.sample.takeoff[0], pohCgIn: P.sample.takeoff[1] * 1000 / P.sample.takeoff[0] },
       macIn: model.geom.mac / IN, pohMacIn: P.macIn,
@@ -94,7 +103,7 @@
     };
     const rms = (arr, a, b) => Math.sqrt(arr.reduce((s, p) => s + Math.pow(p[a] - p[b], 2), 0) / arr.length);
     return {
-      cruise, cp, climb, field, wb,
+      cruise, cp, climb, field, wb, dyn: dynCompare(),
       limits: { poh: POH.limits, vc: vn.vc / KT, vne: vn.vne / KT, va: vn.va / KT, nPos: vn.nPos, nNeg: vn.nNeg },
       staticRpm: { poh: POH.staticRpm, model: stat.rpm, thrust: stat.T },
       ceiling: { poh: POH.ceilingFt, model: ceil.service / FT },

@@ -207,6 +207,25 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   band('C172S vs POH (predicted)', 'service ceiling, model / POH (14,000 ft)', v.ceiling.model / v.ceiling.poh, 0.9, 1.15);
   band('C172S vs POH (predicted)', 'clean stall speed, model EAS / POH CAS (53 kt)', v.stall.model / v.stall.poh, 0.95, 1.08);
   band('C172S vs POH (calibrated)', 'full-throttle static rpm (POH approx. 2300-2400)', v.staticRpm.model, 2300, 2400, 'rpm');
+  const dy = v.dyn, rd = dy.refDer;
+  check('C172 vs published derivatives (predicted)', 'C_m,delta_e', dy.own.der.lon.Cmde, rd.lon.Cmde, 0.10);
+  check('C172 vs published derivatives (predicted)', 'C_L,alpha', dy.own.der.lon.CLa, rd.lon.CLa, 0.10);
+  check('C172 vs published derivatives (predicted)', 'C_m,q', dy.own.der.lon.Cmq, rd.lon.Cmq, 0.15);
+  check('C172 vs published derivatives (predicted)', 'C_m,alphadot', dy.own.der.lon.Cmad, rd.lon.Cmad, 0.15);
+  check('C172 vs published derivatives (predicted)', 'C_m,alpha (CG of the published set not stated)', dy.own.der.lon.Cma, rd.lon.Cma, 0.20);
+  check('C172 vs published derivatives (predicted)', 'C_l,beta', dy.own.der.lat.Clb, rd.lat.Clb, 0.10);
+  check('C172 vs published derivatives (predicted)', 'C_l,p', dy.own.der.lat.Clp, rd.lat.Clp, 0.10);
+  check('C172 vs published derivatives (predicted)', 'C_Y,beta', dy.own.der.lat.CYb, rd.lat.CYb, 0.15);
+  check('C172 vs published derivatives (predicted)', 'C_n,r', dy.own.der.lat.Cnr, rd.lat.Cnr, 0.25);
+  band('C172 vs published derivatives (predicted)', 'C_n,beta, model / published (fuselage term uncertain)', dy.own.der.lat.Cnb / rd.lat.Cnb, 0.5, 1.2);
+  check('C172 vs published derivatives (predicted)', 'model inertias vs published, scaled to the same mass: I_yy', dy.own.inertia.Iyy, dy.inertiaRefScaled.Iyy, 0.01);
+  check('C172 vs published derivatives (predicted)', 'short-period frequency, own vs published derivatives', dy.own.sp.wn, dy.ref.sp.wn, 0.10);
+  check('C172 vs published derivatives (predicted)', 'short-period damping', dy.own.sp.zeta, dy.ref.sp.zeta, 0.10);
+  check('C172 vs published derivatives (predicted)', 'Dutch roll frequency', dy.own.dr.wn, dy.ref.dr.wn, 0.20);
+  check('C172 vs published derivatives (predicted)', 'Dutch roll damping', dy.own.dr.zeta, dy.ref.dr.zeta, 0.15);
+  check('C172 vs published derivatives (predicted)', 'roll-mode time constant', dy.own.roll.tau, dy.ref.roll.tau, 0.10);
+  const lvl = dy.own.fq;
+  check('C172 vs published derivatives (predicted)', 'all five modes meet MIL-F-8785C Level 1, Class I cruise', [lvl.sp, lvl.ph, lvl.dr, lvl.roll, lvl.spiral].every(Boolean) ? 1 : 0, 1, 0);
   const wb = v.wb;
   check('C172S vs POH (W&B)', 'sample loading problem (Fig. 6-3): take-off weight 2,550 lb', wb.sample.lb, wb.sample.pohLb, 1e-9);
   check('C172S vs POH (W&B)', 'sample loading problem: CG = 112.8/2.550 = 44.24 in', wb.sample.cgIn, wb.sample.pohCgIn, 1e-9);
@@ -293,6 +312,41 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const fb = W.weightBalance(Object.assign({}, base, { massFuel: 300, massReserve: 50 }), 58.8, 25.9);
   check('W&B', 'landing mass = take-off mass - (fuel - reserve)', fb.landing.m, fb.to.m - 250, 1e-12);
   check('W&B', 'zero-fuel mass = take-off mass - fuel', fb.zfm.m, fb.to.m - 300, 1e-12);
+})();
+
+// ----------------------------------------- 14. Trim and dynamic stability: methods
+(function () {
+  // eigenvalue solver: matrix with known eigenvalues -1, -2, -0.5 +/- 3i (block diagonal, rotated)
+  const A = [[-1, 0, 0, 0], [0, -2, 0, 0], [0, 0, -0.5, 3], [0, 0, -3, -0.5]];
+  const R = [[1, 2, 0, 1], [0, 1, 1, 0], [1, 0, 1, 2], [0, 1, 0, 1]];
+  const Rinv = (function inv(M) { // Gauss-Jordan
+    const n = M.length, X = M.map((r, i) => r.concat(Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))));
+    for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(X[r][c]) > Math.abs(X[p][c])) p = r; [X[c], X[p]] = [X[p], X[c]];
+      const d = X[c][c]; X[c] = X[c].map((v) => v / d); for (let r = 0; r < n; r++) if (r !== c) { const f = X[r][c]; X[r] = X[r].map((v, j) => v - f * X[c][j]); } }
+    return X.map((r) => r.slice(n)); })(R);
+  const mul = (X, Y) => X.map((r, i) => Y[0].map((_, j) => r.reduce((s2, _x, k) => s2 + X[i][k] * Y[k][j], 0)));
+  const B = mul(mul(R, A), Rinv);
+  const ev = W.polyRoots(W.charPoly(B)).map((l) => [l.re, l.im]).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  check('Dynamics', 'eigenvalues of a similarity-transformed matrix: -2', ev[0][0], -2, 1e-9);
+  check('Dynamics', 'eigenvalues: -1', ev[1][0], -1, 1e-9);
+  check('Dynamics', 'eigenvalues: real part -0.5 of the complex pair', ev[2][0], -0.5, 1e-9);
+  check('Dynamics', 'eigenvalues: imaginary part 3 of the complex pair', Math.abs(ev[2][1]), 3, 1e-9);
+  // elevator effectiveness: thin-airfoil tau at E = 0.5 is 1 - (pi/2 - 1)/pi, times 0.85
+  check('Trim', 'elevator effectiveness at c_e/c = 0.5', W.elevatorTau(0.5), 0.85 * (1 - (Math.PI / 2 - 1) / Math.PI), 1e-12);
+  // trim: pitching moment about the CG is zero, computed independently from the forces
+  const ac = PRESETS.trainer4, m = W.buildModel(ac), pt = W.levelPoint(m, ac.altitude, ac.cruiseTAS);
+  const t = m.trim, qS = pt.q * ac.area, Lw = pt.CLw * qS, Lt = pt.Lt;
+  const M = qS * t.cbar * t.cm + Lw * t.d - Lt * (t.lt - t.d);
+  check('Trim', 'pitching moment about the CG at the cruise trim (N m, ref = weight x 1 m)', M + m.W, m.W, 1e-9);
+  check('Trim', 'wing + tail lift = weight', Lw + Lt, m.W, 1e-9);
+  // classic approximations (Nelson ch. 4-5) against the full 4x4 solution, C172S cruise
+  const d = W.dynamicModes(m, ac.altitude, ac.cruiseTAS), Al = d.Alon, At = d.Alat, u0 = ac.cruiseTAS;
+  const Za = Al[1][1] * u0, Ma = Al[2][1] * u0, Mq = Al[2][2];
+  // short period: omega^2 ~ Z_a M_q / u0 - M_a (with M_alphadot folded into the row, approximate)
+  band('Dynamics', 'short-period frequency vs approximation sqrt(Z_a M_q/u0 - M_a)', d.sp.wn / Math.sqrt(Za * Mq / u0 - Ma), 0.9, 1.1);
+  band('Dynamics', 'phugoid frequency vs Lanchester sqrt(2) g/u0', d.ph.wn / (Math.SQRT2 * W.G0 / u0), 0.85, 1.15);
+  check('Dynamics', 'roll-mode time constant vs -1/L_p', d.roll.tau, -1 / At[1][1], 0.08);
+  band('Dynamics', 'Dutch roll frequency vs sqrt(N_b + Y_b N_r/u0)', d.dr.wn / Math.sqrt(At[2][0] + At[0][0] * At[2][2]), 0.85, 1.15);
 })();
 
 // --------------------------------- 10. Whole-aircraft sanity bands (not validation)

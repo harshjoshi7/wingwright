@@ -290,7 +290,7 @@ function buildAircraft(a, res, opts) {
   const NS = 48, wingStations = [], colors = [];
   const llt = res.model.llt;
   const alpha = opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
-  const dihedral = (a.wingMount === 'low' ? 5 : 1.7) * D2R;
+  const dihedral = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const chordAt = (eta) => geom.cr * (1 - (1 - a.taper) * eta);
   const station = (s) => {
     const eta = Math.abs(2 * s / a.span), c = chordAt(eta);

@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261212c';
+import { createScene } from './scene3d.js?v=20261212d';
 
 (function () {
   'use strict';
@@ -68,6 +68,14 @@ import { createScene } from './scene3d.js?v=20261212c';
     { title: 'Cruise condition', open: true, fields: [
       { k: 'altitude', label: 'Pressure altitude (ISA)', unit: 'm', min: 0, max: 8000, step: 50, alt: (v) => Math.round(v / FT).toLocaleString() + ' ft' },
       { k: 'cruiseTAS', label: 'True airspeed', unit: 'm/s', min: 15, max: 150, step: 0.5, alt: (v) => (v / KT).toFixed(0) + ' kt' },
+    ] },
+    { title: 'Trim and dynamics', open: false, help: 'Inputs used only by trim and dynamic stability. Radii of gyration are Roskam\'s non-dimensional values (default: from published Cessna 172 inertias).', fields: [
+      { k: 'dihedralDeg', label: 'Wing dihedral', unit: '°', min: -5, max: 12, step: 0.1 },
+      { k: 'tailIncDeg', label: 'Tailplane incidence', unit: '°', min: -8, max: 4, step: 0.1 },
+      { k: 'elevChord', label: 'Elevator chord / tailplane chord', unit: '', min: 0.15, max: 0.6, step: 0.01 },
+      { k: 'rgx', label: 'Radius of gyration R_x (roll)', unit: '', min: 0.1, max: 0.5, step: 0.001 },
+      { k: 'rgy', label: 'Radius of gyration R_y (pitch)', unit: '', min: 0.1, max: 0.6, step: 0.001 },
+      { k: 'rgz', label: 'Radius of gyration R_z (yaw)', unit: '', min: 0.1, max: 0.6, step: 0.001 },
     ] },
     { title: 'Airfield', open: false, help: 'Short-field take-off and landing at maximum mass, ISA day, paved dry runway, no wind.', fields: [
       { k: 'fieldElev', label: 'Field pressure altitude (ISA)', unit: 'm', min: 0, max: 3000, step: 10, alt: (v) => Math.round(v / FT).toLocaleString() + ' ft' },
@@ -285,6 +293,24 @@ import { createScene } from './scene3d.js?v=20261212c';
     { l: 'Design dive speed V_D (minimum)', u: 'KEAS', f: (r) => r.vn.vd / KT, d: 0, b: 0, alt: (v) => 'V_NE ≈ 0.9 V_D = ' + (0.9 * v).toFixed(0) },
     { l: 'Gust load factor at V_C (±50 ft/s)', u: 'g', f: (r) => r.vn.gust.vc.up, d: 2, b: -1, alt: (v, r) => '/ ' + r.vn.gust.vc.down.toFixed(2) },
     { l: 'Design limit load factor (manoeuvre or gust)', u: 'g', f: (r) => r.vn.nDesignPos, d: 2, b: -1, alt: (v, r) => '/ ' + r.vn.nDesignNeg.toFixed(2) },
+    { g: 'Trim at cruise', gf: () => 'wing + tail, moments about the take-off CG' },
+    { l: 'Tail lift (negative = down)', u: 'N', f: (r) => r.cruise.Lt, d: 0, b: 0, alt: (v, r) => (100 * v / r.model.W).toFixed(1) + ' % of weight' },
+    { l: 'Wing lift coefficient (airplane C_L shown in Cruise)', f: (r) => r.cruise.CLw, d: 3, b: 0 },
+    { l: 'Tail lift coefficient', f: (r) => r.cruise.CLt, d: 3, b: 0 },
+    { l: 'Elevator angle to trim (trailing edge down +)', u: '°', f: (r) => r.cruise.elevDeg, d: 1, b: 0 },
+    { l: 'Trim drag (tail induced drag)', u: '% of drag', f: (r) => 100 * r.cruise.CDtrim / r.cruise.CD, d: 2, b: -1 },
+    { l: 'Stick-fixed elevator gradient dδe/dV', u: '°/kt', f: (r) => elevSlope(r), d: 3, b: 0, alt: (v) => (v > 0 ? 'stable: more nose-down with speed' : 'unstable gradient') },
+    { g: 'Dynamic stability at cruise', gf: () => 'controls fixed; Level 1 = MIL-F-8785C, Class I, cruise' },
+    { l: 'Short period: natural frequency', u: 'rad/s', f: (r) => dv(r, 'sp', 'wn'), d: 2, b: 0 },
+    { l: 'Short period: damping ratio', f: (r) => dv(r, 'sp', 'zeta'), d: 3, b: 0, alt: (v, r) => lvl(r, 'sp') },
+    { l: 'Phugoid: period', u: 's', f: (r) => dv(r, 'ph', 'period'), d: 1, b: 0 },
+    { l: 'Phugoid: damping ratio', f: (r) => dv(r, 'ph', 'zeta'), d: 3, b: 1, alt: (v, r) => lvl(r, 'ph') },
+    { l: 'Dutch roll: period', u: 's', f: (r) => dv(r, 'dr', 'period'), d: 2, b: 0 },
+    { l: 'Dutch roll: damping ratio', f: (r) => dv(r, 'dr', 'zeta'), d: 3, b: 1, alt: (v, r) => lvl(r, 'dr') },
+    { l: 'Roll mode: time constant', u: 's', f: (r) => dv(r, 'roll', 'tau'), d: 3, b: -1, alt: (v, r) => lvl(r, 'roll') },
+    { l: 'Spiral: time to half (+) or double (−) amplitude', u: 's', f: (r) => (r.dyn ? (r.dyn.spiral.re <= 0 ? r.dyn.spiral.tHalf : -r.dyn.spiral.tDouble) : NaN), d: 0, b: 0, alt: (v, r) => lvl(r, 'spiral') },
+    { l: 'Weathercock stability C_nβ', u: '/rad', f: (r) => dv2(r, 'lat', 'Cnb'), d: 4, b: 1 },
+    { l: 'Dihedral effect C_lβ', u: '/rad', f: (r) => dv2(r, 'lat', 'Clb'), d: 4, b: 0 },
     { g: 'Range and endurance', gf: () => 'Breguet, still air, reserve kept' },
     { l: 'Range at the cruise condition', u: 'km', f: (r) => r.range.rangeCruise / 1000, d: 0, b: 1, alt: (v) => (v / 1.852).toFixed(0) + ' nm' },
     { l: 'Maximum range (at max L/D)', u: 'km', f: (r) => r.range.rangeMax / 1000, d: 0, b: 1, alt: (v) => (v / 1.852).toFixed(0) + ' nm' },
@@ -310,6 +336,14 @@ import { createScene } from './scene3d.js?v=20261212c';
     { l: 'Static margin at the aft CG limit', u: '% MAC', f: (r) => r.model.stab.smAftLimit * 100, d: 1, b: 1 },
   ];
 
+  const dv = (r, mode, k) => (r.dyn ? r.dyn[mode][k] : NaN);
+  const dv2 = (r, g, k) => (r.dyn ? r.dyn.der[g][k] : NaN);
+  const lvl = (r, mode) => (r.dyn ? (r.dyn.fq[mode] ? 'Level 1' : 'not Level 1') : '');
+  function elevSlope(r) {
+    const h = r.model.ac.altitude, V = r.model.ac.cruiseTAS, dV = 2;
+    const e = (v) => W.levelPoint(r.model, h, v).elevDeg;
+    return (e(V + dV) - e(V - dV)) / (2 * dV / KT);
+  }
   function deltaCell(row, vb, vc) {
     if (!Number.isFinite(vb) || !Number.isFinite(vc)) return '<td class="delta flat">—</td>';
     if (row.txt) return vb === vc ? '<td class="delta flat">·</td>' : `<td class="delta ${vc > vb ? 'good' : 'bad'}">${vc > vb ? 'now within' : 'now outside'}</td>`;
@@ -448,6 +482,8 @@ import { createScene } from './scene3d.js?v=20261212c';
     });
     drawWb(r, rb);
     drawVn(r, rb);
+    drawTrim(r, rb);
+    drawResponse(r, rb);
   }
 
   function vnCurves(r) {
@@ -456,6 +492,56 @@ import { createScene } from './scene3d.js?v=20261212c';
     for (let k = 0; k <= 40; k++) { const V = v.vd * k / 40; gust.push([V / KT, v.gustAt(V, 1)]); }
     const gustDn = gust.map(([x], k) => [x, v.gustAt(v.vd * k / 40, -1)]);
     return { env: v.env.map(kt), gust, gustDn };
+  }
+  function elevCurves(r) {
+    const m = r.model, ac = m.ac, h = ac.altitude, S = ac.area;
+    const vLo = Math.max(15, r.envCr.vs * 1.05), vHi = Math.max(vLo + 10, Math.min(V_MAXPLOT(r), 1.2 * ac.cruiseTAS));
+    const xAt = (pct) => m.stab.xLeMac + pct / 100 * m.geom.mac - m.stab.xAc;
+    const cgs = { cur: m.trim.d, fwd: xAt(m.wb.to.fwdLimit), aft: xAt(ac.cgAft) };
+    const out = { cur: [], fwd: [], aft: [] };
+    for (let k = 0; k <= 30; k++) {
+      const V = vLo + (vHi - vLo) * k / 30, q = 0.5 * W.isa(h).rho * V * V, CL = m.W / (q * S);
+      for (const key in cgs) out[key].push([V / KT, W.trimAt(m, CL, cgs[key]).elev / W.DEG]);
+    }
+    return out;
+  }
+  const V_MAXPLOT = (r) => (Number.isFinite(r.envCr.vmax) ? r.envCr.vmax : 1.5 * r.model.ac.cruiseTAS);
+  function drawTrim(r, rb) {
+    const c = elevCurves(r), b = elevCurves(rb);
+    C.lineChart(document.getElementById('ch-trim'), {
+      x: { label: 'True airspeed at cruise altitude (kt)' },
+      y: { label: 'Elevator to trim (°, trailing edge down +)', max: Math.ceil(Math.max(...[c.fwd, c.aft, c.cur, b.cur].flat().map((p) => p[1]).filter(Number.isFinite))) + 5 },
+      series: [{ pts: b.cur, cls: 's-base' }, { pts: c.fwd, cls: 's-mod2' }, { pts: c.aft, cls: 's-thin' }, { pts: c.cur, cls: 's-mod' }],
+      hlines: [{ y: 0 }],
+      marks: [{ x: current.cruiseTAS / KT, y: r.cruise.elevDeg, label: 'cruise', anchor: 'end' }],
+      legend: [{ cls: 's-mod', label: 'take-off CG' }, { cls: 's-mod2', label: 'fwd limit' }, { cls: 's-thin', label: 'aft limit' }, { cls: 's-base', label: 'baseline' }],
+    });
+  }
+  // free response of the linearised modes to a 5-kt speed disturbance and a 5° sideslip disturbance
+  function response(r) {
+    if (!r.dyn) return { u: [], b: [] };
+    const sim = (A, x0, T, dt) => {
+      const f = (x) => A.map((row) => row.reduce((s2, a, j) => s2 + a * x[j], 0));
+      let x = x0.slice(); const out = [[0, x]];
+      for (let t = dt; t <= T + 1e-9; t += dt) {
+        const k1 = f(x), k2 = f(x.map((v, i) => v + dt / 2 * k1[i])), k3 = f(x.map((v, i) => v + dt / 2 * k2[i])), k4 = f(x.map((v, i) => v + dt * k3[i]));
+        x = x.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+        out.push([t, x]);
+      }
+      return out;
+    };
+    const u = sim(r.dyn.Alon, [5 * KT, 0, 0, 0], 60, 0.02).filter((_, i) => i % 10 === 0).map(([t, x]) => [t, x[0] / KT]);
+    const b = sim(r.dyn.Alat, [5 * W.DEG, 0, 0, 0], 60, 0.01).filter((_, i) => i % 10 === 0).map(([t, x]) => [t, x[0] / W.DEG]);
+    return { u, b };
+  }
+  function drawResponse(r, rb) {
+    const c = response(r), b = response(rb);
+    C.lineChart(document.getElementById('ch-resp'), {
+      x: { label: 'Time after the disturbance (s), controls fixed', min: 0, max: 60 }, y: { label: 'Change from trim', min: -6, max: 8 },
+      series: [{ pts: b.u, cls: 's-base' }, { pts: b.b, cls: 's-base2' }, { pts: c.b, cls: 's-mod2' }, { pts: c.u, cls: 's-mod' }],
+      hlines: [{ y: 0 }],
+      legend: [{ cls: 's-mod', label: 'airspeed, kt (phugoid)' }, { cls: 's-mod2', label: 'sideslip, ° (Dutch roll)' }, { cls: 's-base', label: 'baseline' }],
+    });
   }
   function drawWb(r, rb) {
     const w = r.model.wb, wb = rb.model.wb;
@@ -524,6 +610,20 @@ import { createScene } from './scene3d.js?v=20261212c';
       ['Sample loading problem (Fig. 6-3)', 'consistency', `${v.wb.sample.pohLb} lb at ${v.wb.sample.pohCgIn.toFixed(2)} in, inside envelope`, `${v.wb.sample.lb.toFixed(0)} lb at ${v.wb.sample.cgIn.toFixed(2)} in, ${v.wb.sample.ok ? 'inside' : 'outside'}`],
       ['Mean aerodynamic chord', 'predicted', `${v.wb.pohMacIn.toFixed(2)} in (Fig. 6-1)`, `model ${v.wb.macIn.toFixed(2)} in (${((v.wb.macIn / v.wb.pohMacIn - 1) * 100).toFixed(1)} %)`],
       ['Aft CG limit vs model neutral point', 'predicted', `aft limit 47.3 in = ${v.wb.aftPohPct.toFixed(1)} % MAC`, `NP ${v.wb.npPct.toFixed(1)} % MAC: ${(v.wb.smAft * 100).toFixed(1)} % MAC margin (no fuselage term)`],
+      ...(() => {
+        const d = v.dyn, o = d.own.der, rf = d.refDer, f = (x, n) => x.toFixed(n === undefined ? 3 : n);
+        const lonTxt = `C_Lα ${f(o.lon.CLa, 2)}/${rf.lon.CLa}, C_mα ${f(o.lon.Cma, 2)}/${rf.lon.Cma}, C_mq ${f(o.lon.Cmq, 1)}/${rf.lon.Cmq}, C_mα̇ ${f(o.lon.Cmad, 1)}/${rf.lon.Cmad}, C_mδe ${f(o.lon.Cmde, 2)}/${rf.lon.Cmde}`;
+        const latTxt = `C_Yβ ${f(o.lat.CYb, 2)}/${rf.lat.CYb}, C_lβ ${f(o.lat.Clb)}/${rf.lat.Clb}, C_nβ ${f(o.lat.Cnb)}/${rf.lat.Cnb}, C_lp ${f(o.lat.Clp, 2)}/${rf.lat.Clp}, C_nr ${f(o.lat.Cnr)}/${rf.lat.Cnr}`;
+        const m = (k, key, n) => `${f(d.own[k][key], n)} / ${f(d.ref[k][key], n)}`;
+        return [
+          ['Longitudinal derivatives (model / published)', 'predicted', 'UIUC C172 linear model, Roskam-based', lonTxt],
+          ['Lateral derivatives (model / published)', 'predicted', 'same source', latTxt],
+          ['Short period ω_n, ζ', 'predicted', 'modes from the published derivatives', `${m('sp', 'wn', 2)} rad/s, ${m('sp', 'zeta', 2)}`],
+          ['Phugoid period, ζ', 'predicted', 'same flight condition and inertia', `${m('ph', 'period', 1)} s, ${m('ph', 'zeta', 3)}`],
+          ['Dutch roll period, ζ', 'predicted', 'same flight condition and inertia', `${m('dr', 'period', 2)} s, ${m('dr', 'zeta', 3)}`],
+          ['Roll time constant; spiral time to half', 'predicted', 'same flight condition and inertia', `${m('roll', 'tau', 3)} s; ${m('spiral', 'tHalf', 0)} s`],
+        ];
+      })(),
       ...[['Short-field take-off ground roll', 'toRoll'], ['Short-field take-off over 50 ft', 'toTot'], ['Short-field landing ground roll', 'ldRoll'], ['Short-field landing over 50 ft', 'ldTot']].map(([lbl, k]) => {
         const rat = v.field.map((f) => f[k + 'M'] / f[k + 'P']), lo = Math.min(...rat), hi = Math.max(...rat), f0 = v.field[0];
         return [lbl, 'predicted', `sea level ${Math.round(f0[k + 'P']).toLocaleString()} ft (ISA)`, `model ${Math.round(f0[k + 'M']).toLocaleString()} ft; ${Math.round((lo - 1) * 100)} to ${Math.round((hi - 1) * 100)} % over SL–8,000 ft`];

@@ -496,6 +496,17 @@
     const SM = (xNp - wb.to.x) / geom.mac;
 
     const mass = wb.to.m;
+
+    // longitudinal trim (wing + tail, moments about the CG; thrust line through the CG; fuselage
+    // pitching moment neglected). Tail lift Lt = (W d + q S c Cm_ac)/l_t with d = x_cg - x_ac and
+    // l_t the a.c.-to-a.c. tail arm, so the wing carries CL_w = CL (1 - d/l_t) - c Cm_ac/l_t.
+    const trim = {
+      d: wb.to.x - xAc, lt: ac.hArm, cm: af.cmc4, cbar: geom.mac,
+      tau: elevatorTau(ac.elevChord == null ? 0.4 : ac.elevChord),
+      it: (ac.tailIncDeg || 0) * DEG,
+    };
+    trim.wingCL = (CL) => CL * (1 - trim.d / trim.lt) - trim.cbar * trim.cm / trim.lt;
+    trim.airplaneCL = (CLw) => (CLw + trim.cbar * trim.cm / trim.lt) / (1 - trim.d / trim.lt);
     const prop = {
       D: ac.propDiam, rpm: ac.propRpm, cruiseRpm: ac.propCruiseRpm || ac.propRpm,
       variable: ac.propType === 'cs', blades: ac.propBlades,
@@ -505,7 +516,8 @@
     prop.tables = propTables(prop.blade);
     prop.AF = propActivityFactor(ac.propC75);
     return {
-      ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC, prop,
+      ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC, prop, trim,
+      CLmaxTrim: trim.airplaneCL(CLmaxClean), CLmaxFlapTrim: trim.airplaneCL(CLmaxFlap),
       stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM, xLeMac,
               npPctMac: 100 * (xNp - xLeMac) / geom.mac,
               smAftLimit: (xNp - xLeMac) / geom.mac - ac.cgAft / 100,
@@ -520,6 +532,26 @@
   }
 
   /** Steady level-flight point at altitude h, true airspeed V, weight W. */
+  /** Flap-effectiveness factor dalpha/ddelta of a plain elevator: thin-airfoil theory times 0.85 for real-flow losses. */
+  function elevatorTau(E) {
+    const th = Math.acos(2 * Math.min(Math.max(E, 0.01), 0.99) - 1);
+    return 0.85 * (1 - (th - Math.sin(th)) / Math.PI);
+  }
+  /** Trim at airplane lift coefficient CL: wing and tail lift, tail drag, elevator angle. */
+  function trimAt(model, CL, d) {
+    const ac = model.ac, t = model.trim, s = model.stab;
+    const dd = d == null ? t.d : d;
+    const CLw = CL * (1 - dd / t.lt) - t.cbar * t.cm / t.lt, CLtS = CL - CLw;                     // tail lift on wing area
+    const St = ac.hArea, CLt = CLtS * ac.area / (s.etaT * St);       // tail CL at eta_t q
+    const CDtrim = s.etaT * (St / ac.area) * CLt * CLt / (Math.PI * 0.8 * s.ARh); // tail induced drag, e_t = 0.8
+    const alphaRoot = model.llt.alphaForCL(CLw);
+    const alphaFus = alphaRoot - ac.incidenceDeg * DEG;
+    const eps = s.downwash * CLw / s.aW;                             // downwash proportional to wing lift
+    const alphaT = alphaFus + t.it - eps;
+    const elev = (CLt / s.aT - alphaT) / t.tau;                       // trailing edge down positive
+    return { CLw, CLtS, CLt, CDtrim, alphaRoot, alphaT, elev };
+  }
+
   function levelPoint(model, h, V, W) {
     const ac = model.ac;
     const atm = isa(h);
@@ -527,13 +559,14 @@
     const q = 0.5 * atm.rho * V * V;
     const CL = W / (q * ac.area);
     const pd = parasiteDrag(ac, model.geom, atm, V);
-    const CD = dragCoeff(model, CL, pd.cd0);
+    const tr = trimAt(model, CL);
+    const CD = dragCoeff(model, tr.CLw, pd.cd0) + tr.CDtrim;
     const D = q * ac.area * CD;
     const Preq = D * V;
     const lapse = pistonLapse(atm.sigma);
     const full = propOperate(model.prop, ac.powerSL, lapse, V, atm.rho, 'full');
     const req = propOperate(model.prop, ac.powerSL, lapse, V, atm.rho, { T: D });
-    const CDi = model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * pd.cd0 * CL * CL;
+    const CDi = model.llt.CDiFromCL(tr.CLw) / model.sFus + model.K_VISC * pd.cd0 * tr.CLw * tr.CLw + tr.CDtrim;
     const shaftReq = req.short ? Infinity : req.P;
     return {
       h, V, atm, q, CL, CD, cd0: pd.cd0, CDi, LD: CL / CD, D, Preq,
@@ -543,7 +576,8 @@
       throttle: shaftReq / Math.max(req.PfullAtN, 1e-6),
       powerFracRated: shaftReq / ac.powerSL,
       mach: V / atm.a, Re: atm.rho * V * model.geom.mac / atm.mu,
-      alphaRoot: model.llt.alphaForCL(CL), stalled: CL > model.CLmaxClean,
+      alphaRoot: tr.alphaRoot, stalled: tr.CLw > model.CLmaxClean,
+      CLw: tr.CLw, CLt: tr.CLt, Lt: tr.CLtS * q * ac.area, CDtrim: tr.CDtrim, elevDeg: tr.elev / DEG, alphaTailDeg: tr.alphaT / DEG,
       parts: pd.parts,
     };
   }
@@ -555,8 +589,8 @@
     W = W || model.W;
     const atm = isa(h);
     const S = model.ac.area;
-    const vs = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxClean));
-    const vs0 = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxFlap));
+    const vs = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxTrim));
+    const vs0 = Math.sqrt(2 * W / (atm.rho * S * model.CLmaxFlapTrim));
     const pt = (V) => levelPoint(model, h, V, W);
     const md = goldenMin((V) => pt(V).D, vs, V_TOP, 1e-3);
     const mp = goldenMin((V) => pt(V).Preq, vs, V_TOP, 1e-3);
@@ -606,7 +640,7 @@
     const rangeMax = flyable(atMd) ? atMd.etaProp / (G0 * c) * atMd.LD * lnW : NaN;
 
     // Max endurance: maximise eta * CL^1.5/CD, flown no slower than 1.2 Vs
-    const clCap = model.CLmaxClean / 1.44;
+    const clCap = model.CLmaxTrim / 1.44;
     const endur = goldenMin((cl) => {
       const V = Math.sqrt(2 * W0 / (atm.rho * ac.area * cl));
       const p = levelPoint(model, h, V, W0);
@@ -656,7 +690,8 @@
     const vd = Math.max(1.25 * vc, kD * vcMin);
     const nPos = Math.min(3.8, 2.1 + 24000 / (wlb + 10000));
     const nNeg = -0.4 * nPos;
-    const CLmax = model.CLmaxClean, CLneg = -0.6 * CLmax; // negative CL,max: assumption
+    // trimmed airplane values; wing negative CL,max = -0.6 x clean (assumption)
+    const CLmax = model.CLmaxTrim, CLneg = model.trim.airplaneCL(-0.6 * model.CLmaxClean);
     const vs1 = Math.sqrt(2 * W / (RHO0 * S * CLmax));
     const vsNeg = Math.sqrt(2 * W / (RHO0 * S * -CLneg));
     const va = vs1 * Math.sqrt(nPos);
@@ -729,7 +764,7 @@
     const thrust = (V) => propOperate(model.prop, ac.powerSL, lapse, V, rho, 'full').T;
 
     // --- take-off
-    const CLmaxTO = model.CLmaxClean + dCLflapTO;
+    const CLmaxTO = model.trim.airplaneCL(model.CLmaxClean + dCLflapTO);
     const vsTO = Math.sqrt(2 * W / (rho * S * CLmaxTO));
     const vLof = 1.1 * vsTO;
     const clRollTO = clRoll0 + dCLflapTO;
@@ -765,7 +800,7 @@
 
     // --- landing
     function landing() {
-      const CLmaxL = model.CLmaxClean + dCLflapL;
+      const CLmaxL = model.trim.airplaneCL(model.CLmaxClean + dCLflapL);
       const vs0 = Math.sqrt(2 * W / (rho * S * CLmaxL));
       const vApp = 1.3 * vs0, vF = 1.23 * vs0, vTD = 1.15 * vs0;
       const c0A = cd0(vApp) + flapCD0(FIELD.flapLand);
@@ -790,6 +825,163 @@
     return { takeoff, landing: landing(), h: h || 0 };
   }
 
+  // ------------------------------------------------- dynamic stability
+  /*
+   * Small-perturbation equations about steady level flight, stability axes, Ixz = 0, controls
+   * fixed (Nelson, "Flight Stability and Automatic Control", 2nd ed., ch. 4-5; Etkin & Reid).
+   * Derivative estimates (per rad):
+   *   longitudinal: CL_alpha = a_w + eta_t a_t (S_t/S)(1 - de/da); Cm_alpha = -a_w SM (same
+   *   neutral point as the static margin); Cm_q = -2.2 eta_t a_t V_H l_t/c (tail, +10 % fuselage);
+   *   Cm_alphadot = -2 eta_t a_t V_H (l_t/c) de/da; CL_q = 2 eta_t a_t V_H; CL_alphadot = CL_q de/da;
+   *   thrust for constant power, dT/dV = -T/V; Cm_u = CL_u = CD_u = 0 (low Mach).
+   *   lateral-directional: fin lift slope (Helmbold, effective aspect ratio 1.55 h_v^2/S_v);
+   *   sidewash eta_v(1 + ds/db) = 0.724 + 3.06 (S_v/S)/2 + 0.4 z_w/d + 0.009 A (Nelson);
+   *   fuselage CY_beta = -2 S_0/S, S_0 = 0.8 (pi/4) w d; fuselage Cn_beta = -1.3 Vol/(S b) (d/w),
+   *   Vol = 0.45 w d L (Raymer); Cl_beta = dihedral -(a_w Gamma/6)(1+2 lambda)/(1+lambda) +
+   *   wing-fuselage 1.2 sqrt(A)(z_wf/b)((d+w)/b) (Raymer) + fin CY_beta,v z_v/b;
+   *   Cl_p = -(a0/8) pi A/(pi A + 2 a0) (lifting line, elliptic loading); Cn_p = -CL/8;
+   *   Cl_r = CL/4 - 2 (l_v z_v/b^2) CY_beta,v; Cn_r = -CD0/4 + 2 (l_v/b)^2 CY_beta,v;
+   *   CY_r = -2 (l_v/b) CY_beta,v; CY_p = 2 (z_v/b) CY_beta,v.
+   *   Assumed geometry: fuselage depth d = 1.2 w; fin arm l_v = tailplane arm; fin a.c. height
+   *   z_v = 0.3 d + 0.4 h_v; wing root quarter chord z_w = -0.4 d (high wing) or +0.4 d (low).
+   * Inertias from Roskam's non-dimensional radii of gyration (inputs rgx, rgy, rgz).
+   */
+  function stabilityDerivatives(model, pt) {
+    const ac = model.ac, s = model.stab, g = model.geom, t = model.trim;
+    const S = ac.area, b = ac.span, A = g.AR, lam = ac.taper, cbar = g.mac;
+    const CL = pt.CL, CLw = pt.CLw, CD = pt.CD, cd0 = pt.cd0;
+    const aW = s.aW, aT = s.aT, eta = s.etaT, de = s.downwash, VH = s.VH, lt = ac.hArm;
+    const lon = {};
+    lon.CLa = aW + eta * aT * (ac.hArea / S) * (1 - de);
+    lon.Cma = -aW * s.SM;
+    lon.Cmq = -2.2 * eta * aT * VH * lt / cbar;
+    lon.Cmad = -2 * eta * aT * VH * (lt / cbar) * de;
+    lon.CLq = 2 * eta * aT * VH;
+    lon.CLad = lon.CLq * de;
+    // dCD/dalpha from the polar slope at this point
+    const dCL = 1e-4, cdAt = (cl) => dragCoeff(model, t.wingCL(cl), cd0);
+    lon.CDa = (cdAt(CL + dCL) - cdAt(CL - dCL)) / (2 * dCL) * lon.CLa;
+    lon.Cmde = -eta * VH * aT * t.tau;
+    lon.CLde = eta * (ac.hArea / S) * aT * t.tau;
+    // lateral-directional
+    const w = ac.fusWidth, dF = 1.2 * w, L = ac.fusLength;
+    const Sv = ac.vArea, hv = ac.vHeight, lv = lt, zv = 0.3 * dF + 0.4 * hv;
+    const av = helmbold(1.55 * hv * hv / Sv, ac.a0);
+    const zw = (ac.wingMount === 'low' ? 0.4 : -0.4) * dF;
+    const sidewash = 0.724 + 3.06 * (Sv / S) / 2 + 0.4 * zw / dF + 0.009 * A;
+    const CYbv = -av * sidewash * Sv / S;
+    const lat = {};
+    lat.CYb = CYbv - 2 * 0.8 * (Math.PI / 4) * w * dF / S;
+    lat.Cnb = (Sv * lv / (S * b)) * av * sidewash - 1.3 * (0.45 * w * dF * L) / (S * b) * (dF / w);
+    const gam = (ac.dihedralDeg || 0) * DEG;
+    lat.Clb = -(aW * gam / 6) * (1 + 2 * lam) / (1 + lam) + 1.2 * Math.sqrt(A) * (zw / b) * ((dF + w) / b) + CYbv * zv / b;
+    lat.Clp = -(ac.a0 / 8) * Math.PI * A / (Math.PI * A + 2 * ac.a0);
+    lat.Cnp = -CLw / 8;
+    lat.Clr = CLw / 4 - 2 * (lv * zv / (b * b)) * CYbv;
+    lat.Cnr = -cd0 / 4 + 2 * Math.pow(lv / b, 2) * CYbv;
+    lat.CYr = -2 * (lv / b) * CYbv;
+    lat.CYp = 2 * (zv / b) * CYbv;
+    return { lon, lat, CL, CD, av, sidewash, CYbv };
+  }
+
+  // eigenvalues of a small real matrix: Faddeev-LeVerrier polynomial, Durand-Kerner roots
+  function charPoly(A) {
+    const n = A.length, I = (k) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? k : 0)));
+    const mul = (X, Y) => X.map((r, i) => r.map((_, j) => r.reduce((s, _x, k) => s + X[i][k] * Y[k][j], 0)));
+    const c = [1]; let M = I(0);
+    for (let k = 1; k <= n; k++) {
+      const AM = mul(A, M.map((r, i) => r.map((v, j) => v + (i === j ? c[k - 1] : 0))));
+      M = M.map((r, i) => r.map((v, j) => v + (i === j ? c[k - 1] : 0)));
+      const tr = AM.reduce((s, r, i) => s + r[i], 0);
+      c.push(-tr / k);
+      M = AM;
+    }
+    return c; // lambda^n + c1 lambda^(n-1) + ... + cn
+  }
+  function polyRoots(c) {
+    const n = c.length - 1;
+    const cm = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    const cd = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+    const scale = Math.max(1, ...c.slice(1).map((v) => Math.pow(Math.abs(v), 1 / n)));
+    let z = Array.from({ length: n }, (_, k) => [scale * 0.9 * Math.cos(2 * Math.PI * k / n + 0.4), scale * 0.9 * Math.sin(2 * Math.PI * k / n + 0.4)]);
+    const P = (x) => c.reduce((acc, ck) => { const m = cm(acc, x); return [m[0] + ck, m[1]]; }, [0, 0]);
+    for (let it = 0; it < 500; it++) {
+      let delta = 0;
+      z = z.map((zi, i) => {
+        let den = [1, 0];
+        z.forEach((zj, j) => { if (j !== i) den = cm(den, [zi[0] - zj[0], zi[1] - zj[1]]); });
+        const step = cd(P(zi), den);
+        delta = Math.max(delta, Math.hypot(step[0], step[1]));
+        return [zi[0] - step[0], zi[1] - step[1]];
+      });
+      if (delta < 1e-13 * scale) break;
+    }
+    return z.map(([re, im]) => ({ re, im: Math.abs(im) < 1e-9 * scale ? 0 : im }));
+  }
+  function modeOf(l) {
+    const wn = Math.hypot(l.re, l.im), zeta = wn > 0 ? -l.re / wn : 0;
+    return { re: l.re, im: Math.abs(l.im), wn, zeta, period: l.im ? 2 * Math.PI / Math.abs(l.im) : Infinity,
+      tHalf: l.re < 0 ? Math.log(2) / -l.re : Infinity, tDouble: l.re > 0 ? Math.log(2) / l.re : Infinity, tau: l.re ? -1 / l.re : Infinity };
+  }
+
+  function dynamicModes(model, h, V, override) {
+    const ac = model.ac, atm = isa(h), pt = levelPoint(model, h, V);
+    const der = stabilityDerivatives(model, pt);
+    const lon = Object.assign({}, der.lon, override && override.lon), lat = Object.assign({}, der.lat, override && override.lat);
+    const m = model.mass, S = ac.area, b = ac.span, cbar = model.geom.mac, u0 = V, q = pt.q, g0 = G0;
+    const span = b, Lf = ac.fusLength;
+    const Ixx = m * Math.pow(span * ac.rgx / 2, 2), Iyy = m * Math.pow(Lf * ac.rgy / 2, 2), Izz = m * Math.pow((span + Lf) / 2 * ac.rgz / 2, 2);
+    const CL = pt.CL, CD = pt.CD, qS = q * S;
+    // longitudinal, states [u, w, q, theta]
+    const Xu = -3 * CD * qS / (m * u0);                  // drag 2CD + constant-power thrust CD
+    const Xw = -(lon.CDa - CL) * qS / (m * u0);
+    const Zu = -2 * CL * qS / (m * u0);
+    const Zw = -(lon.CLa + CD) * qS / (m * u0);
+    const Zwd = -lon.CLad * cbar / (2 * u0) * qS / (m * u0);
+    const Zq = -lon.CLq * cbar / (2 * u0) * qS / m;
+    const Mw = lon.Cma * qS * cbar / (u0 * Iyy);
+    const Mwd = lon.Cmad * cbar / (2 * u0) * qS * cbar / (u0 * Iyy);
+    const Mq = lon.Cmq * cbar / (2 * u0) * qS * cbar / Iyy;
+    const k = 1 / (1 - Zwd);
+    const rowW = [Zu * k, Zw * k, (u0 + Zq) * k, 0];
+    const Alon = [
+      [Xu, Xw, 0, -g0],
+      rowW,
+      [Mwd * rowW[0], Mw + Mwd * rowW[1], Mq + Mwd * rowW[2], 0],
+      [0, 0, 1, 0],
+    ];
+    // lateral, states [beta, p, r, phi]
+    const Yb = lat.CYb * qS / m, Yp = lat.CYp * qS * b / (2 * m * u0), Yr = lat.CYr * qS * b / (2 * m * u0);
+    const Lb = lat.Clb * qS * b / Ixx, Lp = lat.Clp * qS * b * b / (2 * Ixx * u0), Lr = lat.Clr * qS * b * b / (2 * Ixx * u0);
+    const Nb = lat.Cnb * qS * b / Izz, Np = lat.Cnp * qS * b * b / (2 * Izz * u0), Nr = lat.Cnr * qS * b * b / (2 * Izz * u0);
+    const Alat = [
+      [Yb / u0, Yp / u0, -(1 - Yr / u0), g0 / u0],
+      [Lb, Lp, Lr, 0],
+      [Nb, Np, Nr, 0],
+      [0, 1, 0, 0],
+    ];
+    const lonEig = polyRoots(charPoly(Alon)), latEig = polyRoots(charPoly(Alat));
+    // identify: longitudinal by magnitude; lateral: complex pair = Dutch roll, largest real = roll
+    const byMag = lonEig.slice().sort((a, b2) => Math.hypot(b2.re, b2.im) - Math.hypot(a.re, a.im));
+    const sp = modeOf(byMag[0]), ph = modeOf(byMag[3].im ? byMag[3] : byMag[2]);
+    const cplx = latEig.filter((l) => l.im > 0), reals = latEig.filter((l) => l.im === 0).sort((a, b2) => Math.abs(b2.re) - Math.abs(a.re));
+    let dr, roll, spiral;
+    if (cplx.length === 1 && reals.length === 2) { dr = modeOf(cplx[0]); roll = modeOf(reals[0]); spiral = modeOf(reals[1]); }
+    else { // degenerate cases: sort all by magnitude
+      const all = latEig.slice().sort((a, b2) => Math.hypot(b2.re, b2.im) - Math.hypot(a.re, a.im));
+      roll = modeOf(all[0]); dr = modeOf(all[1]); spiral = modeOf(all[3]);
+    }
+    // MIL-F-8785C, Class I, Category B (cruise), Level 1
+    const fq = {
+      sp: sp.zeta >= 0.30 && sp.zeta <= 2.0,
+      ph: ph.zeta >= 0.04,
+      dr: dr.zeta >= 0.08 && dr.zeta * dr.wn >= 0.15 && dr.wn >= 0.4,
+      roll: roll.tau > 0 && roll.tau <= 1.4,
+      spiral: spiral.re <= 0 || spiral.tDouble >= 20,
+    };
+    return { h, V, pt, der: { lon, lat }, inertia: { Ixx, Iyy, Izz }, Alon, Alat, lonEig, latEig, sp, ph, dr, roll, spiral, fq };
+  }
+
   /** Full analysis for one aircraft definition. */
   function analyse(ac) {
     const model = buildModel(ac);
@@ -800,6 +992,8 @@
     const range = rangeEndurance(model, ac.altitude, ac.cruiseTAS);
     const vn = vnDiagram(model, 0);
     const field = fieldPerformance(model, ac.fieldElev || 0);
+    let dyn = null;
+    try { if (!cruise.stalled) dyn = dynamicModes(model, ac.altitude, ac.cruiseTAS); } catch (e) { dyn = null; }
     const warnings = [];
     if (model.stab.SM < 0) warnings.push({ level: 'bad', text: 'Statically unstable: CG is aft of the neutral point.' });
     else if (model.stab.SM < 0.05) warnings.push({ level: 'warn', text: 'Static margin below 5 % MAC: very light pitch stability.' });
@@ -821,14 +1015,19 @@
     const stallEta = model.stall.eta;
     if (stallEta > 0.6) warnings.push({ level: 'warn', text: 'Stall begins on the outer wing (' + Math.round(stallEta * 100) + ' % semi-span): poor aileron effectiveness at stall. More washout or less taper helps.' });
     if (field.takeoff.possible === false || !Number.isFinite(field.takeoff.total)) warnings.push({ level: 'bad', text: 'Cannot take off: not enough thrust to accelerate or climb with take-off flap at this field elevation.' });
-    return { model, cruise, envSL, envCr, ceil, range, vn, field, warnings };
+    if (dyn) {
+      const lv = [['short period', dyn.fq.sp], ['phugoid', dyn.fq.ph], ['Dutch roll', dyn.fq.dr], ['roll mode', dyn.fq.roll], ['spiral', dyn.fq.spiral]].filter((x) => !x[1]).map((x) => x[0]);
+      if (dyn.sp.re > 0 || dyn.ph.re > 0 || dyn.dr.re > 0) warnings.push({ level: 'bad', text: 'Dynamically unstable oscillatory mode at cruise (' + [dyn.sp.re > 0 && 'short period', dyn.ph.re > 0 && 'phugoid', dyn.dr.re > 0 && 'Dutch roll'].filter(Boolean).join(', ') + ').' });
+      else if (lv.length) warnings.push({ level: 'warn', text: 'Outside MIL-F-8785C Level 1 (Class I, cruise): ' + lv.join(', ') + '.' });
+    }
+    return { model, cruise, envSL, envCr, ceil, range, vn, field, dyn, warnings };
   }
 
   const API = {
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, weightBalance, buildModel, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,
