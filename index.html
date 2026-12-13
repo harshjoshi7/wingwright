@@ -6,7 +6,7 @@
   <title>Wingwright · light-aircraft modification bench</title>
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261213c">
+  <link rel="stylesheet" href="css/style.css?v=20261213d">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
@@ -23,6 +23,27 @@
       <button type="button" class="btn primary" id="btn-rebase" title="Use the current numbers as the new comparison baseline">Lock as baseline</button>
       <button type="button" class="btn" id="btn-reset" title="Discard modifications and return to the baseline">Undo all mods</button>
     </div>
+    <div class="tools">
+      <button type="button" class="btn icon" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 1.5 7l4 4V8.2h4.2a2.8 2.8 0 0 1 0 5.6H8v1.7h1.7a4.5 4.5 0 0 0 0-9H5.5z"/></svg>
+      </button>
+      <button type="button" class="btn icon" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l4 4-4 4V8.2H6.3a2.8 2.8 0 0 0 0 5.6H8v1.7H6.3a4.5 4.5 0 0 1 0-9h4.2z"/></svg>
+      </button>
+      <div class="menu" id="filemenu">
+        <button type="button" class="btn" id="btn-file" aria-haspopup="true" aria-expanded="false" aria-controls="filemenu-list">Share &amp; export</button>
+        <ul class="menu-list" id="filemenu-list" role="menu" hidden>
+          <li role="none"><button type="button" role="menuitem" data-act="link">Copy link to this design</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="report">Print or save report (PDF)…</button></li>
+          <li role="none" class="msep"></li>
+          <li role="none"><button type="button" role="menuitem" data-act="json">Download design (.json)</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="open">Open design (.json)…</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="csv">Download datasheet (.csv)</button></li>
+        </ul>
+        <input type="file" id="file-open" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </header>
 
   <main class="ws">
@@ -231,11 +252,13 @@
     </section>
   </main>
 
-  <script src="js/physics.js?v=20261213c"></script>
-  <script src="js/presets.js?v=20261213c"></script>
-  <script src="js/charts.js?v=20261213c"></script>
-  <script src="js/c172s_poh.js?v=20261213c"></script>
-  <script src="js/validation.js?v=20261213c"></script>
-  <script type="module" src="js/app.js?v=20261213c"></script>
+  <article id="report" class="report" aria-hidden="true"></article>
+
+  <script src="js/physics.js?v=20261213d"></script>
+  <script src="js/presets.js?v=20261213d"></script>
+  <script src="js/charts.js?v=20261213d"></script>
+  <script src="js/c172s_poh.js?v=20261213d"></script>
+  <script src="js/validation.js?v=20261213d"></script>
+  <script type="module" src="js/app.js?v=20261213d"></script>
 </body>
 </html>

@@ -16,6 +16,11 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
   - *Carpet plot:* vary two inputs together and plot one output against another. Each line holds one input constant, so you can read off the combination that meets two requirements, for example stall speed and range for span and area.
   - *Payload-range diagram:* the MTOW-limited and tank-capacity-limited boundaries at the cruise condition, with the current loading and a pilot-only (77 kg) point. CG limits are not re-checked along the lines.
   - *Design variants:* save the current design under a name, compare saved variants with the baseline and current design on twelve key results, and load one back. Variants are stored in the browser only.
+- **Reports and sharing** (Share & export menu in the top bar):
+  - *Link:* the address bar always holds the current design (preset plus only the values that differ), so copying the link shares the exact design. Values that are unknown or outside an input's range are ignored and reported.
+  - *Files:* download the design as JSON and open it again later (same range checks), or download the full datasheet, baseline against modified, as CSV.
+  - *Report:* a printable A4 report (save as PDF from the print dialog) with the 3D view, key results, checks, the list of modifications, the main charts, the full datasheet and the C172S validation table.
+  - *Undo/redo* (buttons, or Ctrl+Z / Ctrl+Y outside a text box) steps through the last 100 design states, including preset changes and baseline locks.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
 - **Datasheet** (split across the tabs): about 90 quantities (aerodynamics, cruise, envelope, take-off and landing, structural flight envelope, trim, dynamic stability, range and endurance, weight and balance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.

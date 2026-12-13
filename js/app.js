@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261213c';
+import { createScene } from './scene3d.js?v=20261213d';
 
 (function () {
   'use strict';
@@ -211,6 +211,7 @@ import { createScene } from './scene3d.js?v=20261213c';
     drawModeShapes(res);
     player.refresh(res);
     trade.refresh(res);
+    share.record(res);
     drawDragTable(res, baseResult);
     drawCharts(res, baseResult);
   }
@@ -1067,7 +1068,200 @@ import { createScene } from './scene3d.js?v=20261213c';
     });
   }
 
+  // --------------------------------------------- sharing, files, history, report
+  const share = (function () {
+    const $ = (id) => document.getElementById(id);
+    const fieldByK = Object.fromEntries(FIELDS.map((f) => [f.k, f]));
+    let lastRes = null;
+    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); }
+    function valid(k, v) {
+      const f = fieldByK[k]; if (!f) return false;
+      if (f.text) return typeof v === 'string' && W.parseNaca(v) !== null;
+      if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+      const d = v / (f.scale || 1); return d >= f.min - 1e-9 && d <= f.max + 1e-9;
+    }
+    // copy only known inputs that pass the same range checks as the input boxes
+    function sanitize(obj, ref) {
+      const out = clone(ref), skipped = [];
+      Object.keys(obj || {}).forEach((k) => {
+        if (!fieldByK[k]) { if (!(k in ref)) skipped.push(k); return; } // fixed preset data (name, prop type…) keeps the preset value
+        let v = obj[k]; if (!fieldByK[k].text && typeof v === 'string') v = Number(v);
+        if (valid(k, v)) out[k] = v; else skipped.push(k);
+      });
+      return { out, skipped };
+    }
+    const differs = (f, x, y) => (f.text ? x !== y : Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(y)));
+    const diff = (a, ref) => { const d = {}; FIELDS.forEach((f) => { if (differs(f, a[f.k], ref[f.k])) d[f.k] = a[f.k]; }); return d; };
+    const snap = () => ({ p: presetKey, b: clone(baseline), c: clone(current) });
+    function apply(st) {
+      presetKey = st.p; baseline = clone(st.b); current = clone(st.c); baseResult = null;
+      syncInputs(); schedule();
+    }
+    // link: #p=<preset>&b.<key>=<baseline change>&<key>=<modification>
+    function toHash() {
+      const q = new URLSearchParams(), fmt = (v) => (typeof v === 'number' ? String(+v.toPrecision(10)) : v);
+      q.set('p', presetKey);
+      Object.entries(diff(baseline, PRESETS[presetKey])).forEach(([k, v]) => q.set('b.' + k, fmt(v)));
+      Object.entries(diff(current, baseline)).forEach(([k, v]) => q.set(k, fmt(v)));
+      return '#' + q.toString();
+    }
+    function fromHash(h) {
+      const q = new URLSearchParams((h || '').replace(/^#/, '')), p = q.get('p');
+      if (!p || !PRESETS[p]) return null;
+      const b = {}, c = {};
+      q.forEach((v, k) => { if (k === 'p') return; if (k.startsWith('b.')) b[k.slice(2)] = v; else c[k] = v; });
+      const B = sanitize(b, PRESETS[p]), Cc = sanitize(c, B.out);
+      return { st: { p, b: B.out, c: Cc.out }, skipped: B.skipped.concat(Cc.skipped) };
+    }
+
+    // undo / redo over whole-design snapshots, one per committed recalculation
+    const hist = []; let pos = -1, replaying = false;
+    function updBtns() { $('btn-undo').disabled = pos <= 0; $('btn-redo').disabled = pos >= hist.length - 1; }
+    function record(r) {
+      lastRes = r;
+      const st = snap(), key = JSON.stringify(st);
+      if (replaying) replaying = false;
+      else if (pos < 0 || JSON.stringify(hist[pos]) !== key) { hist.splice(pos + 1); hist.push(st); if (hist.length > 100) hist.shift(); pos = hist.length - 1; }
+      updBtns();
+      try { history.replaceState(null, '', toHash()); } catch (e) { /* file:// or sandbox */ }
+    }
+    function go(d) { const n = pos + d; if (n < 0 || n >= hist.length) return; pos = n; replaying = true; apply(hist[pos]); updBtns(); }
+    $('btn-undo').addEventListener('click', () => go(-1));
+    $('btn-redo').addEventListener('click', () => go(1));
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.target.closest && e.target.closest('input, select, textarea')) return; // keep the box's own undo
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); go(-1); }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); go(1); }
+    });
+
+    // files
+    function download(name, text, type) {
+      const url = URL.createObjectURL(new Blob([text], { type }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    const stamp = () => new Date().toISOString().slice(0, 10);
+    const slug = () => presetKey + (Object.keys(diff(current, baseline)).length ? '-modified' : '');
+    function exportJson() {
+      const doc = { format: 'wingwright-design', version: 1, saved: new Date().toISOString(), preset: presetKey, presetName: PRESETS[presetKey].name,
+        units: 'SI as used internally (m, m², kg, W, m/s, degrees for angles)', baseline: clone(baseline), design: clone(current) };
+      download(`wingwright-${slug()}-${stamp()}.json`, JSON.stringify(doc, null, 2), 'application/json');
+      toast('Design downloaded as JSON.');
+    }
+    function importJson(file) {
+      const rd = new FileReader();
+      rd.onload = () => {
+        let doc; try { doc = JSON.parse(rd.result); } catch (e) { toast('Could not read the file: it is not valid JSON.'); return; }
+        if (!doc || doc.format !== 'wingwright-design' || !PRESETS[doc.preset]) { toast('This file is not a Wingwright design, or its aircraft preset is unknown.'); return; }
+        const B = sanitize(doc.baseline, PRESETS[doc.preset]), Cc = sanitize(doc.design, B.out);
+        apply({ p: doc.preset, b: B.out, c: Cc.out });
+        const sk = B.skipped.concat(Cc.skipped);
+        toast(sk.length ? `Design opened. ${sk.length} value(s) out of range or unknown were left at the preset: ${sk.slice(0, 4).join(', ')}${sk.length > 4 ? '…' : ''}` : 'Design opened.');
+      };
+      rd.readAsText(file);
+    }
+    const q = (v) => { const t = String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    function exportCsv() {
+      const r = lastRes, rb = baseResult; if (!r || !rb) return;
+      const lines = [['Wingwright datasheet'], ['Aircraft', PRESETS[presetKey].name], ['Saved', new Date().toISOString()], ['Link', location.href], [],
+        ['Group', 'Quantity', 'Unit', 'Baseline', 'Modified', 'Change']];
+      let grp = '';
+      ROWS.forEach((row) => {
+        if (row.g) { grp = row.g; return; }
+        const b = cellVal(row, rb, baseline), c = cellVal(row, r, current);
+        const num = (x) => (row.txt ? row.txt(x) : Number.isFinite(x) ? x.toFixed(row.d) : '');
+        lines.push([grp, row.l, row.u || '', num(b.v), num(c.v), !row.txt && Number.isFinite(b.v) && Number.isFinite(c.v) ? (c.v - b.v).toFixed(row.d) : '']);
+      });
+      download(`wingwright-datasheet-${slug()}-${stamp()}.csv`, '\ufeff' + lines.map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv');
+      toast('Datasheet downloaded as CSV.');
+    }
+    async function copyLink() {
+      try { await navigator.clipboard.writeText(location.href); toast('Link copied. It opens this exact design.'); }
+      catch (e) { toast('Copy failed: copy the address bar instead.'); }
+    }
+
+    // printable report
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    function cloneChart(id, cap) {
+      const svg = $(id); if (!svg || !svg.firstChild) return '';
+      const c = svg.cloneNode(true); c.removeAttribute('id');
+      c.querySelectorAll('clipPath').forEach((cp) => {
+        const nid = cp.id + 'r'; c.querySelectorAll(`[clip-path="url(#${cp.id})"]`).forEach((g) => g.setAttribute('clip-path', `url(#${nid})`)); cp.id = nid;
+      });
+      return `<figure><figcaption>${esc(cap)}</figcaption>${c.outerHTML}</figure>`;
+    }
+    function buildReport() {
+      const r = lastRes, rb = baseResult; if (!r || !rb) return false;
+      const p = PRESETS[presetKey], mods = diff(current, baseline), nm = Object.keys(mods).length;
+      let img = ''; try { img = scene ? scene.renderer.domElement.toDataURL('image/png') : ''; } catch (e) { img = ''; }
+      const kp = KPIS.map(([k, f, u, d]) => { const v = f(r), vb = f(rb); const s2 = (x) => (Number.isFinite(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+        return `<tr><td>${k}</td><td class="n">${s2(vb)}</td><td class="n"><b>${s2(v)}</b></td><td class="n">${Number.isFinite(v - vb) && Math.abs(v - vb) >= Math.pow(10, -d) / 2 ? (v > vb ? '+' : '−') + Math.abs(v - vb).toFixed(d) : '·'}</td><td>${u}</td></tr>`; }).join('');
+      const modRows = nm ? Object.keys(mods).map((k) => { const f = fieldByK[k]; return `<tr><td>${esc(f.label)}</td><td>${f.unit || ''}</td><td class="n">${display(f, baseline[k])}</td><td class="n"><b>${display(f, current[k])}</b></td></tr>`; }).join('')
+        : '<tr><td colspan="4">None: the design equals the baseline.</td></tr>';
+      const checks = (r.warnings.length ? r.warnings : [{ level: 'ok', text: 'Nominal: no envelope or stability flags' }]).map((w) => `<li class="${w.level}">${esc(w.text)}</li>`).join('');
+      let ds = '';
+      ROWS.forEach((row) => {
+        if (row.g) { ds += `<tr class="g"><td colspan="4">${row.g}${row.gf ? ` <span>${esc(row.gf(current))}</span>` : ''}</td></tr>`; return; }
+        const b = cellVal(row, rb, baseline), c = cellVal(row, r, current), dc = deltaCell(row, b.v, c.v).replace(/^<td class="delta (\w+)">/, '<td class="n $1">');
+        ds += `<tr><td>${row.l}${row.u ? ` <span class="u">${row.u}</span>` : ''}</td><td class="n">${b.s}</td><td class="n"><b>${c.s}</b></td>${dc}</tr>`;
+      });
+      const charts = [['ch-power', 'Power at cruise altitude'], ['ch-climb', 'Best rate of climb vs altitude'], ['ch-polar', 'Drag polar'], ['ch-span', 'Section lift along the span'],
+        ['ch-wb', 'Weight and balance envelope'], ['ch-vn', 'V-n diagram (sea level, max take-off mass)'], ['ch-trim', 'Elevator to trim, cruise altitude'], ['ch-resp', 'Free response after a disturbance (cruise)']].map(([id, cap]) => cloneChart(id, cap)).join('');
+      const today = new Date().toISOString().slice(0, 10);
+      $('report').innerHTML = `
+        <header class="r-head">
+          <div><h1>Wingwright design report</h1><p>${esc(p.name)} · ${nm ? `modified, ${nm} change${nm === 1 ? '' : 's'} from the baseline` : 'baseline design'} · ${today}</p></div>
+          <table class="r-tb"><tr><th>Take-off mass</th><td>${r.model.wb.to.m.toFixed(0)} kg</td><th>CG</th><td>${r.model.wb.to.pct.toFixed(1)} % MAC</td></tr>
+          <tr><th>Cruise</th><td>${Math.round(current.altitude / FT).toLocaleString()} ft, ${(current.cruiseTAS / KT).toFixed(0)} KTAS</td><th>Checks</th><td>${r.warnings.length ? r.warnings.length + ' raised' : 'all clear'}</td></tr></table>
+        </header>
+        <p class="r-note">Conceptual-design estimates from Wingwright (lifting-line aerodynamics, blade-element propeller, textbook stability derivatives). Not for flight planning or certification. Methods, sources and limitations: github.com/harshjoshi7/wingwright. Design link: <span class="r-link">${esc(location.href)}</span></p>
+        <div class="r-two">
+          ${img ? `<figure class="r-img"><img src="${img}" alt="3D view of the design"><figcaption>3D view (dashed outline: baseline)</figcaption></figure>` : ''}
+          <section><h2>Key results</h2><table class="r-t"><thead><tr><th></th><th class="n">Baseline</th><th class="n">Modified</th><th class="n">Δ</th><th></th></tr></thead><tbody>${kp}</tbody></table>
+          <h2>Checks</h2><ul class="r-checks">${checks}</ul></section>
+        </div>
+        <h2>Modifications</h2><table class="r-t"><thead><tr><th>Input</th><th>Unit</th><th class="n">Baseline</th><th class="n">Modified</th></tr></thead><tbody>${modRows}</tbody></table>
+        <h2>Charts</h2><p class="r-note">Orange solid: modified design. Blue dashed: baseline. Thin dotted lines are limits or reference curves named on the chart.</p><div class="r-charts">${charts}</div>
+        <h2>Datasheet</h2><table class="r-t r-ds"><thead><tr><th>Quantity</th><th class="n">Baseline</th><th class="n">Modified</th><th class="n">Δ</th></tr></thead><tbody>${ds}</tbody></table>
+        <h2 class="r-break">Validation of the stock C172S preset</h2><p class="r-note">${esc(document.querySelector('.val-note').textContent)}</p>
+        ${$('valtable').outerHTML.replace('id="valtable"', '').replace('class="datasheet compact"', 'class="r-t"')}`;
+      return true;
+    }
+    function printReport() { if (!buildReport()) { toast('Results are still being computed: try again in a moment.'); return; } setTimeout(() => window.print(), 50); }
+
+    // menu
+    const btn = $('btn-file'), list = $('filemenu-list');
+    const items = () => [...list.querySelectorAll('[role=menuitem]')];
+    function openMenu(o) { list.hidden = !o; btn.setAttribute('aria-expanded', o); if (o) items()[0].focus(); }
+    btn.addEventListener('click', () => openMenu(list.hidden));
+    document.addEventListener('click', (e) => { if (!list.hidden && !e.target.closest('#filemenu')) openMenu(false); });
+    list.addEventListener('keydown', (e) => {
+      const it = items(), i = it.indexOf(document.activeElement);
+      if (e.key === 'Escape') { openMenu(false); btn.focus(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); it[(i + 1) % it.length].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); it[(i - 1 + it.length) % it.length].focus(); }
+    });
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      openMenu(false);
+      ({ link: copyLink, report: printReport, json: exportJson, csv: exportCsv, open: () => $('file-open').click() })[b.dataset.act]();
+    });
+    $('file-open').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importJson(f); e.target.value = ''; });
+
+    // start from a shared link, if the page was opened with one
+    function boot() {
+      const h = fromHash(location.hash); if (!h) return;
+      presetKey = h.st.p; baseline = h.st.b; current = h.st.c; baseResult = null;
+      if (h.skipped.length) setTimeout(() => toast(`Link opened. ${h.skipped.length} value(s) out of range or unknown were ignored.`), 300);
+    }
+    window.addEventListener('hashchange', () => { const h = fromHash(location.hash); if (h && location.hash !== toHash()) apply(h.st); });
+    return { record, boot, buildReport, fromHash, toHash };
+  })();
+
   // ------------------------------------------------------------------- go
+  share.boot();
   syncInputs();
   render();
   setTimeout(drawValidation, 50);
