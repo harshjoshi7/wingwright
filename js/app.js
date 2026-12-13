@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261213a';
+import { createScene } from './scene3d.js?v=20261213b';
 
 (function () {
   'use strict';
@@ -207,6 +207,8 @@ import { createScene } from './scene3d.js?v=20261213a';
     document.getElementById('modcount').textContent = n ? n + (n === 1 ? ' change' : ' changes') : '';
     drawTitleBlock(res, n);
     drawDatasheet(res, baseResult);
+    drawModeShapes(res);
+    player.refresh(res);
     drawDragTable(res, baseResult);
     drawCharts(res, baseResult);
   }
@@ -618,6 +620,139 @@ import { createScene } from './scene3d.js?v=20261213a';
   document.querySelectorAll('[data-lift]').forEach((b) => b.addEventListener('click', () => { segOn('[data-lift]', b); scene && scene.setOption('liftMode', b.dataset.lift); }));
   document.getElementById('opt-ghost').addEventListener('change', (e) => scene && scene.setOption('ghost', e.target.checked));
   document.getElementById('opt-markers').addEventListener('change', (e) => scene && scene.setOption('markers', e.target.checked));
+
+  // ------------------------------------------------------- mode animation
+  const R2D = 180 / Math.PI;
+  // ref: index of the reference state (lon u,w,q,theta; lat beta,p,r,phi); amp(V) in SI
+  const MODES = {
+    sp: { name: 'Short period', lon: true, ref: 1, amp: (V) => V * 3 / R2D, refTxt: 'α = 3°', view: 'side',
+      vals: [['α', (x) => x.alpha * R2D, '°', 2], ['θ', (x) => x.theta * R2D, '°', 2], ['q', (x) => x.q * R2D, '°/s', 1], ['Δh', (x) => x.h, 'm', 2]],
+      plot: [['α', (x) => x.alpha], ['θ', (x) => x.theta]] },
+    ph: { name: 'Phugoid', lon: true, ref: 0, amp: () => 5 * KT, refTxt: 'Δu = 5 kt', view: 'side',
+      vals: [['Δu', (x) => x.u / KT, 'kt', 2], ['θ', (x) => x.theta * R2D, '°', 2], ['Δh', (x) => x.h, 'm', 1], ['α', (x) => x.alpha * R2D, '°', 2]],
+      plot: [['Δu', (x) => x.u], ['Δh', (x) => x.h]] },
+    dr: { name: 'Dutch roll', lon: false, ref: 0, amp: () => 5 / R2D, refTxt: 'β = 5°', view: 'iso',
+      vals: [['β', (x) => x.beta * R2D, '°', 2], ['φ', (x) => x.phi * R2D, '°', 2], ['ψ', (x) => x.psi * R2D, '°', 2], ['r', (x) => x.r * R2D, '°/s', 1]],
+      plot: [['β', (x) => x.beta], ['φ', (x) => x.phi]] },
+    roll: { name: 'Roll mode', lon: false, ref: 3, amp: () => 15 / R2D, refTxt: 'φ = 15°', view: 'front',
+      vals: [['φ', (x) => x.phi * R2D, '°', 2], ['p', (x) => x.p * R2D, '°/s', 1], ['β', (x) => x.beta * R2D, '°', 3], ['ψ', (x) => x.psi * R2D, '°', 2]],
+      plot: [['φ', (x) => x.phi], ['p', (x) => x.p]] },
+    spiral: { name: 'Spiral', lon: false, ref: 3, amp: () => 15 / R2D, refTxt: 'φ = 15°', view: 'iso',
+      vals: [['φ', (x) => x.phi * R2D, '°', 2], ['ψ', (x) => x.psi * R2D, '°', 1], ['β', (x) => x.beta * R2D, '°', 2], ['y', (x) => x.y, 'm', 0]],
+      plot: [['φ', (x) => x.phi], ['ψ', (x) => x.psi]] },
+  };
+  const POS_SCALE = 0.1; // displacements drawn at 1/10 so the aircraft stays in view
+  const SPEEDS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50];
+  function modeWindow(m) {
+    const s = m.re, osc = m.im > 0, P = osc ? 2 * Math.PI / m.im : 0;
+    if (s < 0) return osc ? Math.max(P, Math.min(3 * P, Math.log(20) / -s)) : 3 / -s;
+    if (s > 0) return osc ? Math.max(P, Math.min(3 * P, Math.log(4) / s)) : Math.log(4) / s;
+    return osc ? 3 * P : 30;
+  }
+  const player = (function () {
+    const sel = document.getElementById('mode-sel'), btnPlay = document.getElementById('mode-play'), btnRe = document.getElementById('mode-restart');
+    const panel = document.getElementById('modepanel'), cvs = document.getElementById('mp-trace'), ctx = cvs.getContext('2d');
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let key = '', res = null, H = null, T = 1, speed = 1, t = 0, playing = !reduce, last = 0, hold = 0, trace = null, raf = 0;
+    function setPlaying(p) {
+      playing = p; btnPlay.classList.toggle('paused', !p); btnPlay.setAttribute('aria-label', p ? 'Pause' : 'Play');
+      if (p) loop();
+    }
+    function build() {
+      const M = MODES[key], d = res && res.dyn;
+      if (!M || !d) { H = null; return; }
+      const m = d[key];
+      H = W.modeHistory(d, key, M.amp(d.V), M.ref);
+      T = modeWindow(m);
+      const want = T / 8; speed = SPEEDS.reduce((b, v) => (Math.abs(Math.log(v / want)) < Math.abs(Math.log(b / want)) ? v : b), 1);
+      // trace samples, each variable scaled to its own peak
+      const N = 240, xs = Array.from({ length: N + 1 }, (_, i) => T * i / N), st = xs.map(H);
+      trace = M.plot.map(([lbl, f]) => { const ys = st.map(f), pk = Math.max(...ys.map(Math.abs)) || 1; return { lbl, ys: ys.map((y) => y / pk), pk }; });
+      const stab = m.re < 0 ? 'stable' : m.re > 0 ? 'unstable' : 'neutral';
+      const eig = m.im > 0 ? `λ = ${m.re.toFixed(3)} ± ${m.im.toFixed(3)}i · T ${m.period.toFixed(m.period < 10 ? 2 : 1)} s · ζ ${m.zeta.toFixed(3)}`
+        : `λ = ${m.re.toFixed(m.re > -0.1 ? 4 : 2)} · ${m.re < 0 ? 'τ ' + m.tau.toFixed(m.tau < 1 ? 3 : 1) + ' s' : 'doubles in ' + m.tDouble.toFixed(0) + ' s'}`;
+      document.getElementById('mp-name').textContent = M.name;
+      document.getElementById('mp-eig').textContent = eig + ' · ' + stab;
+      document.getElementById('mp-keys').innerHTML = trace.map((tr, i) => `<span class="k${i}">${tr.lbl}</span>`).join('') + '<span class="kn">each trace scaled to its own peak</span>';
+    }
+    function draw() {
+      const w = cvs.width, h = cvs.height, pad = 4;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = '#3a414b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, h / 2 + 0.5); ctx.lineTo(w, h / 2 + 0.5); ctx.stroke();
+      ['#ff7a3d', '#8fb4d6'].forEach((col, i) => {
+        const tr = trace[i]; if (!tr) return;
+        ctx.strokeStyle = col; ctx.lineWidth = i ? 1.4 : 1.8; ctx.setLineDash(i ? [4, 3] : []); ctx.beginPath();
+        tr.ys.forEach((y, k) => { const X = k / (tr.ys.length - 1) * w, Y = h / 2 - y * (h / 2 - pad); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      const cx = Math.min(1, t / T) * w;
+      ctx.strokeStyle = '#e8eaed'; ctx.beginPath(); ctx.moveTo(cx + 0.5, 0); ctx.lineTo(cx + 0.5, h); ctx.stroke();
+    }
+    function show() {
+      if (!H) return;
+      const M = MODES[key], x = H(t);
+      scene && scene.setPose(M.lon ? { theta: x.theta, phi: 0, psi: 0, fwd: x.x * POS_SCALE, right: 0, up: x.h * POS_SCALE }
+        : { theta: 0, phi: x.phi, psi: x.psi, fwd: 0, right: x.y * POS_SCALE, up: 0 });
+      document.getElementById('mp-vals').innerHTML = '<tr>' + M.vals.map(([l, f, u, dg]) => `<th>${l}</th><td>${f(x).toFixed(dg)}<span>${u}</span></td>`).join('') + '</tr>';
+      document.getElementById('mp-note').textContent = `t = ${t.toFixed(t < 10 ? 2 : 1)} s of ${T.toFixed(T < 10 ? 2 : 0)} s · playback ×${speed} · start ${M.refTxt} · controls fixed, linear · displacements drawn at 1/10`;
+      draw();
+    }
+    function loop() {
+      cancelAnimationFrame(raf); last = performance.now();
+      const step = (now) => {
+        if (!playing || !H) return;
+        const dt = Math.min(0.1, (now - last) / 1000); last = now;
+        if (hold > 0) { hold -= dt; if (hold <= 0) t = 0; } else { t += dt * speed; if (t >= T) { t = T; hold = 1.2; } }
+        show(); raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+    }
+    function select(k) {
+      key = k; t = 0; hold = 0;
+      panel.hidden = !k; btnPlay.disabled = btnRe.disabled = !k;
+      if (!k) { cancelAnimationFrame(raf); H = null; scene && scene.setPose(null); return; }
+      build(); show();
+      const v = MODES[k].view; scene && scene.setView(v);
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+      if (playing) loop();
+    }
+    sel.addEventListener('change', () => select(sel.value));
+    btnPlay.addEventListener('click', () => setPlaying(!playing));
+    btnRe.addEventListener('click', () => { t = 0; hold = 0; show(); });
+    btnPlay.classList.toggle('paused', !playing); btnPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    return {
+      refresh(r) {
+        res = r; sel.disabled = !r.dyn;
+        sel.title = r.dyn ? '' : 'Modes unavailable: the cruise point is not flyable';
+        if (!r.dyn && key) { sel.value = ''; select(''); return; }
+        if (key) { build(); t = Math.min(t, T); show(); }
+      },
+      stop() { if (key) { sel.value = ''; select(''); } },
+    };
+  })();
+
+  // mode shapes: eigenvector components in engineering units, phase relative to the reference state
+  function drawModeShapes(r) {
+    const host = document.getElementById('modeshapes');
+    if (!r.dyn) { host.innerHTML = '<tbody><tr><td>Modes unavailable: the cruise point is not flyable.</td></tr></tbody>'; return; }
+    const d = r.dyn, V = d.V;
+    const LON = [['Δu', KT, 'kt'], ['α', V / R2D, '°'], ['q', 1 / R2D, '°/s'], ['θ', 1 / R2D, '°']];
+    const LAT = [['β', 1 / R2D, '°'], ['p', 1 / R2D, '°/s'], ['r', 1 / R2D, '°/s'], ['φ', 1 / R2D, '°']];
+    let h = '<thead><tr><th scope="col">Mode</th><th scope="col">Eigenvalue (1/s)</th><th scope="col">Components: magnitude ∠ phase</th></tr></thead><tbody>';
+    Object.entries(MODES).forEach(([k, M]) => {
+      const m = d[k], v = m.vec, ref = v[M.ref], sc = M.amp(V);
+      const units = M.lon ? LON : LAT;
+      const comps = v.map((z, i) => {
+        const rel = [(z[0] * ref[0] + z[1] * ref[1]) / (ref[0] ** 2 + ref[1] ** 2), (z[1] * ref[0] - z[0] * ref[1]) / (ref[0] ** 2 + ref[1] ** 2)];
+        const mag = Math.hypot(rel[0], rel[1]) * sc / units[i][1], ph = Math.round(Math.atan2(rel[1], rel[0]) * R2D) === -180 ? 180 : Math.atan2(rel[1], rel[0]) * R2D;
+        return `${units[i][0]} ${mag < 0.01 ? mag.toExponential(1) : mag.toFixed(mag < 1 ? 3 : 2)} ${units[i][2]} ∠ ${Math.round(ph)}°`;
+      }).join('  ·  ');
+      const lam = m.im > 0 ? `${m.re.toFixed(3)} ± ${m.im.toFixed(3)}i` : m.re.toFixed(4);
+      h += `<tr><td>${M.name}</td><td class="num">${lam}</td><td>${comps}</td></tr>`;
+    });
+    host.innerHTML = h + '</tbody>';
+  }
 
   // analysis tabs (WAI-ARIA tabs pattern, automatic activation)
   const tabs = [...document.querySelectorAll('[role=tab]')];

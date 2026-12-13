@@ -347,6 +347,24 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   band('Dynamics', 'phugoid frequency vs Lanchester sqrt(2) g/u0', d.ph.wn / (Math.SQRT2 * W.G0 / u0), 0.85, 1.15);
   check('Dynamics', 'roll-mode time constant vs -1/L_p', d.roll.tau, -1 / At[1][1], 0.08);
   band('Dynamics', 'Dutch roll frequency vs sqrt(N_b + Y_b N_r/u0)', d.dr.wn / Math.sqrt(At[2][0] + At[0][0] * At[2][2]), 0.85, 1.15);
+  // eigenvectors satisfy A v = lambda v (residual relative to |lambda|)
+  const cm = (x, y) => [x[0] * y[0] - x[1] * y[1], x[0] * y[1] + x[1] * y[0]];
+  [['sp', Al], ['ph', Al], ['dr', At], ['roll', At], ['spiral', At]].forEach(([k, Am]) => {
+    const md = d[k], lam = [md.re, md.im]; let res = 0;
+    for (let i = 0; i < 4; i++) {
+      let sAv = [0, 0]; for (let j = 0; j < 4; j++) sAv = [sAv[0] + Am[i][j] * md.vec[j][0], sAv[1] + Am[i][j] * md.vec[j][1]];
+      const lv = cm(lam, md.vec[i]); res = Math.max(res, Math.hypot(sAv[0] - lv[0], sAv[1] - lv[1]));
+    }
+    check('Dynamics', `${k} eigenvector: |A v - lambda v| / |lambda| (ref = 1 + residual)`, 1 + res / Math.hypot(lam[0], lam[1]), 1, 1e-10);
+  });
+  // mode histories used by the 3D animation obey the kinematics they integrate
+  const KT = 0.514444, dt = 1e-4, Hp = W.modeHistory(d, 'ph', 5 * KT, 0), Hd = W.modeHistory(d, 'dr', 5 * Math.PI / 180, 0);
+  const a0 = Hp(7), a1 = Hp(7 + dt), am = Hp(7 - dt), b0 = Hd(1.3), b1 = Hd(1.3 + dt), bm = Hd(1.3 - dt);
+  check('Dynamics', 'phugoid starts at the reference amplitude, 5 kt', Hp(0).u / KT, 5, 1e-10);
+  check('Dynamics', 'phugoid history: dh/dt = u0 theta - w', (a1.h - am.h) / (2 * dt), u0 * a0.theta - a0.w, 1e-6);
+  check('Dynamics', 'Dutch roll history: dpsi/dt = r', (b1.psi - bm.psi) / (2 * dt), b0.r, 1e-6);
+  check('Dynamics', 'Dutch roll history: dy/dt = u0 (psi + beta)', (b1.y - bm.y) / (2 * dt), u0 * (b0.psi + b0.beta), 1e-6);
+  check('Dynamics', 'Dutch roll amplitude after one period = exp(sigma T)', Hd(d.dr.period).beta / Hd(0).beta, Math.exp(d.dr.re * d.dr.period), 1e-9);
 })();
 
 // --------------------------------- 10. Whole-aircraft sanity bands (not validation)

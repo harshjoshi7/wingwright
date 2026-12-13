@@ -476,7 +476,7 @@ export function createScene(container, labelLayer) {
   const grid = new THREE.GridHelper(80, 80, 0x3a414b, 0x252a31);
   scene.add(grid);
 
-  let craft = null, ghost = null, markers = null, current = null;
+  let craft = null, ghost = null, markers = null, current = null, rig = null, pose = null, cgPt = new THREE.Vector3();
   const opts = { liftMode: 'cruise', ghost: true, markers: true };
   const labels = {};
   function label(key, cls) {
@@ -497,9 +497,13 @@ export function createScene(container, labelLayer) {
   let fitted = false, lastKey = '';
   function update(a, res, b, rb, presetKey) {
     current = { a, res, b, rb };
-    dispose(craft && craft.grp); dispose(ghost); dispose(markers);
+    dispose(rig); dispose(ghost); dispose(markers);
     craft = buildAircraft(a, res, opts);
-    scene.add(craft.grp);
+    // the aircraft hangs in a rig centred on the take-off CG, so mode animation rotates about the CG
+    rig = new THREE.Group(); rig.rotation.order = 'YXZ';
+    cgPt.set(0, craft.Lo.shape.yc(Math.min(0.9, res.model.wb.to.x / a.fusLength)), res.model.wb.to.x);
+    rig.position.copy(cgPt); craft.grp.position.copy(cgPt).negate(); rig.add(craft.grp);
+    scene.add(rig);
     const gy = craft.Lo.groundY;
     ground.position.y = gy; grid.position.y = gy + 0.002;
     ghost = buildGhost(b, rb); ghost.visible = opts.ghost; scene.add(ghost);
@@ -524,6 +528,7 @@ export function createScene(container, labelLayer) {
     label('span', 'tag-dim').pos.set(a.span / 2, craft.Lo.wingY + 0.25, a.xWing);
     label('span', 'tag-dim').el.textContent = `b ${a.span.toFixed(2)} m`;
 
+    applyPose();
     const key = presetKey;
     if (!fitted || key !== lastKey) { fit(); fitted = true; lastKey = key; }
   }
@@ -551,8 +556,25 @@ export function createScene(container, labelLayer) {
   function setOption(k, v) {
     opts[k] = v;
     if (k === 'ghost' && ghost) ghost.visible = v;
-    if (k === 'markers' && markers) { markers.visible = v; ['cg', 'np'].forEach((n) => labels[n] && (labels[n].el.style.display = v ? '' : 'none')); }
+    if (k === 'markers') applyPose();
     if (k === 'liftMode' && current) update(current.a, current.res, current.b, current.rb, lastKey);
+  }
+
+  /*
+   * Mode animation pose: angles in rad (theta nose-up, phi right-wing-down, psi nose-right) and
+   * displacements in m (fwd, right, up), already scaled by the caller. Scene axes: nose toward -z,
+   * right wing toward +x, up +y. null returns the aircraft to its trim attitude on the ground.
+   */
+  function setPose(p) { pose = p; applyPose(); }
+  function applyPose() {
+    if (!rig || !craft) return;
+    const p = pose, gy = craft.Lo.groundY, lift = p ? 0.32 * current.a.span : 0;
+    rig.rotation.set(p ? p.theta : 0, p ? -p.psi : 0, p ? -p.phi : 0);
+    rig.position.set(cgPt.x + (p ? p.right : 0), cgPt.y + (p ? p.up : 0), cgPt.z - (p ? p.fwd : 0));
+    ground.position.y = gy - lift; grid.position.y = gy - lift + 0.002;
+    if (markers) markers.visible = opts.markers && !p;
+    ['cg', 'np'].forEach((n) => labels[n] && (labels[n].el.style.display = opts.markers && !p ? '' : 'none'));
+    if (labels.span) labels.span.el.style.display = p ? 'none' : '';
   }
 
   function resize() {
@@ -560,9 +582,7 @@ export function createScene(container, labelLayer) {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // shift the picture right so the aircraft sits clear of the HUD cards on wide screens
-    const shift = w > 860 ? Math.min(120, w * 0.09) : 0;
-    if (shift) camera.setViewOffset(w, h, -shift, 0, w, h); else camera.clearViewOffset();
+    camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(container);
@@ -592,5 +612,5 @@ export function createScene(container, labelLayer) {
   }
   requestAnimationFrame(tick);
 
-  return { update, setView, setOption, renderer };
+  return { update, setView, setOption, setPose, renderer };
 }

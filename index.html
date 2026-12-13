@@ -6,7 +6,7 @@
   <title>Wingwright · light-aircraft modification bench</title>
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261213a">
+  <link rel="stylesheet" href="css/style.css?v=20261213b">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
@@ -51,6 +51,23 @@
         </div>
         <label class="chk"><input type="checkbox" id="opt-ghost" checked> Baseline outline</label>
         <label class="chk"><input type="checkbox" id="opt-markers" checked> CG / NP</label>
+        <div class="modectl">
+          <label for="mode-sel">Animate</label>
+          <select id="mode-sel">
+            <option value="">No mode</option>
+            <option value="sp">Short period</option>
+            <option value="ph">Phugoid</option>
+            <option value="dr">Dutch roll</option>
+            <option value="roll">Roll mode</option>
+            <option value="spiral">Spiral</option>
+          </select>
+          <button type="button" class="ibtn" id="mode-play" aria-label="Pause" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z"/><path class="i-play" d="M4 2.5v11L13 8z"/></svg>
+          </button>
+          <button type="button" class="ibtn" id="mode-restart" aria-label="Restart" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h2v10H3zM14 2.5v11L6 8z"/></svg>
+          </button>
+        </div>
         <p class="hint">Drag to orbit · scroll to zoom · right-drag to pan</p>
       </div>
       <div class="model">
@@ -62,6 +79,13 @@
           <span class="ends"><b>0</b><b>0.5</b><b>1</b></span>
         </div>
         <table class="titleblock" id="titleblock" aria-label="Configuration summary"></table>
+        <section class="modepanel" id="modepanel" aria-label="Mode animation" hidden>
+          <div class="mp-head"><b id="mp-name"></b><span id="mp-eig"></span></div>
+          <canvas id="mp-trace" width="296" height="92" aria-hidden="true"></canvas>
+          <div class="mp-keys" id="mp-keys"></div>
+          <table class="mp-vals" id="mp-vals"></table>
+          <p class="mp-note" id="mp-note"></p>
+        </section>
       </div>
     </section>
 
@@ -124,6 +148,9 @@
             <figure><figcaption>Free response after a disturbance (cruise)</figcaption><svg id="ch-resp" class="chart"></svg></figure>
           </div>
         </div>
+        <h3 class="sub">Mode shapes at cruise</h3>
+        <p class="fine">Eigenvector of each mode, scaled to the reference amplitude used in the 3D animation; phase is relative to the reference state (positive = leads). Select a mode under “Animate” above the 3D view to play it.</p>
+        <div class="table-wrap"><table id="modeshapes" class="datasheet compact"></table></div>
       </div>
 
       <div class="tabpane" role="tabpanel" id="pane-val" aria-labelledby="tab-val" hidden>
@@ -146,11 +173,11 @@
     </section>
   </main>
 
-  <script src="js/physics.js?v=20261213a"></script>
-  <script src="js/presets.js?v=20261213a"></script>
-  <script src="js/charts.js?v=20261213a"></script>
-  <script src="js/c172s_poh.js?v=20261213a"></script>
-  <script src="js/validation.js?v=20261213a"></script>
-  <script type="module" src="js/app.js?v=20261213a"></script>
+  <script src="js/physics.js?v=20261213b"></script>
+  <script src="js/presets.js?v=20261213b"></script>
+  <script src="js/charts.js?v=20261213b"></script>
+  <script src="js/c172s_poh.js?v=20261213b"></script>
+  <script src="js/validation.js?v=20261213b"></script>
+  <script type="module" src="js/app.js?v=20261213b"></script>
 </body>
 </html>

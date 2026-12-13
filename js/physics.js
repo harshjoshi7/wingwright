@@ -918,6 +918,55 @@
     }
     return z.map(([re, im]) => ({ re, im: Math.abs(im) < 1e-9 * scale ? 0 : im }));
   }
+  // complex helpers for eigenvectors and mode histories: numbers are [re, im]
+  const cx = {
+    add: (a, b) => [a[0] + b[0], a[1] + b[1]], sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+    mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+    div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+    abs: (a) => Math.hypot(a[0], a[1]), arg: (a) => Math.atan2(a[1], a[0]),
+    exp: (a) => { const e = Math.exp(a[0]); return [e * Math.cos(a[1]), e * Math.sin(a[1])]; },
+  };
+  // eigenvector of real matrix A for eigenvalue lam = [re, im], by inverse iteration
+  function eigenvector(A, lam) {
+    const n = A.length, sh = [lam[0] + 1e-7 * (1 + Math.hypot(lam[0], lam[1])), lam[1]];
+    const M = A.map((r, i) => r.map((a, j) => (i === j ? cx.sub([a, 0], sh) : [a, 0])));
+    // complex LU with partial pivoting
+    const P = [...Array(n).keys()];
+    for (let k = 0; k < n; k++) {
+      let piv = k; for (let i = k + 1; i < n; i++) if (cx.abs(M[i][k]) > cx.abs(M[piv][k])) piv = i;
+      [M[k], M[piv]] = [M[piv], M[k]]; [P[k], P[piv]] = [P[piv], P[k]];
+      for (let i = k + 1; i < n; i++) { M[i][k] = cx.div(M[i][k], M[k][k]); for (let j = k + 1; j < n; j++) M[i][j] = cx.sub(M[i][j], cx.mul(M[i][k], M[k][j])); }
+    }
+    let v = Array.from({ length: n }, (_, i) => [1, 0.1 * i]);
+    for (let it = 0; it < 4; it++) {
+      const y = P.map((pi) => v[pi]);
+      for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) y[i] = cx.sub(y[i], cx.mul(M[i][j], y[j]));
+      for (let i = n - 1; i >= 0; i--) { for (let j = i + 1; j < n; j++) y[i] = cx.sub(y[i], cx.mul(M[i][j], y[j])); y[i] = cx.div(y[i], M[i][i]); }
+      const big = y.reduce((b, c) => (cx.abs(c) > cx.abs(b) ? c : b), [0, 0]);
+      v = y.map((c) => cx.div(c, big));
+    }
+    return v;
+  }
+  /*
+   * Time history of one mode, x(t) = Re(c v e^(lambda t)), with the complex scale c chosen so that
+   * the reference state starts at amplitude `amp` with zero phase. Adds the kinematic quantities the
+   * 3D view needs: longitudinal height change h (dh/dt = u0 theta - w) and forward displacement
+   * relative to the trim-speed frame (dx/dt = u); lateral heading psi (dpsi/dt = r) and sideways
+   * displacement y (dy/dt = u0 (psi + beta)). Each is an exact integral of the modal solution.
+   */
+  function modeHistory(dyn, key, amp, refIndex) {
+    const m = dyn[key], lam = [m.re, m.im], v = m.vec, u0 = dyn.V;
+    const c = cx.div([amp, 0], v[refIndex]), cv = v.map((z) => cx.mul(c, z));
+    const lon = key === 'sp' || key === 'ph';
+    let extra;
+    if (lon) extra = { h: cx.div(cx.sub(cx.mul([u0, 0], cv[3]), cv[1]), lam), x: cx.div(cv[0], lam) };
+    else { const psi = cx.div(cv[2], lam); extra = { psi, y: cx.div(cx.mul([u0, 0], cx.add(psi, cv[0])), lam) }; }
+    return function at(t) {
+      const e = cx.exp([lam[0] * t, lam[1] * t]), re = (z) => cx.mul(z, e)[0];
+      if (lon) return { u: re(cv[0]), w: re(cv[1]), q: re(cv[2]), theta: re(cv[3]), h: re(extra.h), x: re(extra.x), alpha: re(cv[1]) / u0 };
+      return { beta: re(cv[0]), p: re(cv[1]), r: re(cv[2]), phi: re(cv[3]), psi: re(extra.psi), y: re(extra.y) };
+    };
+  }
   function modeOf(l) {
     const wn = Math.hypot(l.re, l.im), zeta = wn > 0 ? -l.re / wn : 0;
     return { re: l.re, im: Math.abs(l.im), wn, zeta, period: l.im ? 2 * Math.PI / Math.abs(l.im) : Infinity,
@@ -964,6 +1013,7 @@
     // identify: longitudinal by magnitude; lateral: complex pair = Dutch roll, largest real = roll
     const byMag = lonEig.slice().sort((a, b2) => Math.hypot(b2.re, b2.im) - Math.hypot(a.re, a.im));
     const sp = modeOf(byMag[0]), ph = modeOf(byMag[3].im ? byMag[3] : byMag[2]);
+    sp.vec = eigenvector(Alon, [sp.re, sp.im]); ph.vec = eigenvector(Alon, [ph.re, ph.im]);
     const cplx = latEig.filter((l) => l.im > 0), reals = latEig.filter((l) => l.im === 0).sort((a, b2) => Math.abs(b2.re) - Math.abs(a.re));
     let dr, roll, spiral;
     if (cplx.length === 1 && reals.length === 2) { dr = modeOf(cplx[0]); roll = modeOf(reals[0]); spiral = modeOf(reals[1]); }
@@ -971,6 +1021,7 @@
       const all = latEig.slice().sort((a, b2) => Math.hypot(b2.re, b2.im) - Math.hypot(a.re, a.im));
       roll = modeOf(all[0]); dr = modeOf(all[1]); spiral = modeOf(all[3]);
     }
+    dr.vec = eigenvector(Alat, [dr.re, dr.im]); roll.vec = eigenvector(Alat, [roll.re, 0]); spiral.vec = eigenvector(Alat, [spiral.re, 0]);
     // MIL-F-8785C, Class I, Category B (cruise), Level 1
     const fq = {
       sp: sp.zeta >= 0.30 && sp.zeta <= 2.0,
@@ -1027,7 +1078,7 @@
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,

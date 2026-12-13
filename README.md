@@ -9,6 +9,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 ## What it shows
 
 - **3D view:** a procedural model built from the inputs, with NACA wing and tail sections, taper, twist, fuselage, fin, propeller, gear and struts. You can orbit, zoom and pan, or jump to 3/4, top, side and front views. The wing can be coloured by local c_l / c_l,max at cruise or at stall onset, so you can see where it stalls first. A dashed outline shows the baseline aircraft, and CG and neutral-point markers drop to the ground with labels. A drawing-style title block in the corner gives the aircraft, configuration, take-off mass, CG and cruise speed.
+- **Animated stability modes:** choose short period, phugoid, Dutch roll, roll mode or spiral under "Animate" and the 3D aircraft flies that mode about its CG, controls fixed. The motion is the exact linear modal solution, x(t) = Re(c·v·e^(λt)), from the eigenvector v of the computed state matrix, started at a reference amplitude (α 3°, Δu 5 kt, β 5°, or φ 15°). Height, forward, sideways and heading changes are integrated exactly from the same solution. Angles are drawn true; displacements at 1/10 so the aircraft stays in view. Slow or fast modes are replayed at a stated speed (for example ×0.25 for the short period, ×10 for the phugoid). A panel shows the eigenvalue, period, damping, a time trace with a cursor and live values. A mode-shape table on the Stability & control tab lists each eigenvector's components with phase.
 - **Layout:** an engineering-workstation screen. Modifications on the left, the 3D model in the centre, key results and checks on the right, and the analyses in a tabbed dock below the model (Performance, Field & loads, Mass & balance, Stability & control, Validation). Each tab shows how many of its quantities differ from the baseline, and a "Changed rows only" switch hides the rest. On narrower screens the panels stack.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
@@ -49,7 +50,7 @@ Stall speeds are given as equivalent airspeed (EAS). Cruise and max-range speeds
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **148 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **158 passed, 0 failed**.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -68,7 +69,7 @@ Run `node tests/validate.js` (Node 18 or later). The current result is **148 pas
 | V-n diagram | n₊ formula below the 3.8 cap (12,500 lb), n₋ = −0.4 n₊, V_C and V_D evaluated independently in US units, SI gust increment against the §23.341 US form with its constant 498, mass ratio in SI against US units | exact; gust 0.1 % (rounded constant) |
 | Weight and balance | Forward-limit line at 1,800, 2,250 and 2,550 lb (35.0, 38.0, 41.0 in); points just inside and outside each limit and above maximum weight; a two-item CG against a hand sum; landing and zero-fuel masses | exact |
 | Trim | Pitching moment about the CG is zero at the cruise trim (independent sum of forces × arms); wing + tail lift = weight; elevator effectiveness against the thin-airfoil closed form | exact |
-| Dynamics | Eigenvalue solver on a matrix with known eigenvalues; full 4 × 4 modes against the classic short-period, phugoid (Lanchester), roll and Dutch roll approximations | exact; approximations within 1–13 % |
+| Dynamics | Eigenvalue solver on a matrix with known eigenvalues; full 4 × 4 modes against the classic short-period, phugoid (Lanchester), roll and Dutch roll approximations; eigenvectors satisfy A·v = λ·v; animated mode histories obey dh/dt = u0·θ − w, dψ/dt = r and dy/dt = u0(ψ + β) and decay by e^(σT) per period | exact; approximations within 1–13 % |
 | Take-off | Numerical ground roll against Raymer's closed form with thrust taken at 0.7 V_LOF (same inputs, independent method) | 0.5 % apart |
 | C172S vs handbook | See below | within the recorded limits |
 
@@ -120,7 +121,7 @@ Passing these checks shows that the equations are implemented correctly and that
 - The flow is incompressible and attached. Stall is the first section reaching c_l,max; post-stall behaviour is not modelled. Results are flagged above Mach 0.4.
 - Section c_l,max, a₀ and the flap increment are inputs. Reynolds-number effects on them are ignored.
 - Trim assumes the thrust line passes through the CG and neglects the fuselage pitching moment and flap pitching moment; the tail incidence and elevator chord are assumed. The trim and stall calculations use the take-off CG throughout the flight.
-- Dynamic stability is linear, controls fixed, at the cruise condition only. Derivatives are textbook estimates; propeller effects (normal force, slipstream), I_xz, control-free (stick-free) behaviour and aeroelasticity are not modelled. The default radii of gyration come from one Cessna 172 dataset and are applied to every preset; enter better ones when known.
+- Dynamic stability is linear, controls fixed, at the cruise condition only. The mode animations show each mode on its own (a pure eigenvector solution), not the mixed response to a real disturbance; the free-response chart shows that. Derivatives are textbook estimates; propeller effects (normal force, slipstream), I_xz, control-free (stick-free) behaviour and aeroelasticity are not modelled. The default radii of gyration come from one Cessna 172 dataset and are applied to every preset; enter better ones when known.
 - The neutral point leaves out the fuselage, nacelle and propeller contributions, which usually move it forward by several % MAC. The static margin shown is therefore optimistic.
 - There is no structural or component-weight model. Empty mass and its CG are inputs, so a modification that adds structure (a longer wing, say) must also have its mass and CG change entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for, but structural strength is not checked.
 - The propeller blade section, chord distribution and constant-pitch twist are generic. Only the chord and zero-lift angle are calibrated, and only for the C172S. Compressibility and the effect of the propeller slipstream on the airframe are not modelled. Engine power ignores mixture setting and temperature deviation.
