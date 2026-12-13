@@ -8,7 +8,7 @@ import { OrbitControls } from '../vendor/three/OrbitControls.js';
 const WW = window.WW;
 const COL = {
   body: 0xd5d8dc, surf: 0xe6e7e9, dark: 0x2a2e35, tyre: 0x1b1d21,
-  mod: 0xf2a93b, base: 0x5fb3b3, np: 0x5fb3b3, cg: 0xf2f0ea,
+  mod: 0xff7a3d, base: 0x8fb4d6, np: 0x8fb4d6, cg: 0xf2f0ea,
 };
 const D2R = Math.PI / 180;
 

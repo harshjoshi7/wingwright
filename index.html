@@ -5,39 +5,38 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wingwright · light-aircraft modification bench</title>
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23121418'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23f2a93b'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=20261212d">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css?v=20261213a">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="mark" aria-hidden="true"></span>
-      <div>
-        <h1>WINGWRIGHT</h1>
-        <p>light-aircraft modification bench</p>
-      </div>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg>
+      <h1>Wingwright</h1>
+      <span class="brand-sub">Light-aircraft modification bench</span>
     </div>
     <div class="top-controls">
-      <label class="field-inline"><span>Aircraft</span>
-        <select id="preset"></select>
-      </label>
-      <button type="button" class="btn" id="btn-rebase" title="Use the current numbers as the new comparison baseline">Lock as baseline</button>
-      <button type="button" class="btn ghost" id="btn-reset" title="Discard modifications and return to the baseline">Undo all mods</button>
+      <label class="field-inline" for="preset">Aircraft</label>
+      <select id="preset"></select>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" class="btn primary" id="btn-rebase" title="Use the current numbers as the new comparison baseline">Lock as baseline</button>
+      <button type="button" class="btn" id="btn-reset" title="Discard modifications and return to the baseline">Undo all mods</button>
     </div>
   </header>
 
-  <main class="workspace">
-    <section class="viewport" aria-label="3D view of the aircraft">
-      <div id="stage" class="stage"></div>
-      <div id="labels" class="labels" aria-hidden="true"></div>
-
-      <div class="hud-top">
-        <div id="status" class="status" aria-live="polite"></div>
+  <main class="ws">
+    <aside class="params" aria-label="Modifications">
+      <div class="pane-head">
+        <h2>Modifications</h2>
+        <span id="modcount" class="count"></span>
       </div>
-      <div id="kpis" class="kpis"></div>
+      <p class="fine pane-note" id="preset-note"></p>
+      <form id="mods" autocomplete="off" onsubmit="return false"></form>
+    </aside>
 
-      <div class="hud-bottom">
+    <section class="viewport" aria-label="3D view of the aircraft">
+      <div class="vtools">
         <div class="seg" role="group" aria-label="Camera">
           <button type="button" data-view="iso" class="on">3/4</button>
           <button type="button" data-view="top">Top</button>
@@ -52,67 +51,106 @@
         </div>
         <label class="chk"><input type="checkbox" id="opt-ghost" checked> Baseline outline</label>
         <label class="chk"><input type="checkbox" id="opt-markers" checked> CG / NP</label>
+        <p class="hint">Drag to orbit · scroll to zoom · right-drag to pan</p>
       </div>
-      <div class="legend" aria-hidden="true">
-        <span>c<sub>l</sub> / c<sub>l,max</sub></span>
-        <i class="ramp"></i>
-        <span class="ends"><b>0</b><b>0.5</b><b>1</b></span>
+      <div class="model">
+        <div id="stage" class="stage"></div>
+        <div id="labels" class="labels" aria-hidden="true"></div>
+        <div class="legend" aria-hidden="true">
+          <span>Section c<sub>l</sub> / c<sub>l,max</sub></span>
+          <i class="ramp"></i>
+          <span class="ends"><b>0</b><b>0.5</b><b>1</b></span>
+        </div>
+        <table class="titleblock" id="titleblock" aria-label="Configuration summary"></table>
       </div>
-      <p class="hint">Drag to orbit · scroll to zoom · right-drag to pan</p>
     </section>
 
-    <aside class="mods" aria-label="Modifications">
-      <div class="mods-head">
-        <h2>Modifications</h2>
-        <span id="modcount" class="pill"></span>
-      </div>
-      <p class="fine" id="preset-note"></p>
-      <form id="mods" autocomplete="off" onsubmit="return false"></form>
+    <aside class="results" aria-label="Key results and checks">
+      <div class="pane-head"><h2>Key results</h2><span class="fine">modified · Δ vs baseline</span></div>
+      <table id="kpis" class="readout"></table>
+      <div class="pane-head checks-head"><h2>Checks</h2><span id="checkcount" class="count"></span></div>
+      <ul id="status" class="checks" aria-live="polite"></ul>
     </aside>
 
-    <section class="analysis" aria-label="Analysis">
-      <div class="panel">
-        <div class="panel-head"><h3>Datasheet</h3><span class="fine">Baseline vs modified. Green is an improvement, red is worse.</span></div>
-        <div class="table-wrap"><table id="datasheet" class="datasheet"></table></div>
+    <section class="dock" aria-label="Analysis">
+      <div class="dock-bar">
+        <div class="tabs" role="tablist" aria-label="Analyses">
+          <button type="button" role="tab" id="tab-perf" aria-controls="pane-perf" aria-selected="true">Performance</button>
+          <button type="button" role="tab" id="tab-field" aria-controls="pane-field" aria-selected="false" tabindex="-1">Field &amp; loads</button>
+          <button type="button" role="tab" id="tab-mass" aria-controls="pane-mass" aria-selected="false" tabindex="-1">Mass &amp; balance</button>
+          <button type="button" role="tab" id="tab-stab" aria-controls="pane-stab" aria-selected="false" tabindex="-1">Stability &amp; control</button>
+          <button type="button" role="tab" id="tab-val" aria-controls="pane-val" aria-selected="false" tabindex="-1">Validation</button>
+        </div>
+        <label class="chk only"><input type="checkbox" id="opt-changed"> Changed rows only</label>
       </div>
-      <div class="charts">
-        <figure class="panel"><figcaption><h3>Power at cruise altitude</h3></figcaption><svg id="ch-power" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Best rate of climb vs altitude</h3></figcaption><svg id="ch-climb" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Drag polar</h3></figcaption><svg id="ch-polar" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Section lift along the span</h3></figcaption><svg id="ch-span" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Weight and balance envelope</h3></figcaption><svg id="ch-wb" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>V-n diagram (sea level, max take-off mass)</h3></figcaption><svg id="ch-vn" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Elevator to trim, cruise altitude</h3></figcaption><svg id="ch-trim" class="chart"></svg></figure>
-        <figure class="panel"><figcaption><h3>Free response after a disturbance (cruise)</h3></figcaption><svg id="ch-resp" class="chart"></svg></figure>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><h3>Parasite drag buildup at cruise</h3></div>
+
+      <div class="tabpane" role="tabpanel" id="pane-perf" aria-labelledby="tab-perf">
+        <div class="pane-grid">
+          <div class="sheet"><table class="datasheet" data-tab="perf"></table></div>
+          <div class="figs">
+            <figure><figcaption>Power at cruise altitude</figcaption><svg id="ch-power" class="chart"></svg></figure>
+            <figure><figcaption>Best rate of climb vs altitude</figcaption><svg id="ch-climb" class="chart"></svg></figure>
+            <figure><figcaption>Drag polar</figcaption><svg id="ch-polar" class="chart"></svg></figure>
+            <figure><figcaption>Section lift along the span</figcaption><svg id="ch-span" class="chart"></svg></figure>
+          </div>
+        </div>
+        <h3 class="sub">Parasite drag buildup at cruise</h3>
         <div class="table-wrap"><table id="dragtable" class="datasheet compact"></table></div>
       </div>
-      <div class="panel" id="validation">
-        <div class="panel-head"><h3>Validation: Cessna 172S handbook</h3>
-          <span class="fine">Stock C172S preset against the Cessna 172S Information Manual (POH 172SPHAUS-04), Sections 2, 4, 5 and 6, 2,550 lb, standard day. Three inputs are calibrated (propeller blade chord and section zero-lift angle, lumped cooling/strut drag); the rest are predictions. Stability derivatives and modes are compared with a published derivative set (UIUC, Roskam-based), not with flight test. Your modifications do not change this panel.</span></div>
-        <div class="table-wrap"><table id="valtable" class="datasheet compact"></table></div>
-        <div class="charts">
-          <figure class="panel"><figcaption><h3>Max rate of climb</h3></figcaption><svg id="ch-val-climb" class="chart"></svg></figure>
-          <figure class="panel"><figcaption><h3>Cruise speed, 37 handbook points</h3></figcaption><svg id="ch-val-cruise" class="chart"></svg></figure>
-          <figure class="panel"><figcaption><h3>Propeller power coefficient</h3></figcaption><svg id="ch-val-prop" class="chart"></svg></figure>
-          <figure class="panel"><figcaption><h3>Short-field take-off and landing</h3></figcaption><svg id="ch-val-field" class="chart"></svg></figure>
+
+      <div class="tabpane" role="tabpanel" id="pane-field" aria-labelledby="tab-field" hidden>
+        <div class="pane-grid">
+          <div class="sheet"><table class="datasheet" data-tab="field"></table></div>
+          <div class="figs one">
+            <figure><figcaption>V-n diagram (sea level, max take-off mass)</figcaption><svg id="ch-vn" class="chart"></svg></figure>
+          </div>
         </div>
       </div>
+
+      <div class="tabpane" role="tabpanel" id="pane-mass" aria-labelledby="tab-mass" hidden>
+        <div class="pane-grid">
+          <div class="sheet"><table class="datasheet" data-tab="mass"></table></div>
+          <div class="figs one">
+            <figure><figcaption>Weight and balance envelope</figcaption><svg id="ch-wb" class="chart"></svg></figure>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabpane" role="tabpanel" id="pane-stab" aria-labelledby="tab-stab" hidden>
+        <div class="pane-grid">
+          <div class="sheet"><table class="datasheet" data-tab="stab"></table></div>
+          <div class="figs">
+            <figure><figcaption>Elevator to trim, cruise altitude</figcaption><svg id="ch-trim" class="chart"></svg></figure>
+            <figure><figcaption>Free response after a disturbance (cruise)</figcaption><svg id="ch-resp" class="chart"></svg></figure>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabpane" role="tabpanel" id="pane-val" aria-labelledby="tab-val" hidden>
+        <div id="validation">
+          <p class="fine val-note">Stock C172S preset against the Cessna 172S Information Manual (POH 172SPHAUS-04), Sections 2, 4, 5 and 6, 2,550 lb, standard day. Three inputs are calibrated (propeller blade chord and section zero-lift angle, lumped cooling/strut drag); the rest are predictions. Stability derivatives and modes are compared with a published derivative set (UIUC, Roskam-based), not with flight test. Your modifications do not change this panel.</p>
+          <div class="table-wrap"><table id="valtable" class="datasheet compact"></table></div>
+          <div class="figs four">
+            <figure><figcaption>Max rate of climb</figcaption><svg id="ch-val-climb" class="chart"></svg></figure>
+            <figure><figcaption>Cruise speed, 37 handbook points</figcaption><svg id="ch-val-cruise" class="chart"></svg></figure>
+            <figure><figcaption>Propeller power coefficient</figcaption><svg id="ch-val-prop" class="chart"></svg></figure>
+            <figure><figcaption>Short-field take-off and landing</figcaption><svg id="ch-val-field" class="chart"></svg></figure>
+          </div>
+        </div>
+      </div>
+
+      <footer class="foot">
+        <p>Conceptual-design estimates only: not for flight planning or certification. Physics, sources and limitations are in the <a href="https://github.com/harshjoshi7/wingwright#readme">README</a>.
+        Inspired by <a href="https://github.com/saxenatrishir9/planemod-pro">PlaneMod Pro</a> by Trishir Saxena. 3D rendering uses <a href="https://threejs.org/">three.js</a> (MIT).</p>
+      </footer>
     </section>
   </main>
 
-  <footer class="foot">
-    <p>Conceptual-design estimates only: not for flight planning or certification. Physics, sources and limitations are in the <a href="https://github.com/harshjoshi7/wingwright#readme">README</a>.
-    Inspired by <a href="https://github.com/saxenatrishir9/planemod-pro">PlaneMod Pro</a> by Trishir Saxena. 3D rendering uses <a href="https://threejs.org/">three.js</a> (MIT).</p>
-  </footer>
-
-  <script src="js/physics.js?v=20261212d"></script>
-  <script src="js/presets.js?v=20261212d"></script>
-  <script src="js/charts.js?v=20261212d"></script>
-  <script src="js/c172s_poh.js?v=20261212d"></script>
-  <script src="js/validation.js?v=20261212d"></script>
-  <script type="module" src="js/app.js?v=20261212d"></script>
+  <script src="js/physics.js?v=20261213a"></script>
+  <script src="js/presets.js?v=20261213a"></script>
+  <script src="js/charts.js?v=20261213a"></script>
+  <script src="js/c172s_poh.js?v=20261213a"></script>
+  <script src="js/validation.js?v=20261213a"></script>
+  <script type="module" src="js/app.js?v=20261213a"></script>
 </body>
 </html>

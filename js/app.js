@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261212d';
+import { createScene } from './scene3d.js?v=20261213a';
 
 (function () {
   'use strict';
@@ -205,6 +205,7 @@ import { createScene } from './scene3d.js?v=20261212d';
     if (scene) scene.update(current, res, baseline, baseResult, presetKey);
     const n = FIELDS.filter((f) => (f.text ? baseline[f.k] !== current[f.k] : Math.abs(baseline[f.k] - current[f.k]) > 1e-9 * Math.max(1, Math.abs(baseline[f.k])))).length;
     document.getElementById('modcount').textContent = n ? n + (n === 1 ? ' change' : ' changes') : '';
+    drawTitleBlock(res, n);
     drawDatasheet(res, baseResult);
     drawDragTable(res, baseResult);
     drawCharts(res, baseResult);
@@ -215,9 +216,22 @@ import { createScene } from './scene3d.js?v=20261212d';
     box.innerHTML = '';
     const items = list.length ? list : [{ level: 'ok', text: 'Nominal: no envelope or stability flags' }];
     items.forEach((w) => {
-      const d = document.createElement('div');
+      const d = document.createElement('li');
       d.className = 'flag ' + w.level; d.textContent = w.text; box.appendChild(d);
     });
+    const nb = list.filter((w) => w.level === 'bad').length, nw = list.length - nb;
+    document.getElementById('checkcount').textContent = list.length ? [nb && nb + ' fail', nw && nw + ' caution'].filter(Boolean).join(' · ') : 'all clear';
+    document.getElementById('checkcount').className = 'count ' + (nb ? 'bad' : nw ? 'warn' : 'ok');
+  }
+
+  function drawTitleBlock(r, n) {
+    const p = PRESETS[presetKey], wb = r.model.wb.to, today = new Date().toISOString().slice(0, 10);
+    const name = p.name.replace(/\s*\(.*\)\s*$/, '');
+    document.getElementById('titleblock').innerHTML =
+      `<tr><th>Aircraft</th><td colspan="3">${name}</td></tr>` +
+      `<tr><th>Config.</th><td colspan="3">${n ? 'Modified, ' + n + (n === 1 ? ' change' : ' changes') : 'Baseline'}</td></tr>` +
+      `<tr><th>T-O mass</th><td>${wb.m.toFixed(0)} kg</td><th>CG</th><td>${wb.pct.toFixed(1)} % MAC</td></tr>` +
+      `<tr><th>Cruise</th><td>${(current.cruiseTAS / KT).toFixed(0)} KTAS</td><th>Date</th><td>${today}</td></tr>`;
   }
 
   // HUD cards: [label, value fn, unit, digits, better, secondary fn]
@@ -230,16 +244,16 @@ import { createScene } from './scene3d.js?v=20261212d';
     ['Static margin', (r) => r.model.stab.SM * 100, '% MAC', 1, 0, (r) => 'NP ' + r.model.stab.xNp.toFixed(2) + ' m'],
   ];
   function drawKpis(r, rb) {
-    document.getElementById('kpis').innerHTML = KPIS.map(([k, f, u, d, better, sec]) => {
+    document.getElementById('kpis').innerHTML = '<tbody>' + KPIS.map(([k, f, u, d, better, sec]) => {
       const v = f(r), vb = f(rb), diff = v - vb;
-      let cls = '', txt = sec(r);
+      let cls = 'flat', txt = '·';
       if (Number.isFinite(diff) && Math.abs(diff) >= Math.pow(10, -d) / 2) {
-        cls = better ? (diff * better > 0 ? 'good' : 'bad') : '';
-        txt = (diff > 0 ? '▲ +' : '▼ −') + Math.abs(diff).toFixed(d) + ' vs base';
+        cls = better ? (diff * better > 0 ? 'good' : 'bad') : 'flat';
+        txt = (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(d);
       }
       const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? '> 39,000' : '—');
-      return `<div class="kpi"><div class="k">${k}</div><div class="v">${vs}<small>${Number.isFinite(v) || v === Infinity ? u : ''}</small></div><div class="d ${cls}">${txt}</div></div>`;
-    }).join('');
+      return `<tr><th scope="row">${k}<span class="sec">${sec(r)}</span></th><td class="v">${vs}<span class="u">${Number.isFinite(v) || v === Infinity ? u : ''}</span></td><td class="delta ${cls}">${txt}</td></tr>`;
+    }).join('') + '</tbody>';
   }
 
   // ------------------------------------------------------------ datasheet
@@ -370,18 +384,37 @@ import { createScene } from './scene3d.js?v=20261212d';
     return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${row.alt(v, r)}</span>` : '' };
   }
 
+  // which analysis tab each datasheet group belongs to
+  const TAB_OF = {
+    'Wing and aerodynamics': 'perf', 'Cruise': 'perf', 'Envelope': 'perf', 'Range and endurance': 'perf',
+    'Take-off and landing': 'field', 'Structural flight envelope': 'field',
+    'Weight and balance': 'mass', 'Mass and stability': 'mass',
+    'Trim at cruise': 'stab', 'Dynamic stability at cruise': 'stab',
+  };
   function drawDatasheet(r, rb) {
-    let h = '<thead><tr><th>Quantity</th><th>Baseline</th><th>Modified</th><th>Δ</th></tr></thead><tbody>';
+    const out = {}; let tab = 'perf', grp = null;
     ROWS.forEach((row) => {
       if (row.g) {
-        h += `<tr class="group"><td colspan="4">${row.g}${row.gf ? ` <span class="fine">${row.gf(current)}</span>` : ''}</td></tr>`;
+        tab = TAB_OF[row.g] || tab; grp = { head: `<tr class="group"><td colspan="4">${row.g}${row.gf ? ` <span class="fine">${row.gf(current)}</span>` : ''}</td></tr>`, rows: '', changed: 0 };
+        (out[tab] = out[tab] || []).push(grp);
         return;
       }
-      const b = cellVal(row, rb, baseline), c = cellVal(row, r, current);
-      h += `<tr><td>${row.l}${row.u ? ` <span class="unit">${row.u}</span>` : ''}</td>` +
-        `<td class="num base">${b.s}</td><td class="num mod">${c.s}${c.alt}</td>${deltaCell(row, b.v, c.v)}</tr>`;
+      const b = cellVal(row, rb, baseline), c = cellVal(row, r, current), dc = deltaCell(row, b.v, c.v);
+      const same = /delta flat">[·—]</.test(dc);
+      if (!same) grp.changed++;
+      grp.rows += `<tr${same ? ' class="same"' : ''}><td>${row.l}${row.u ? ` <span class="unit">${row.u}</span>` : ''}</td>` +
+        `<td class="num base">${b.s}</td><td class="num mod">${c.s}${c.alt}</td>${dc}</tr>`;
     });
-    document.getElementById('datasheet').innerHTML = h + '</tbody>';
+    const head = '<thead><tr><th scope="col">Quantity</th><th scope="col">Baseline</th><th scope="col">Modified</th><th scope="col">Δ</th></tr></thead>';
+    document.querySelectorAll('table.datasheet[data-tab]').forEach((t) => {
+      const groups = out[t.dataset.tab] || [];
+      const changed = groups.reduce((s2, g) => s2 + g.changed, 0);
+      t.innerHTML = head + groups.map((g) => `<tbody class="grp${g.changed ? '' : ' nochange'}">` + g.head + g.rows + '</tbody>').join('') +
+        `<tbody class="empty-note"><tr><td colspan="4">No quantity on this tab differs from the baseline. Edit a value on the left, or clear “Changed rows only”.</td></tr></tbody>`;
+      t.classList.toggle('has-changes', changed > 0);
+      const tabBtn = document.getElementById('tab-' + t.dataset.tab);
+      if (tabBtn) tabBtn.dataset.changed = changed || '';
+    });
   }
 
   function drawDragTable(r, rb) {
@@ -585,6 +618,34 @@ import { createScene } from './scene3d.js?v=20261212d';
   document.querySelectorAll('[data-lift]').forEach((b) => b.addEventListener('click', () => { segOn('[data-lift]', b); scene && scene.setOption('liftMode', b.dataset.lift); }));
   document.getElementById('opt-ghost').addEventListener('change', (e) => scene && scene.setOption('ghost', e.target.checked));
   document.getElementById('opt-markers').addEventListener('change', (e) => scene && scene.setOption('markers', e.target.checked));
+
+  // analysis tabs (WAI-ARIA tabs pattern, automatic activation)
+  const tabs = [...document.querySelectorAll('[role=tab]')];
+  function selectTab(t, focus) {
+    tabs.forEach((b) => {
+      const on = b === t;
+      b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1;
+      document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) t.focus();
+    // if the tab bar is pinned (dock scrolled past), bring the new pane's top into view
+    const dock = document.querySelector('.dock'), bar = document.querySelector('.topbar');
+    if (initDone && dock.getBoundingClientRect().top < bar.offsetHeight) dock.scrollIntoView({ block: 'start' });
+    try { localStorage.setItem('ww-tab', t.id); } catch (e) { /* storage unavailable */ }
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t));
+    t.addEventListener('keydown', (e) => {
+      const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (k) { e.preventDefault(); selectTab(tabs[(i + k + tabs.length) % tabs.length], true); }
+      if (e.key === 'Home') { e.preventDefault(); selectTab(tabs[0], true); }
+      if (e.key === 'End') { e.preventDefault(); selectTab(tabs[tabs.length - 1], true); }
+    });
+  });
+  let initDone = false;
+  try { const saved = document.getElementById(localStorage.getItem('ww-tab')); if (saved && tabs.includes(saved)) selectTab(saved); } catch (e) { /* ignore */ }
+  initDone = true;
+  document.getElementById('opt-changed').addEventListener('change', (e) => document.querySelector('.dock').classList.toggle('only-changed', e.target.checked));
 
   // -------------------------------------------- validation against handbook
   function drawValidation() {
