@@ -1178,6 +1178,17 @@ import { createScene } from './scene3d.js?v=20261213d';
       download(`wingwright-datasheet-${slug()}-${stamp()}.csv`, '\ufeff' + lines.map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv');
       toast('Datasheet downloaded as CSV.');
     }
+    function exportOpenFlight() {
+      const r = lastRes; if (!r) return;
+      if (!r.dyn) { toast('Export needs a flyable cruise point: the dynamic-stability model has no result for this design.'); return; }
+      const modded = Object.keys(diff(current, baseline)).length > 0;
+      const id = ('WW_' + presetKey + (modded ? '_MOD' : '')).toUpperCase();
+      let out;
+      try { out = window.WWOpenFlight.toYaml(W, current, r, { id, title: PRESETS[presetKey].name + (modded ? ' (modified in Wingwright)' : ''), link: location.href, c172: PRESETS.trainer4 }); }
+      catch (e) { toast('Export failed: ' + e.message); return; }
+      download(`${id}.linearized.aero_prop.yaml`, out.text, 'application/x-yaml');
+      toast(`Saved ${id}.linearized.aero_prop.yaml. Put it in OpenFLIGHT's hangar folder ${id}; the file's header says how to fly it.`);
+    }
     async function copyLink() {
       try { await navigator.clipboard.writeText(location.href); toast('Link copied. It opens this exact design.'); }
       catch (e) { toast('Copy failed: copy the address bar instead.'); }
@@ -1247,7 +1258,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     list.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       openMenu(false);
-      ({ link: copyLink, report: printReport, json: exportJson, csv: exportCsv, open: () => $('file-open').click() })[b.dataset.act]();
+      ({ link: copyLink, report: printReport, json: exportJson, csv: exportCsv, ofl: exportOpenFlight, open: () => $('file-open').click() })[b.dataset.act]();
     });
     $('file-open').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importJson(f); e.target.value = ''; });
 

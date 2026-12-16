@@ -21,6 +21,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
   - *Files:* download the design as JSON and open it again later (same range checks), or download the full datasheet, baseline against modified, as CSV.
   - *Report:* a printable A4 report (save as PDF from the print dialog) with the 3D view, key results, checks, the list of modifications, the main charts, the full datasheet and the C172S validation table.
   - *Undo/redo* (buttons, or Ctrl+Z / Ctrl+Y outside a text box) steps through the last 100 design states, including preset changes and baseline locks.
+  - *Fly it in OpenFLIGHT:* download the design as an aircraft file for [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4), a separate open-source Julia and browser flight simulator, and fly it in its linear-aerodynamics mode. The file holds the take-off mass, inertias, geometry and every stability and control derivative of the linear model at the cruise point; its header says where to put it and which mission settings to use. See *OpenFLIGHT export* below for what is assumed.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
 - **Datasheet** (split across the tabs): about 90 quantities (aerodynamics, cruise, envelope, take-off and landing, structural flight envelope, trim, dynamic stability, range and endurance, weight and balance, mass and stability), with baseline, modified and the change. Green means better, red means worse, grey means neutral.
@@ -58,9 +59,22 @@ All internal quantities are SI (m, m², kg, N, W, Pa, K, s, rad). The display al
 
 Stall speeds are given as equivalent airspeed (EAS). Cruise and max-range speeds are true airspeed (TAS).
 
+## OpenFLIGHT export
+
+The export writes the documented aircraft-file layout of OpenFLIGHT (schema 3.0, `*.linearized.aero_prop.yaml`) with the key names its loader reads in linear mode; no OpenFLIGHT code is used (it is GPL-3.0). The simulator's linear model is C_L = C_L0 + C_Lα·α + C_Lq·q̂ + C_Lδe·δe, C_D = C_D0 + C_L²/(πAe), C_m likewise, lateral terms linear in β, p̂, r̂, δa, δr, and thrust = throttle × one constant maximum. So:
+
+- the model is linearised at the cruise point (altitude, speed, take-off mass and CG), with α the fuselage angle of attack; C_L0 and C_m0 are set so that the cruise trim (angle and elevator) is reproduced exactly;
+- there are no α̇ terms in the simulator, so C_mα̇ is added to C_mq and C_Lα̇ to C_Lq (exact in the short-period approximation, where α̇ ≈ q);
+- the drag polar is fitted through the cruise point (its e includes trim and viscous drag-due-to-lift), so drag is right at cruise and approximate elsewhere;
+- thrust is constant: the full-throttle value at V_y at sea level. OpenFLIGHT's linear thrust does not fall with speed or altitude, so top speed and ceiling in the simulator will be too high;
+- Wingwright does not model ailerons or the rudder. The aileron is strip theory over 54–95 % of the semi-span with an assumed chord ratio of 0.25, scaled by one factor (0.535) so the stock C172S gives the UIUC Cessna 172 value, 0.178 /rad. The rudder (chord ratio 0.4, assumed) uses the Helmbold fin lift slope and the same flap effectiveness as the elevator, and is not calibrated; on the C172S it lands within 2 % of the UIUC value. Adverse aileron yaw is not modelled (0). Deflection limits are the UIUC C172 values (elevator 28°, aileron 20°, rudder 16°) for every preset;
+- flaps, ground handling and stall are left to the simulator: a linear model is only valid away from the stall and at small sideslip.
+
+The file format was checked against the OpenFLIGHT loader source (repository as published on 26 April 2026). I have not flown an exported file in OpenFLIGHT itself, which needs a local Julia installation.
+
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **189 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **222 passed, 0 failed**.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -81,6 +95,7 @@ Run `node tests/validate.js` (Node 18 or later). The current result is **189 pas
 | Weight and balance | Forward-limit line at 1,800, 2,250 and 2,550 lb (35.0, 38.0, 41.0 in); points just inside and outside each limit and above maximum weight; a two-item CG against a hand sum; landing and zero-fuel masses | exact |
 | Trim | Pitching moment about the CG is zero at the cruise trim (independent sum of forces × arms); wing + tail lift = weight; elevator effectiveness against the thin-airfoil closed form | exact |
 | Dynamics | Eigenvalue solver on a matrix with known eigenvalues; full 4 × 4 modes against the classic short-period, phugoid (Lanchester), roll and Dutch roll approximations; eigenvectors satisfy A·v = λ·v; animated mode histories obey dh/dt = u0·θ − w, dψ/dt = r and dy/dt = u0(ψ + β) and decay by e^(σT) per period | exact; approximations within 1–13 % |
+| OpenFLIGHT export | For every preset: all 26 derivative keys the simulator's linear model reads are written as numbers; the exported model gives the cruise C_L and zero pitching moment at the trim angle and elevator, and the cruise C_D; signs follow the simulator's control conventions. Stock C172S control derivatives against the UIUC Cessna 172 model: aileron (calibrated), rudder yaw and roll, rudder side force, elevator. The files were also parsed with PyYAML and level flight recomputed from the file alone (lift = weight to 4 decimals) | exact; rudder 1.8 % and 2.2 %, side force 16 % low, elevator 0.2 % |
 | Payload-range | Current loading reproduces the analysis range; every MTOW-line point sums to MTOW; reserve-only point has zero range; pilot-only range equals the Breguet formula evaluated independently | exact |
 | Take-off | Numerical ground roll against Raymer's closed form with thrust taken at 0.7 V_LOF (same inputs, independent method) | 0.5 % apart |
 | C172S vs handbook | See below | within the recorded limits |
