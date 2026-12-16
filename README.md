@@ -70,7 +70,17 @@ The export writes the documented aircraft-file layout of OpenFLIGHT (schema 3.0,
 - Wingwright does not model ailerons or the rudder. The aileron is strip theory over 54–95 % of the semi-span with an assumed chord ratio of 0.25, scaled by one factor (0.535) so the stock C172S gives the UIUC Cessna 172 value, 0.178 /rad. The rudder (chord ratio 0.4, assumed) uses the Helmbold fin lift slope and the same flap effectiveness as the elevator, and is not calibrated; on the C172S it lands within 2 % of the UIUC value. Adverse aileron yaw is not modelled (0). Deflection limits are the UIUC C172 values (elevator 28°, aileron 20°, rudder 16°) for every preset;
 - flaps, ground handling and stall are left to the simulator: a linear model is only valid away from the stall and at small sideslip.
 
-The file format was checked against the OpenFLIGHT loader source (repository as published on 26 April 2026). I have not flown an exported file in OpenFLIGHT itself, which needs a local Julia installation.
+The file format was checked against the OpenFLIGHT loader source (repository as published on 26 April 2026), and the stock C172S export was flown in OpenFLIGHT's own physics code (Julia 1.13.5, linear mode, auto-trim off, 60 Hz frames driven by a script in place of the browser, including the simulator's 4-decimal rounding of the state each frame). The loader read all 23 derivatives, the mass, inertias, thrust and deflection limits exactly as written, with no fallback defaults. Results, with Wingwright's own predictions for the same aircraft:
+
+| Test | OpenFLIGHT | Wingwright |
+|---|---|---|
+| 150 s hands-off from the exported trim (8,000 ft, 61.2 m/s, thrust = cruise drag) | α within 0.19° of trim, speed within 1.4 m/s, +25 m altitude | trim |
+| Phugoid after a 5 m/s speed loss | period 35.1 s, ζ 0.096 | 32.1 s, ζ 0.127 |
+| Dutch roll after a rudder doublet | period 2.75 s, ζ 0.21 | 2.67 s, ζ 0.19 |
+| Steady roll rate, 10° aileron | 0.67 rad/s | 0.70 rad/s (one-degree-of-freedom estimate) |
+| Stick back, right pedal | nose up; nose right | as expected |
+
+The phugoid is less damped in OpenFLIGHT mainly because its thrust is constant, while Wingwright's propeller gives roughly constant power, which adds phugoid damping (the constant-thrust estimate ζ ≈ C_D/(√2 C_L) is 0.08 here). The short period is too well damped (ζ 0.64) for its period to be read from the time history. These runs check that the export carries the design into the simulator faithfully; they are not a validation of either model against the real aircraft.
 
 ## Validation
 
