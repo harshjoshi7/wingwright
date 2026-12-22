@@ -94,6 +94,11 @@
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
     },
   };
+  // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).
+  Object.values(PRESETS).forEach((p) => {
+    p.wingWeight = 1;
+    p.wingRef = { span: p.span, area: p.area, taper: p.taper, naca: p.naca, mtow: p.mtow };
+  });
   if (typeof module !== 'undefined' && module.exports) module.exports = PRESETS;
   else root.WW_PRESETS = PRESETS;
 })(typeof self !== 'undefined' ? self : this);

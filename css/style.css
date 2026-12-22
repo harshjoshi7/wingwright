@@ -139,6 +139,7 @@ h1, h2, h3 { font-weight: 600; }
 .field input[type=range] {
   grid-column: 1 / -1; height: 16px; margin: 3px 0 0; padding: 0; border: 0; background: transparent; accent-color: var(--mod-line);
 }
+.field.bool input { width: 18px; height: 18px; justify-self: end; accent-color: var(--mod-line); cursor: pointer; }
 .field .meta { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .field .meta .chip { color: var(--mod); font-weight: 600; }
 

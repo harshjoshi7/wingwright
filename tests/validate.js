@@ -530,6 +530,34 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   check('OpenFLIGHT export', 'C172S elevator Cm_de vs UIUC (/rad)', t.Cm_de_per_deg / DEG, U.Cmde, 0.05, 'rel');
 })();
 
+// --------------------------------------------------------- wing-weight estimate for changed wings
+(function () {
+  const b = PRESETS.trainer4, G = 'Wing weight';
+  // Raymer's general-aviation wing equation in lb and ft, written out here independently of physics.js
+  const raymer = (S, A, taper, tc, mtowKg) => {
+    const lb = mtowKg / 0.45359237, nz = 1.5 * Math.min(3.8, 2.1 + 24000 / (lb + 10000));
+    return 0.45359237 * 0.036 * Math.pow(S / 0.09290304, 0.758) * 1.02 * Math.pow(A, 0.6) * 1.02 * Math.pow(taper, 0.04) * Math.pow(100 * tc, -0.3) * Math.pow(nz * lb, 0.49);
+  };
+  const mBase = raymer(b.area, b.span * b.span / b.area, b.taper, 0.12, b.mtow);
+  check(G, 'C172S preset wing estimate against the equation written out (kg)', W.wingMass(b), mBase, 1e-12);
+  for (const k of Object.keys(PRESETS)) truthy(G, `preset ${k}: unchanged wing adds exactly nothing`, W.buildModel(PRESETS[k]).wb.wingDelta === 0);
+  const wide = Object.assign({}, b, { span: 1.5 * b.span }), off = Object.assign({}, wide, { wingWeight: 0 });
+  const dm = raymer(b.area, 2.25 * b.span * b.span / b.area, b.taper, 0.12, b.mtow) - mBase;
+  const on = W.analyse(wide), no = W.analyse(off);
+  check(G, 'span x1.5: take-off mass rises by the estimated wing mass (kg)', on.model.mass - no.model.mass, dm, 1e-9);
+  check(G, 'at constant area the wing mass scales with span^1.2', W.wingMass(wide) / W.wingMass(b), Math.pow(1.5, 1.2), 1e-12);
+  check(G, 'switched off: take-off mass is the sum of the entered masses', no.model.mass, b.massEmpty + b.massFront + b.massRear + b.massBag + b.massFuel, 1e-12);
+  const wb = on.model.wb, w0 = no.model.wb;
+  check(G, 'CG: moment change = added mass at 40 % of the MAC', wb.to.moment - w0.to.moment, dm * (wb.xLeMac + 0.4 * wb.mac), 1e-9);
+  truthy(G, 'heavier wing: lower climb, range and ceiling than with the switch off',
+    on.envSL.rocMax < no.envSL.rocMax && on.range.rangeMax < no.range.rangeMax && on.ceil.service < no.ceil.service);
+  truthy(G, 'shorter wing is lighter', W.buildModel(Object.assign({}, b, { span: 0.8 * b.span })).wb.wingDelta < 0);
+  truthy(G, 'only wing geometry, section and maximum take-off mass change it',
+    ['cruiseTAS', 'altitude', 'massFuel', 'powerSL', 'washoutDeg', 'massEmpty'].every((k) => W.buildModel(Object.assign({}, b, { [k]: b[k] * 1.1 })).wb.wingDelta === 0));
+  const pr = W.payloadRange(wide), p = pr.mtowLine[0];
+  check(G, 'payload-range: empty + wing change + payload + fuel = MTOW', b.massEmpty + dm + p.payload + p.fuel, b.mtow, 1e-12);
+  check(G, 'payload-range: current loading matches the analysis range (nm)', pr.current.range, on.range.rangeCruise / 1852, 1e-9);
+})();
 console.log(out.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

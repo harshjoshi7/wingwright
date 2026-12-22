@@ -415,6 +415,25 @@
     return (a + b) / 2;
   }
 
+  // --------------------------------------------------------------- wing weight
+  /*
+   * Wing structure mass [kg], Raymer's general-aviation statistical equation (Aircraft Design, ch. 15;
+   * lb, ft): W = 0.036 S^0.758 W_fw^0.0035 A^0.6 q^0.006 taper^0.04 (100 t/c)^-0.3 (N_z W_dg)^0.49, unswept,
+   * N_z = 1.5 n+ (23.337), W_dg = maximum take-off mass. The fuel and dynamic-pressure factors are held
+   * at their C172S cruise value, 1.02 each, so that loading and cruise speed do not change the wing.
+   */
+  function wingMass(ac) {
+    const lb = ac.mtow / 0.45359237, nz = 1.5 * Math.min(3.8, 2.1 + 24000 / (lb + 10000));
+    const tc = Math.max(parseNaca(ac.naca).t, 0.01);
+    return 0.45359237 * 0.036 * Math.pow(ac.area / 0.09290304, 0.758) * 1.02 * Math.pow(ac.span * ac.span / ac.area, 0.6) * 1.02 *
+      Math.pow(ac.taper, 0.04) * Math.pow(100 * tc, -0.3) * Math.pow(nz * lb, 0.49);
+  }
+  /** Estimated wing mass change from the preset's own wing (ac.wingRef), 0 when switched off. The entered
+   *  empty mass already contains the original wing, so only the difference is added. */
+  function wingMassDelta(ac) {
+    return ac.wingWeight && ac.wingRef ? wingMass(ac) - wingMass(ac.wingRef) : 0;
+  }
+
   // -------------------------------------------------------- weight and balance
   /*
    * Loading from discrete stations: m = sum(m_i), x_cg = sum(m_i x_i)/m. Stations are metres aft of
@@ -425,12 +444,14 @@
    * landing (fuel burned down to the reserve) and zero fuel.
    */
   function weightBalance(ac, mac, xLeMac) {
+    const wingDelta = wingMassDelta(ac);
     const items = [
       { k: 'empty', m: ac.massEmpty, x: ac.xEmpty },
       { k: 'front', m: ac.massFront, x: ac.xFront },
       { k: 'rear', m: ac.massRear, x: ac.xRear },
       { k: 'bag', m: ac.massBag, x: ac.xBag },
       { k: 'fuel', m: ac.massFuel, x: ac.xFuel },
+      { k: 'wing', m: wingDelta, x: xLeMac + 0.4 * mac },          // wing structure CG at 40 % MAC (Raymer)
     ];
     const pct = (x) => 100 * (x - xLeMac) / mac;
     const sum = (list) => {
@@ -455,10 +476,10 @@
     const to = check(sum(items));
     const landing = check(sum(items.map((i) => (i.k === 'fuel' ? { k: 'fuel', m: i.m - burn, x: i.x } : i))));
     const zfm = check(sum(items.filter((i) => i.k !== 'fuel')));
-    const mLow = Math.min(ac.massFwdBreak, zfm.m, ac.massEmpty) * 0.95;
+    const mLow = Math.min(ac.massFwdBreak, zfm.m, ac.massEmpty + wingDelta) * 0.95;
     const envelope = [[ac.cgFwdLight, mLow], [ac.cgFwdLight, Math.min(ac.massFwdBreak, ac.mtow)], [ac.cgFwdMtow, ac.mtow],
       [ac.cgAft, ac.mtow], [ac.cgAft, mLow], [ac.cgFwdLight, mLow]];
-    return { items, to, landing, zfm, burn, fwdLimitAt, envelope, pct, mtowMargin: ac.mtow - to.m, xLeMac, mac };
+    return { items, wingDelta, to, landing, zfm, burn, fwdLimitAt, envelope, pct, mtowMargin: ac.mtow - to.m, xLeMac, mac };
   }
 
   // -------------------------------------------------------- aircraft model
@@ -743,7 +764,7 @@
    */
   function payloadRange(ac, n) {
     n = n || 8;
-    const oew = ac.massEmpty, cap = ac.fuelCap != null ? ac.fuelCap : ac.massFuel, res = Math.min(ac.massReserve, cap);
+    const oew = ac.massEmpty + wingMassDelta(ac), cap = ac.fuelCap != null ? ac.fuelCap : ac.massFuel, res = Math.min(ac.massReserve, cap);
     const pNow = ac.massFront + ac.massRear + ac.massBag;
     const share = pNow > 0 ? [ac.massFront / pNow, ac.massRear / pNow, ac.massBag / pNow] : [1, 0, 0];
     const rangeAt = (payload, fuel) => {
@@ -1186,7 +1207,7 @@
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, wingMass, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,

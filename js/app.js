@@ -20,6 +20,7 @@ import { createScene } from './scene3d.js?v=20261213d';
       { k: 'flapDCLmax', label: 'Flap ΔC_L,max', unit: '', min: 0, max: 1.2, step: 0.05 },
       { k: 'incidenceDeg', label: 'Root incidence', unit: '°', min: -3, max: 6, step: 0.1 },
       { k: 'xWing', label: 'Quarter-chord station', unit: 'm', min: 0.5, max: 8, step: 0.01 },
+      { k: 'wingWeight', label: 'Estimate wing weight change', unit: '', bool: true },
     ] },
     { title: 'Fuselage & tail', open: false, fields: [
       { k: 'fusLength', label: 'Fuselage length', unit: 'm', min: 4, max: 18, step: 0.05 },
@@ -94,7 +95,7 @@ import { createScene } from './scene3d.js?v=20261213d';
 
   function clone(o) { const c = { ...o }; delete c.name; delete c.note; return c; }
   function fmtNum(v, d) { return Number.isFinite(v) ? v.toFixed(d) : '—'; }
-  function display(f, v) { return f.text ? v : +(v / (f.scale || 1)).toFixed(6); }
+  function display(f, v) { return f.bool ? (v ? 'on' : 'off') : f.text ? v : +(v / (f.scale || 1)).toFixed(6); }
 
   // ------------------------------------------------------------- build form
   const form = document.getElementById('mods');
@@ -105,11 +106,11 @@ import { createScene } from './scene3d.js?v=20261213d';
     g.fields.forEach((f) => {
       const id = 'in-' + f.k;
       const row = document.createElement('div');
-      row.className = 'field';
+      row.className = f.bool ? 'field bool' : 'field';
       row.innerHTML = `<label for="${id}">${f.label}${f.unit ? ` <span class="unit">(${f.unit})</span>` : ''}</label>` +
-        `<input id="${id}" ${f.text ? 'type="text" maxlength="4" inputmode="numeric" pattern="[0-9]{4}"' :
+        `<input id="${id}" ${f.bool ? 'type="checkbox"' : f.text ? 'type="text" maxlength="4" inputmode="numeric" pattern="[0-9]{4}"' :
           `type="number" min="${f.min}" max="${f.max}" step="${f.step}"`}>` +
-        (f.text ? '' : `<input type="range" aria-label="${f.label}" min="${f.min}" max="${f.max}" step="${f.step}" tabindex="-1">`) +
+        (f.text || f.bool ? '' : `<input type="range" aria-label="${f.label}" min="${f.min}" max="${f.max}" step="${f.step}" tabindex="-1">`) +
         `<div class="meta"><span class="basev"></span><span class="chip"></span></div>`;
       det.appendChild(row);
       const inp = row.querySelector('input');
@@ -143,6 +144,7 @@ import { createScene } from './scene3d.js?v=20261213d';
   });
 
   function onEdit(f, inp, commit) {
+    if (f.bool) { current[f.k] = inp.checked ? 1 : 0; updateMeta(f.k); schedule(); return; }
     if (f.text) {
       const ok = W.parseNaca(inp.value) !== null;
       inp.classList.toggle('invalid', !ok);
@@ -170,7 +172,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     const changed = f.text ? b !== c : Math.abs(b - c) > 1e-9 * Math.max(1, Math.abs(b));
     inp.classList.toggle('changed', changed);
     basev.textContent = 'base ' + display(f, b) + (f.alt ? ' · ' + f.alt(c) + ' now' : '');
-    if (!changed || f.text) { chip.textContent = changed ? 'changed' : ''; return; }
+    if (!changed || f.text || f.bool) { chip.textContent = changed ? 'changed' : ''; return; }
     chip.textContent = Math.abs(b) > 1e-9 ? ((c - b) / Math.abs(b) * 100 >= 0 ? '+' : '') + ((c - b) / Math.abs(b) * 100).toFixed(1) + ' %'
       : '+' + display(f, c);
   }
@@ -180,7 +182,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     document.getElementById('preset-note').textContent = PRESETS[presetKey].note;
     FIELDS.forEach((f) => {
       const { inp } = inputs[f.k];
-      inp.value = display(f, current[f.k]);
+      if (f.bool) inp.checked = !!current[f.k]; else inp.value = display(f, current[f.k]);
       if (inputs[f.k].rng) inputs[f.k].rng.value = display(f, current[f.k]);
       inp.classList.remove('invalid');
       updateMeta(f.k);
@@ -206,6 +208,8 @@ import { createScene } from './scene3d.js?v=20261213d';
     if (scene) scene.update(current, res, baseline, baseResult, presetKey);
     const n = FIELDS.filter((f) => (f.text ? baseline[f.k] !== current[f.k] : Math.abs(baseline[f.k] - current[f.k]) > 1e-9 * Math.max(1, Math.abs(baseline[f.k])))).length;
     document.getElementById('modcount').textContent = n ? n + (n === 1 ? ' change' : ' changes') : '';
+    const dw = res.model.wb.wingDelta;
+    inputs.wingWeight.basev.textContent = current.wingWeight ? 'wing ' + (dw < 0 ? '−' : '+') + Math.abs(dw).toFixed(1) + ' kg against the original' : 'off: enter empty mass by hand';
     drawTitleBlock(res, n);
     drawDatasheet(res, baseResult);
     drawModeShapes(res);
@@ -339,6 +343,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     { l: 'Maximum endurance (≥ 1.2 V_s)', u: 'h', f: (r) => r.range.enduranceMax / 3600, d: 2, b: 1 },
     { g: 'Weight and balance', gf: () => 'CG as % of MAC; landing = fuel burned to the reserve' },
     { l: 'Take-off mass', u: 'kg', f: (r) => r.model.mass, d: 1, b: 0, alt: (v) => (v / LB).toFixed(0) + ' lb' },
+    { l: 'Wing weight change (estimate)', u: 'kg', f: (r) => r.model.wb.wingDelta, d: 1, b: 0 },
     { l: 'Margin to maximum take-off mass', u: 'kg', f: (r) => r.model.wb.mtowMargin, d: 1, b: 0 },
     { l: 'CG at take-off', u: '% MAC', f: (r) => r.model.wb.to.pct, d: 1, b: 0, alt: (v, r) => r.model.wb.to.x.toFixed(3) + ' m' },
     { l: 'CG at landing', u: '% MAC', f: (r) => r.model.wb.landing.pct, d: 1, b: 0 },
@@ -761,7 +766,7 @@ import { createScene } from './scene3d.js?v=20261213d';
   // ---------------------------------------------------------- trade studies
   const trade = (function () {
     const $ = (id) => document.getElementById(id);
-    const NUMF = FIELDS.filter((f) => !f.text);
+    const NUMF = FIELDS.filter((f) => !f.text && !f.bool);
     const OUTS = ROWS.map((r, i) => ({ r, i })).filter((o) => !o.r.g && !o.r.txt);
     const groupOf = (() => { const g = {}; let cur = ''; ROWS.forEach((r, i) => { if (r.g) cur = r.g; else g[i] = cur; }); return g; })();
     const outLabel = (o) => o.r.l + (o.r.u ? ` (${o.r.u})` : '');
@@ -770,7 +775,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     let lastRes = null, prStale = true;
 
     function fillInputs(sel, k0) {
-      sel.innerHTML = GROUPS.map((g) => `<optgroup label="${g.title}">` + g.fields.filter((f) => !f.text).map((f) => `<option value="${f.k}"${f.k === k0 ? ' selected' : ''}>${inLabel(f)}</option>`).join('') + '</optgroup>').join('');
+      sel.innerHTML = GROUPS.map((g) => `<optgroup label="${g.title}">` + g.fields.filter((f) => !f.text && !f.bool).map((f) => `<option value="${f.k}"${f.k === k0 ? ' selected' : ''}>${inLabel(f)}</option>`).join('') + '</optgroup>').join('');
     }
     function fillOutputs(sel, i0, allowNone) {
       let h = allowNone ? '<option value="">None</option>' : '', g = '';
@@ -1078,6 +1083,7 @@ import { createScene } from './scene3d.js?v=20261213d';
     function valid(k, v) {
       const f = fieldByK[k]; if (!f) return false;
       if (f.text) return typeof v === 'string' && W.parseNaca(v) !== null;
+      if (f.bool) return v === 0 || v === 1;
       if (typeof v !== 'number' || !Number.isFinite(v)) return false;
       const d = v / (f.scale || 1); return d >= f.min - 1e-9 && d <= f.max + 1e-9;
     }
