@@ -1195,6 +1195,14 @@ import { createScene } from './scene3d.js?v=20261213d';
       download(`${id}.linearized.aero_prop.yaml`, out.text, 'application/x-yaml');
       toast(`Saved ${id}.linearized.aero_prop.yaml. Put it in OpenFLIGHT's hangar folder ${id}; the file's header says how to fly it.`);
     }
+    // Fly this design: the link target is filled in at the moment of the click, from the current results
+    $('btn-fly').addEventListener('click', (e) => {
+      const r = lastRes;
+      if (!r || !r.dyn) { e.preventDefault(); toast('This design cannot fly level at its cruise speed and altitude, so there is nothing to fly yet. Check the flags under Checks.'); return; }
+      const modded = Object.keys(diff(current, baseline)).length > 0;
+      try { $('btn-fly').href = window.WWFlySim.link(window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), c172: PRESETS.trainer4 })); }
+      catch (err) { e.preventDefault(); toast('Could not prepare the design for flight: ' + err.message); }
+    });
     async function copyLink() {
       try { await navigator.clipboard.writeText(location.href); toast('Link copied. It opens this exact design.'); }
       catch (e) { toast('Copy failed: copy the address bar instead.'); }

@@ -60,6 +60,7 @@ h1, h2, h3 { font-weight: 600; }
 .btn:hover { border-color: #5b6470; background: #22272e; }
 .btn.primary { background: var(--mod); border-color: var(--mod); color: #fff; font-weight: 600; }
 .btn.primary:hover { background: #a03306; border-color: #a03306; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; white-space: nowrap; }
 .btn:active { transform: translateY(1px); }
 
 /* tools: undo/redo, share menu, toast */
@@ -362,6 +363,7 @@ figcaption { padding: 7px 10px 0; font-size: 12px; font-weight: 600; color: var(
   .tools { order: 2; }
   .top-controls { order: 3; width: 100%; }
   #btn-file { padding: 0 8px; }
+  #btn-fly .wide { display: none; }
   .brand-sub, .sep, .field-inline { display: none; }
   #preset { flex: 1; min-width: 0; max-width: none; }
   .btn { padding: 0 8px; font-size: 12px; }

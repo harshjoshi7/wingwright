@@ -21,6 +21,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
   - *Files:* download the design as JSON and open it again later (same range checks), or download the full datasheet, baseline against modified, as CSV.
   - *Report:* a printable A4 report (save as PDF from the print dialog) with the 3D view, key results, checks, the list of modifications, the main charts, the full datasheet and the C172S validation table.
   - *Undo/redo* (buttons, or Ctrl+Z / Ctrl+Y outside a text box) steps through the last 100 design states, including preset changes and baseline locks.
+  - *Fly this design* (top bar): opens the design in my [6-DOF flight simulator](https://harshjoshi7.github.io/aircraft-6dof-sim/), in the browser, with nothing to install. The aircraft travels inside the link: mass, inertias, derivatives, propeller thrust against speed and altitude, trimmed C_L,max, gear and outline dimensions (`js/flysim.js`). The simulator shows a flight-test card with Wingwright's predictions next to what you fly. Both use the same estimates, so a match shows that the design flies as calculated, not that the calculation is right for a real aircraft. The control-surface assumptions are those of the OpenFLIGHT export below.
   - *Fly it in OpenFLIGHT:* download the design as an aircraft file for [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4), a separate open-source Julia and browser flight simulator, and fly it in its linear-aerodynamics mode. The file holds the take-off mass, inertias, geometry and every stability and control derivative of the linear model at the cruise point; its header says where to put it and which mission settings to use. See *OpenFLIGHT export* below for what is assumed.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
@@ -85,7 +86,7 @@ The phugoid is less damped in OpenFLIGHT mainly because its thrust is constant, 
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **252 passed, 0 failed**.
+Run `node tests/validate.js` (Node 18 or later). The current result is **252 passed, 0 failed**. `node tests/flysim.js` checks the record sent to the flight simulator (24 passed): trim, drag, thrust, signs and link.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -177,7 +178,7 @@ Serve the folder with any static web server (for example `npx serve .` or `pytho
 node tests/validate.js
 ```
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 

@@ -18,3 +18,5 @@ jobs:
           node-version: "20"
       - name: Validation
         run: node tests/validate.js
+      - name: Fly this design record
+        run: node tests/flysim.js
