@@ -4,6 +4,8 @@ A light-aircraft modification bench in the browser. Start from a baseline aircra
 
 Live: https://harshjoshi7.github.io/wingwright/
 
+![Wingwright with the Cessna 172S: modification sliders, the 3D aircraft coloured by section lift coefficient, key results and the performance table](docs/workstation.jpg)
+
 It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view. All calculations run in the page.
 
 ## What it shows
