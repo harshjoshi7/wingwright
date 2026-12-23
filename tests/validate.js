@@ -339,6 +339,18 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const M = qS * t.cbar * t.cm + Lw * t.d - Lt * (t.lt - t.d);
   check('Trim', 'pitching moment about the CG at the cruise trim (N m, ref = weight x 1 m)', M + m.W, m.W, 1e-9);
   check('Trim', 'wing + tail lift = weight', Lw + Lt, m.W, 1e-9);
+  // stick-fixed neutral point: the CG at which the elevator angle to trim does not change with C_L,
+  // found from the trim equations; and C_m,alpha from the wing and tail moments about the CG
+  for (const k of Object.keys(PRESETS)) {
+    const p = PRESETS[k], mk = W.buildModel(p), s = mk.stab, c = mk.geom.mac, lt = mk.trim.lt, dk = mk.trim.d;
+    const slope = (d) => W.trimAt(mk, 0.6, d).elev - W.trimAt(mk, 0.4, d).elev;
+    const dNp = W.bisect(slope, -c, 3 * c);
+    check('Stability', `${k}: neutral point (% MAC) vs zero elevator-trim gradient`, s.npPctMac, 25 + 100 * dNp / c, 1e-9);
+    check('Stability', `${k}: static margin (% MAC)`, 100 * s.SM, 100 * (dNp - dk) / c, 1e-9);
+    const cma = (s.aW * dk - s.etaT * p.hArea / p.area * s.aT * (1 - s.downwash) * (lt - dk)) / c;
+    check('Stability', `${k}: C_m,alpha vs wing and tail moments about the CG`,
+      W.stabilityDerivatives(mk, W.levelPoint(mk, p.altitude, p.cruiseTAS)).lon.Cma, cma, 1e-9);
+  }
   // classic approximations (Nelson ch. 4-5) against the full 4x4 solution, C172S cruise
   const d = W.dynamicModes(m, ac.altitude, ac.cruiseTAS), Al = d.Alon, At = d.Alat, u0 = ac.cruiseTAS;
   const Za = Al[1][1] * u0, Ma = Al[2][1] * u0, Mq = Al[2][2];
@@ -516,6 +528,8 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
     check('OpenFLIGHT export', `preset ${k}: CL at trim alpha and elevator = cruise CL`, t.CL_0 + t.CL_alpha * a + t.CL_delta_e * de, r.cruise.CL, 1e-12);
     check('OpenFLIGHT export', `preset ${k}: Cm at trim alpha and elevator = 0`, 1 + t.Cm0 + t.Cm_alpha * a + t.Cm_de_per_deg / DEG * de, 1, 1e-12);
     check('OpenFLIGHT export', `preset ${k}: fitted polar gives cruise CD`, t.CD0 + r.cruise.CL ** 2 / (Math.PI * L.ref.A * L.ref.e), r.cruise.CD, 1e-12);
+    check('OpenFLIGHT export', `preset ${k}: wing-body neutral point excludes the tail (wing a.c., no fuselage term)`,
+      +/x_wing_body_neutral_point: (\S+)/.exec(O.toYaml(W, ac, r, { c172: PRESETS.trainer4 }).text)[1], ac.xWing, 1e-5);
     check('OpenFLIGHT export', `preset ${k}: Cm_q_hat = Cm_q + Cm_alpha_dot`, t.Cm_q_hat, r.dyn.der.lon.Cmq + r.dyn.der.lon.Cmad, 1e-12);
     // signs in OpenFLIGHT's convention: right stick roll right, right pedal nose right, stick back nose up
     truthy('OpenFLIGHT export', `preset ${k}: signs (Cl_da > 0, Cn_dr > 0, Cm_de < 0, Cm_alpha < 0, Cn_beta > 0, damping < 0)`,

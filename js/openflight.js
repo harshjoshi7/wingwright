@@ -179,7 +179,7 @@
       '    y_aero_reference_CoG: 0',
       '    z_aero_reference_CoG: 0',
       `    x_wing_aerodynamic_center: ${num(m.stab.xAc)}`,
-      `    x_wing_body_neutral_point: ${num(m.stab.xNp)}`,
+      `    x_wing_body_neutral_point: ${num(m.stab.xAc)}`,
       `    horizontal_tail_reference_area: ${num(ac.hArea)}`,
       `    vertical_tail_reference_area: ${num(ac.vArea)}`,
       `    x_horizontal_tail_aerodynamic_center: ${num(xT)}`,

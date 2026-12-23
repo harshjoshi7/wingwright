@@ -502,14 +502,16 @@
     const sFus = 1 - 2 * Math.pow(ac.fusWidth / ac.span, 2);
     const K_VISC = 0.38;
 
-    // static stability: classic tail-volume neutral point (wing + tail, no fuselage term)
+    // static stability: stick-fixed neutral point of wing + tail (no fuselage term), the CG at which
+    // their lift increments balance: h_n = h_ac + eta_t V_H (a_t/a)(1 - de/da), a = whole-aircraft slope
     const ARh = ac.hSpan * ac.hSpan / ac.hArea;
     const aT = helmbold(ARh, ac.a0);
     const aW = llt.CLalpha;
     const downwash = 2 * aW / (Math.PI * llt.AR);
     const etaT = 0.9;
     const VH = ac.hArea * ac.hArm / (ac.area * geom.mac);
-    const npShift = etaT * VH * (aT / aW) * (1 - downwash); // fraction of MAC aft of wing a.c.
+    const kT = etaT * (ac.hArea / ac.area) * (aT / aW) * (1 - downwash); // tail / wing lift-curve slope
+    const npShift = kT / (1 + kT) * ac.hArm / geom.mac;     // fraction of MAC aft of wing a.c.
     const xAc = ac.xWing;                                   // unswept quarter chord => a.c. at x_qc
     const xNp = xAc + npShift * geom.mac;
     const xLeMac = xAc - 0.25 * geom.mac;
@@ -958,7 +960,7 @@
    * Small-perturbation equations about steady level flight, stability axes, Ixz = 0, controls
    * fixed (Nelson, "Flight Stability and Automatic Control", 2nd ed., ch. 4-5; Etkin & Reid).
    * Derivative estimates (per rad):
-   *   longitudinal: CL_alpha = a_w + eta_t a_t (S_t/S)(1 - de/da); Cm_alpha = -a_w SM (same
+   *   longitudinal: CL_alpha = a_w + eta_t a_t (S_t/S)(1 - de/da); Cm_alpha = -CL_alpha SM (same
    *   neutral point as the static margin); Cm_q = -2.2 eta_t a_t V_H l_t/c (tail, +10 % fuselage);
    *   Cm_alphadot = -2 eta_t a_t V_H (l_t/c) de/da; CL_q = 2 eta_t a_t V_H; CL_alphadot = CL_q de/da;
    *   thrust for constant power, dT/dV = -T/V; Cm_u = CL_u = CD_u = 0 (low Mach).
@@ -981,7 +983,7 @@
     const aW = s.aW, aT = s.aT, eta = s.etaT, de = s.downwash, VH = s.VH, lt = ac.hArm;
     const lon = {};
     lon.CLa = aW + eta * aT * (ac.hArea / S) * (1 - de);
-    lon.Cma = -aW * s.SM;
+    lon.Cma = -lon.CLa * s.SM;
     lon.Cmq = -2.2 * eta * aT * VH * lt / cbar;
     lon.Cmad = -2 * eta * aT * VH * (lt / cbar) * de;
     lon.CLq = 2 * eta * aT * VH;
