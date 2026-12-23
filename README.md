@@ -185,3 +185,7 @@ Files: `js/physics.js` holds the physics core (shared by the page and the tests)
 Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a blade-element propeller calibrated against the Cessna 172S handbook, and baseline-versus-modified comparison.
 
 3D rendering uses [three.js](https://github.com/mrdoob/three.js) (MIT licence, copyright the three.js authors).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). three.js keeps its own MIT licence in `vendor/three/LICENSE`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
