@@ -51,14 +51,19 @@ export async function buildJet(s) {
   return root;
 }
 
-/** The front cockpit with its instruments. The model is fetched at the first look inside. */
+/** The front cockpit with its instruments. The model is fetched a few seconds after the start, or at the first look inside. */
 export function jetCabin(plane) {
   const group = new THREE.Group(), body = plane.children[0], front = plane.getObjectByName("PanelProxyFront"); body.add(group); let kit = null, asked = false, spool = 0.2;
+  const fetchKit = () => {
+    if (asked) return; asked = true;
+    load("cockpit.glb").then(f => { kit = clips(f); f.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; glow(o.material); } }); group.add(f.scene); }, e => console.warn("cockpit", e));
+  };
+  setTimeout(fetchKit, 3000);
   return {
     group,
     show(inside) { group.visible = inside; if (front) front.visible = !(inside && kit); },
     update(hud, s) {
-      if (!asked) { asked = true; load("cockpit.glb").then(f => { kit = clips(f); f.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; glow(o.material); } }); group.add(f.scene); }, () => {}); }
+      fetchKit();
       if (!kit) return;
       const wrap = d => ((d % 360) + 360) % 360, deg = v => v / D2R, half = (v, m) => (v + m) / (2 * m), p = s.power;
       spool += (p - spool) * 0.2; const now = new Date(), sec = (now.getHours() % 12) * 3600 + now.getMinutes() * 60 + now.getSeconds();
