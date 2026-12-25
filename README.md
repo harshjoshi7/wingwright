@@ -7,10 +7,11 @@ A nonlinear six-degree-of-freedom flight simulator that you can **fly yourself i
 terrain, from real runways. The flight model is verified against exact solutions and an
 independent textbook linear model.
 
-- **Fly it:** a browser simulator (Three.js) with streamed satellite imagery and elevation,
+- **Fly it:** pick a place, a time of day and the weather in a start menu that lies over the live scenery, then
+  take off, land or watch the autopilot land. A browser simulator (Three.js) with streamed satellite imagery and elevation,
   real runway layouts from OurAirports, a physically based sky with a real sun position, cumulus
   clouds, wind and turbulence, runway lights and working PAPI. Keyboard, mouse-yoke or gamepad;
-  cockpit, chase, tower and orbit cameras; a painted instrument panel with six round dials; graded touchdowns;
+  cockpit, chase, tower and orbit cameras; six round dials over the picture; graded touchdowns;
   and a CSV flight recorder.
 - **Let it fly itself:** a classical flight control system (yaw damper, attitude hold, HDG,
   ALT, autothrottle, flight director) and a crosswind ILS autoland: press **3 mile final**,
@@ -51,8 +52,7 @@ opening the file directly:
 Then open http://127.0.0.1:8767 in Edge or Chrome. The live version is at
 https://harshjoshi7.github.io/aircraft-6dof-sim/ (the `gh-pages` branch, published from `web/` with
 `git subtree push --prefix web origin gh-pages`).
-Internet access is needed for the map tiles and for Three.js (loaded from the jsDelivr CDN,
-pinned to version 0.170.0). Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
+Internet access is needed for the map tiles. Without satellite pictures the ground is coloured from the height data. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
 
@@ -267,10 +267,10 @@ there).
 Removing an 8 deg crab in the last seconds needs a brisk yaw; blending the decrab in from 9 m with yaw-rate damping keeps
 the peak body rates near 5 deg/s (7.8 deg/s with an earlier 6 m blend).
 
-**Using it in the simulator.** The board has **Autopilot** (also key `Z`) and **Fly the ILS**. The settings
+**Using it in the simulator.** The button row has **Autopilot** (also key `Z`) and **Fly the ILS**. The settings
 add the flight director (magenta bars on the horizon), heading, altitude and speed. Targets start at the current
 heading, altitude and speed and can be typed in. **Fly the ILS** engages the autopilot and flies a synthetic
-ILS to the selected runway end. A line above the board shows the flight modes (throttle | lateral |
+ILS to the selected runway end. A line at the top shows the flight modes (throttle | lateral |
 vertical, for example `SPD 70KT | LOC | G/S`, then `IDLE | LOC | FLARE` and
 `IDLE | ROLLOUT | ROLLOUT`) and magenta bugs for the selected speed, altitude and heading.
 Moving the stick past 0.35 of its travel disconnects the AP (amber `AP DISENGAGED`; the FD
@@ -507,7 +507,7 @@ web/js/terrain.js      streamed elevation + imagery quadtree
 web/js/runway.js       runway geometry, markings, lights, PAPI, terrain flattening
 web/js/sky.js          sky, sun, clouds
 web/js/aircraft3d.js   Navion 3D model with moving control surfaces
-web/js/hud.js          instrument panel (six dials), messages, autopilot lights, flight director
+web/js/hud.js          six dials, messages, autopilot lights, flight director
 web/js/controls.js     keyboard, mouse-yoke, gamepad and touch input
 web/replay.html        replay viewer for the validated Python scenarios
 tests/js/check_model.mjs  browser model vs Python model
@@ -519,4 +519,4 @@ pyproject.toml         package metadata (pip install -e .) and pytest settings
 ## Licence
 
 MIT, see [LICENSE](LICENSE). It does not cover the satellite imagery (Esri and partners) that the simulator loads and
-that appears in the preview picture. The terrain and runway data and three.js keep their own terms, and the typeface B612 is under the SIL Open Font License (`web/fonts/`).
+that appears in the preview picture. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`web/fonts/`).

@@ -31,6 +31,15 @@ async function fetchElevation(z, x, y) {
   return null;
 }
 
+const FOREST = new THREE.Color(0.045, 0.095, 0.045), ROCK = new THREE.Color(0.27, 0.25, 0.23), SNOW = new THREE.Color(0.86, 0.9, 0.96);
+let grainMap = null;
+function grain() {                                               // fine mottling for ground without a satellite image
+  if (grainMap) return grainMap;
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"), d = g.createImageData(256, 256);
+  for (let i = 0; i < 65536; i++) { const v = 205 + 50 * Math.random(); d.data.set([v, v, v, 255], 4 * i); }
+  g.putImageData(d, 0, 0); grainMap = new THREE.CanvasTexture(c); grainMap.colorSpace = THREE.SRGBColorSpace; grainMap.anisotropy = 8; return grainMap;
+}
+
 export class Terrain {
   constructor(scene, frame, heightFilter) {
     this.scene = scene; this.frame = frame; this.filter = heightFilter; // filter(N, E, h) -> h
@@ -161,7 +170,7 @@ export class Terrain {
     ring.forEach((v, k) => { pos.push(pos[3 * v], pos[3 * v + 1] - drop, pos[3 * v + 2]); uv.push(uv[2 * v], uv[2 * v + 1]); });
     for (let k = 0; k < ring.length - 1; k++) {
       const a = ring[k], b = ring[k + 1], A = base + k, B = base + k + 1;
-      idx.push(a, A, b, b, A, B);
+      idx.push(a, b, A, b, B, A);                             // seen from outside the tile
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -169,12 +178,28 @@ export class Terrain {
     geo.setIndex(idx);
     geo.computeBoundingSphere();
     if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; }
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: tex ? this.tint : new THREE.Color(0x6b7a5a), fog: true });
+    if (!tex) geo.setAttribute("color", new THREE.Float32BufferAttribute(this.paint(heights, pos, ring), 3));
+    const mat = new THREE.MeshBasicMaterial({ map: tex ?? grain(), color: tex ? this.tint : this.tint.clone(), vertexColors: !tex, fog: true });
     mat.toneMapped = false;
     t.mesh = new THREE.Mesh(geo, mat); t.mesh.visible = false; t.mesh.frustumCulled = true;
     t.mesh.renderOrder = -t.z;
     t.heights = heights; t.state = "ready"; this.stats.loaded++;
     this.group.add(t.mesh);
+  }
+  // Without a satellite image the ground is coloured from its height and steepness: water, meadow, forest,
+  // rock and snow, with the light from the south-east baked in.
+  paint(H, pos, ring) {
+    const n = SEG + 1, out = [], lat = Math.abs(this.frame.lat0), tree = 4200 - 48 * lat, c = new THREE.Color(), mix = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, a = j * n + Math.max(i - 1, 0), b = j * n + Math.min(i + 1, SEG), u = Math.max(j - 1, 0) * n + i, d = Math.min(j + 1, SEG) * n + i;
+      const gx = (H[b] - H[a]) / (pos[3 * b] - pos[3 * a]), gz = (H[d] - H[u]) / (pos[3 * d + 2] - pos[3 * u + 2]), steep = Math.hypot(gx, gz), x = pos[3 * k], z = pos[3 * k + 2], h = H[k] + (x * x + z * z) / 12742017;
+      const rough = 0.5 + 0.25 * Math.sin(x / 310 + 2 * Math.sin(z / 470)) + 0.25 * Math.sin(z / 230 + 2 * Math.sin(x / 390)), light = Math.min(1.25, Math.max(0.35, (0.75 - 0.45 * gx - 0.4 * gz) / Math.hypot(1, gx, gz) * 1.32));
+      if (h < 0.6 && steep < 0.01) { out.push(0.05, 0.15, 0.24); continue; }
+      c.setRGB(0.2, 0.27, 0.1).lerp(FOREST, Math.max(mix(0.1, 0.32, steep), 0.55 * mix(0.45, 0.8, rough)) * mix(tree + 200, tree - 200, h)).lerp(ROCK, Math.max(mix(tree - 150, tree + 350, h + 200 * rough), 0.8 * mix(0.75, 1.3, steep))).lerp(SNOW, mix(tree + 200, tree + 700, h + 250 * rough) * mix(1.5, 0.8, steep));
+      out.push(c.r * light, c.g * light, c.b * light);
+    }
+    for (const v of ring) out.push(out[3 * v], out[3 * v + 1], out[3 * v + 2]);
+    return out;
   }
   // ---------------------------------------------------------------- level of detail
   update(camN, camE, camH) {
@@ -250,10 +275,10 @@ export class Terrain {
   }
   dropMesh(t) {
     if (!t.mesh) return;
-    t.mesh.geometry.dispose(); t.mesh.material.map?.dispose(); t.mesh.material.dispose();
+    t.mesh.geometry.dispose(); if (t.mesh.material.map !== grainMap) t.mesh.material.map?.dispose(); t.mesh.material.dispose();
     this.group.remove(t.mesh); t.mesh = null; t.heights = null;
   }
-  setTint(c) { this.tint.copy(c); }
+  setTint(c) { this.tint.copy(c); for (const t of this.tiles.values()) if (t.mesh?.material.vertexColors) t.mesh.material.color.copy(c); }
   dispose() {
     this.disposed = true;                                    // in-flight loads see this and abort
     for (const t of this.tiles.values()) this.dropMesh(t);

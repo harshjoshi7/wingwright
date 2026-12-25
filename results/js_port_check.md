@@ -19,8 +19,8 @@
 | rudder_doublet (dt 5 ms): max horizontal position error | 8.5827887e-8 | 0.0000000 | 8.58e-8 m | 0.01 | PASS |  |
 | bank_60_release (dt 5 ms): max attitude error | 2.4666491e-9 | 0.0000000 | 2.47e-9 deg | 0.0001 | PASS | phi, theta, psi vs Python CSV |
 | bank_60_release (dt 5 ms): max airspeed error | 2.5451641e-11 | 0.0000000 | 2.55e-11 m/s | 0.00001 | PASS |  |
-| bank_60_release (dt 5 ms): max height error | 1.8360424e-10 | 0.0000000 | 1.84e-10 m | 0.001 | PASS |  |
-| bank_60_release (dt 5 ms): max horizontal position error | 4.4920370e-9 | 0.0000000 | 4.49e-9 m | 0.01 | PASS |  |
+| bank_60_release (dt 5 ms): max height error | 1.8363266e-10 | 0.0000000 | 1.84e-10 m | 0.001 | PASS |  |
+| bank_60_release (dt 5 ms): max horizontal position error | 4.4971942e-9 | 0.0000000 | 4.50e-9 m | 0.01 | PASS |  |
 | elevator_doublet (dt 1/240 s (real-time step)): max attitude error | 7.2935100e-7 | 0.0000000 | 7.29e-7 deg | 0.01 | PASS | phi, theta, psi vs Python CSV |
 | elevator_doublet (dt 1/240 s (real-time step)): max airspeed error | 3.9759554e-7 | 0.0000000 | 3.98e-7 m/s | 0.001 | PASS |  |
 | elevator_doublet (dt 1/240 s (real-time step)): max height error | 0.0000023499008 | 0.0000000 | 2.35e-6 m | 0.05 | PASS |  |
@@ -36,7 +36,7 @@
 | bank_60_release (dt 1/240 s (real-time step)): max attitude error | 1.1577228e-9 | 0.0000000 | 1.16e-9 deg | 0.01 | PASS | phi, theta, psi vs Python CSV |
 | bank_60_release (dt 1/240 s (real-time step)): max airspeed error | 1.2292389e-11 | 0.0000000 | 1.23e-11 m/s | 0.001 | PASS |  |
 | bank_60_release (dt 1/240 s (real-time step)): max height error | 8.8164143e-11 | 0.0000000 | 8.82e-11 m | 0.05 | PASS |  |
-| bank_60_release (dt 1/240 s (real-time step)): max horizontal position error | 2.2270424e-9 | 0.0000000 | 2.23e-9 m | 0.5 | PASS |  |
+| bank_60_release (dt 1/240 s (real-time step)): max horizontal position error | 2.2297865e-9 | 0.0000000 | 2.23e-9 m | 0.5 | PASS |  |
 | Steady 15 m/s wind, 60 deg bank release, 60 s: attitude vs still air | 3.2155408e-11 | 0.0000000 | 3.22e-11 deg | 0.000001 | PASS | Galilean invariance |
 | Steady 15 m/s wind, 60 deg bank release, 60 s: air-relative velocity vs still air | 1.5744204e-11 | 0.0000000 | 1.57e-11 m/s | 0.000001 | PASS | Galilean invariance |
 | Autopilot HDG +30 / ALT +50 (closed loop, 1/240 s): samples compared | 2401.0000 | 2401.0000 | 0.00e+0  | 0 | PASS | 120 s at 20 Hz |
@@ -56,10 +56,10 @@
 | ILS autoland (JS): sink rate at touchdown | 0.82470115 | 0.0000000 | 8.25e-1 m/s | 1.5 | PASS | requirement < 1.5 m/s |
 | Turbulent ILS autoland (closed loop, 1/240 s): samples in JS run equal Python | 3169.0000 | 3169.0000 | 0.00e+0  | 0 | PASS | W20 10 kt, seed 3, Dryden + shear + 1-cosine gust |
 | Turbulent autoland: max attitude error | 2.6471270e-11 | 0.0000000 | 2.65e-11 deg | 0.000001 | PASS | web/js/turbulence.js vs sixdof/turbulence.py |
-| Turbulent autoland: max airspeed error | 1.3784529e-11 | 0.0000000 | 1.38e-11 m/s | 1e-7 | PASS |  |
-| Turbulent autoland: max height error | 1.8019364e-11 | 0.0000000 | 1.80e-11 m | 0.000001 | PASS |  |
+| Turbulent autoland: max airspeed error | 1.3777424e-11 | 0.0000000 | 1.38e-11 m/s | 1e-7 | PASS |  |
+| Turbulent autoland: max height error | 1.8076207e-11 | 0.0000000 | 1.81e-11 m | 0.000001 | PASS |  |
 | Turbulent autoland: max horizontal position error | 1.8210570e-10 | 0.0000000 | 1.82e-10 m | 0.00001 | PASS |  |
-| Turbulent autoland: max surface command error | 7.8278717e-11 | 0.0000000 | 7.83e-11 deg | 0.000001 | PASS | de, da, dr |
+| Turbulent autoland: max surface command error | 7.9118767e-11 | 0.0000000 | 7.91e-11 deg | 0.000001 | PASS | de, da, dr |
 | Parked: sum of strut loads = weight [N] | 12232.609 | 12232.609 | 1.12e-9 N | 1.2232609441966373 | PASS | after 20 s settling |
 | Parked: nose-wheel load = W a_main/(a_nose + a_main) [N] | 1822.8603 | 1822.8603 | 4.78e-7 N | 1.2232609441966373 | PASS | statics, settled pitch 0.73 deg |
 | Parked: left = right main load [N] | 5204.8746 | 5204.8746 | 0.00e+0 N | 0.001 | PASS |  |

@@ -1,20 +1,20 @@
-// The instrument panel (six round dials on a painted board) and the messages over the windscreen.
+// Six round dials of dark glass over the picture, and the messages above them.
 // Dials: airspeed, artificial horizon, altimeter, turn and slip, heading, climb. Amber marks belong to
 // the aircraft (speed limit), magenta marks to the autopilot and flight director (selected values, cues).
 const KT = 1 / 0.514444, FTm = 1 / 0.3048, D = Math.PI / 180, TAU = 2 * Math.PI;
-const FACE = "#101211", INK = "#f5f4ec", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", PAINT = "#1a211c";
-const font = (px, bold) => `${bold ? 700 : 400} ${px}px B612, "Segoe UI", sans-serif`;
+const FACE = "rgba(4,18,42,0.66)", INK = "#fff", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", NAVY = "#061a38";
+const font = (px, bold) => `${bold ? 700 : 400} ${px}px "Hanken Grotesk", "Segoe UI", sans-serif`;
 
 export class Hud {
-  constructor(over, dials) { this.over = over; this.dials = dials; this.vMax = 220; this.vsMax = 2000; }
+  constructor(over, dials) { this.over = over; this.dials = dials; this.low = 0; this.vMax = 220; this.vsMax = 2000; }
   // size the two canvases to the boxes the page layout gives them
   resize() {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.touch = document.body.classList.contains("touch");
-    const box = this.dials.parentElement.clientWidth, H = innerHeight;
-    this.cols = box >= 640 ? 6 : 3;
-    const lab = this.lab = innerHeight < 500 ? 0 : 24, share = this.cols === 6 ? 0.235 : H < 500 ? 0.235 : 0.135;
-    this.size = Math.floor(Math.max(74, Math.min(188, box / this.cols - 12, H * share)));
+    const box = Math.min(1000, this.dials.parentElement.clientWidth || innerWidth - 40), H = innerHeight;
+    this.cols = box >= (H < 500 ? 420 : 640) ? 6 : 3;
+    const lab = this.lab = innerHeight < 500 ? 0 : 24, share = this.cols === 6 ? 0.19 : H < 500 ? 0.2 : 0.105;
+    this.size = Math.floor(Math.max(60, Math.min(156, box / this.cols - 12, H * share)));
     const h = (6 / this.cols) * (this.size + lab + 6), fit = (c, w, hh) => {
       c.style.height = hh + "px"; const W = Math.round(w * this.dpr), Hh = Math.round(hh * this.dpr); if (c.width !== W || c.height !== Hh) { c.width = W; c.height = Hh; } };
     this.w = box; this.h = h; fit(this.dials, box, h);
@@ -25,16 +25,14 @@ export class Hud {
     this.messages(o, s);
     if (!s.show) return;
     const g = this.dials.getContext("2d"); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
-    const draw = [["AIRSPEED", r => this.speed(g, r, s)], ["HORIZON", r => this.horizon(g, r, s)], ["ALTITUDE", r => this.altitude(g, r, s)],
-      ["TURN AND SLIP", r => this.turn(g, r, s)], ["HEADING", r => this.heading(g, r, s)], ["CLIMB", r => this.climb(g, r, s)]];
+    const draw = [["Airspeed", r => this.speed(g, r, s)], ["Horizon", r => this.horizon(g, r, s)], ["Altitude", r => this.altitude(g, r, s)],
+      ["Turn and slip", r => this.turn(g, r, s)], ["Heading", r => this.heading(g, r, s)], ["Climb", r => this.climb(g, r, s)]];
     const cw = this.w / this.cols, r = this.size / 2;
     draw.forEach(([name, f], i) => {
       g.save(); g.translate(cw * (i % this.cols + 0.5), Math.floor(i / this.cols) * (this.size + this.lab + 6) + r + 1);
-      g.fillStyle = PAINT; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();                       // bezel
-      g.strokeStyle = "rgba(255,255,255,0.28)"; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, r - 1, 0.75 * Math.PI, 1.75 * Math.PI); g.stroke();
-      const f0 = r * 0.92; g.fillStyle = FACE; g.beginPath(); g.arc(0, 0, f0, 0, TAU); g.fill();
+      const f0 = r * 0.97; g.fillStyle = FACE; g.beginPath(); g.arc(0, 0, f0, 0, TAU); g.fill();
       g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt"; f(f0); g.restore();
-      if (this.lab) { g.fillStyle = PAINT; g.font = font(Math.min(13, this.size * 0.115), true); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(name, cw * (i % this.cols + 0.5), Math.floor(i / this.cols) * (this.size + this.lab + 6) + this.size + 17); }
+      if (this.lab) { g.fillStyle = INK; g.font = font(Math.min(13, this.size * 0.115), true); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(name, cw * (i % this.cols + 0.5), Math.floor(i / this.cols) * (this.size + this.lab + 6) + this.size + 17); }
     });
   }
   // ------------------------------------------------------------- dial parts; angles in degrees clockwise from the top
@@ -46,11 +44,11 @@ export class Hud {
   needle(g, r, deg, len, w, color = INK) {
     g.save(); g.rotate(deg * D); g.fillStyle = color; g.beginPath(); g.moveTo(-w / 2, r * 0.16); g.lineTo(-w / 2, -r * (len - 0.08)); g.lineTo(0, -r * len); g.lineTo(w / 2, -r * (len - 0.08)); g.lineTo(w / 2, r * 0.16); g.closePath(); g.fill(); g.restore();
   }
-  hub(g, r) { g.fillStyle = "#3a403c"; g.beginPath(); g.arc(0, 0, r * 0.085, 0, TAU); g.fill(); }
+  hub(g, r) { g.fillStyle = "#fff"; g.beginPath(); g.arc(0, 0, r * 0.085, 0, TAU); g.fill(); }
   bug(g, r, deg, color) { g.save(); g.rotate(deg * D); g.fillStyle = color; g.beginPath(); g.moveTo(0, -r * 0.8); g.lineTo(-r * 0.09, -r); g.lineTo(r * 0.09, -r); g.closePath(); g.fill(); g.restore(); }
   window(g, r, y, str) {                                          // a drum counter behind a cut-out
-    const w = r * 0.68, h = r * 0.23; g.fillStyle = "#000"; g.strokeStyle = "#59615b"; g.lineWidth = 1; g.beginPath(); g.rect(-w / 2, y - h / 2, w, h); g.fill(); g.stroke();
-    g.fillStyle = INK; g.font = font(r * 0.17, true); g.fillText(str, 0, y + 1);
+    
+    g.fillStyle = INK; g.font = font(r * 0.24, true); g.fillText(str, 0, y + 1);
   }
   speed(g, r, s) {
     const max = this.vMax, at = v => 20 + 320 * Math.max(0, Math.min(max * 1.02, v)) / max, big = max > 260 ? 50 : 40, small = max > 260 ? 10 : 10;
@@ -80,8 +78,8 @@ export class Hud {
     this.text(g, r, -34, 0.72, "L", r * 0.2); this.text(g, r, 34, 0.72, "R", r * 0.2);
     const y = r * 0.12, R = r * 1.1, sw = 0.42;                                                       // slip ball in its curved tube
     g.strokeStyle = "#dcdccb"; g.lineWidth = r * 0.2; g.lineCap = "round"; g.beginPath(); g.arc(0, y - R * 0.5, R, Math.PI / 2 - sw, Math.PI / 2 + sw); g.stroke(); g.lineCap = "butt";
-    g.strokeStyle = FACE; g.lineWidth = 1.5; for (const q of [-0.1, 0.1]) { const a = Math.PI / 2 + q; g.beginPath(); g.moveTo(Math.cos(a) * R * 0.91, y - R * 0.5 + Math.sin(a) * R * 0.91); g.lineTo(Math.cos(a) * R * 1.09, y - R * 0.5 + Math.sin(a) * R * 1.09); g.stroke(); }
-    const b = Math.PI / 2 - Math.max(-sw, Math.min(sw, (s.slip || 0) * 2.2)); g.fillStyle = FACE; g.beginPath(); g.arc(Math.cos(b) * R, y - R * 0.5 + Math.sin(b) * R, r * 0.075, 0, TAU); g.fill();
+    g.strokeStyle = NAVY; g.lineWidth = 1.5; for (const q of [-0.1, 0.1]) { const a = Math.PI / 2 + q; g.beginPath(); g.moveTo(Math.cos(a) * R * 0.91, y - R * 0.5 + Math.sin(a) * R * 0.91); g.lineTo(Math.cos(a) * R * 1.09, y - R * 0.5 + Math.sin(a) * R * 1.09); g.stroke(); }
+    const b = Math.PI / 2 - Math.max(-sw, Math.min(sw, (s.slip || 0) * 2.2)); g.fillStyle = NAVY; g.beginPath(); g.arc(Math.cos(b) * R, y - R * 0.5 + Math.sin(b) * R, r * 0.075, 0, TAU); g.fill();
     this.needle(g, r, Math.max(-50, Math.min(50, (s.turnRate || 0) / D * 20 / 3)), 0.84, r * 0.07); this.hub(g, r);
   }
   heading(g, r, s) {
@@ -127,11 +125,10 @@ export class Hud {
       g.font = font(px, true); const lh = px * 1.35, w = Math.max(...lines.map(l => g.measureText(l).width)) + px * 1.8, h = lines.length * lh + px * 0.8;
       g.fillStyle = back; g.fillRect(W / 2 - w / 2, y, w, h); g.fillStyle = ink; lines.forEach((l, i) => g.fillText(l, W / 2, y + px * 0.4 + lh * (i + 0.5))); return y + h;
     };
-    let low = H - (small ? 12 : 26);
+    let low = H - this.low - (small ? 6 : 12);
     if (s.show && s.fma) {                                                                            // annunciator lights: power, lateral, vertical, status
-      const cells = [...s.fma.modes, [s.fma.ap ? "AP" : "", s.fma.fd ? "FD" : ""].filter(Boolean).join(" ")], cw = Math.min(104, (W - 24) / 4), x0 = W / 2 - 2 * cw, h = 28; low -= h;
-      cells.forEach((t, i) => { g.fillStyle = "#101211"; g.fillRect(x0 + i * cw + 2, low, cw - 4, h); g.fillStyle = i === 3 ? INK : GREEN; g.font = font(13, true); g.fillText(t, x0 + (i + 0.5) * cw, low + h / 2 + 1); });
-      low -= 8;
+      const cells = [...s.fma.modes, [s.fma.ap ? "AP" : "", s.fma.fd ? "FD" : ""].filter(Boolean).join(" ")], cw = Math.min(104, (W - 24) / 4), x0 = W / 2 - 2 * cw, h = 28, top = 46;
+      cells.forEach((t, i) => { g.fillStyle = FACE; g.fillRect(x0 + i * cw + 2, top, cw - 4, h); g.fillStyle = i === 3 ? INK : GREEN; g.font = font(13, true); g.fillText(t, x0 + (i + 0.5) * cw, top + h / 2 + 1); });
     }
     if (s.apDisc) { box(["Autopilot off"], low - 32, 15, AMBER, "#111"); low -= 40; }
     if (s.warning) { g.font = font(15, true); const l = wrapText(g, s.warning, W - 60); box(l, low - l.length * 20.25 - 12, 15, AMBER, "#111"); }
@@ -139,7 +136,7 @@ export class Hud {
       const px = small ? 16 : 21, top = small ? 44 : 40; g.font = font(px, true);
       let y = box(wrapText(g, s.message, W - 70), top, px, s.messageColor, "#fff");
       if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(W - 40, 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
-        g.fillStyle = "#f6f2e4"; g.fillRect(W / 2 - w / 2, y, w, l.length * lh + 10); g.fillStyle = "#1a211c"; l.forEach((q, i) => g.fillText(q, W / 2, y + 5 + lh * (i + 0.5))); }
+        g.fillStyle = "#fff"; g.fillRect(W / 2 - w / 2, y, w, l.length * lh + 10); g.fillStyle = NAVY; l.forEach((q, i) => g.fillText(q, W / 2, y + 5 + lh * (i + 0.5))); }
     }
     g.textAlign = "left";
   }

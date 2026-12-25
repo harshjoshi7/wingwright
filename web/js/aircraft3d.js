@@ -47,9 +47,9 @@ export function buildNavion() {
   const lathe = new THREE.LatheGeometry(prof.slice().reverse().map(([r, x]) => new THREE.Vector2(r, x)), 28);   // ascending axis -> outward faces
   lathe.rotateZ(-Math.PI / 2);                               // lathe axis y -> x
   const fus = new THREE.Mesh(lathe, PAINT); fus.scale.set(1, 1, 1.12); root.add(fus);
-  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.695, 0.5, 6.0, 28, 1, true, Math.PI * 0.42, Math.PI * 0.16), TRIM);
-  stripe.rotation.z = -Math.PI / 2; stripe.position.x = -0.6; stripe.scale.set(1, 1, 1.12);
-  const stripe2 = stripe.clone(); stripe2.rotation.x = Math.PI; root.add(stripe, stripe2);
+  // side stripes: a band of the same profile, 12 mm proud of the skin
+  const band = prof.filter(([, x]) => x < 3 && x > -4).reverse().map(([r, x]) => new THREE.Vector2(r + 0.012, x));
+  for (const a of [0.43, 1.43]) { const g = new THREE.LatheGeometry(band, 8, Math.PI * a, Math.PI * 0.14); g.rotateZ(-Math.PI / 2); const m = new THREE.Mesh(g, TRIM); m.scale.set(1, 1, 1.12); root.add(m); }
   const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), GLASS);
   canopy.scale.set(1.3, 0.56, 0.55); canopy.rotation.x = Math.PI; canopy.position.set(0.3, 0, -0.5); root.add(canopy); parts.canopy = canopy;
   // cowling and spinner
@@ -83,7 +83,6 @@ export function buildNavion() {
   // fin and rudder (fin points up = -z)
   const fin = new THREE.Mesh(airfoilPanel(1.45, 1.25, 0.7, 0.1, 0.1, 0.55), PAINT);
   fin.rotation.x = -Math.PI / 2; fin.position.set(-3.75, 0, -0.35); root.add(fin);
-  const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.13, 0.3), TRIM); finStripe.position.set(-4.4, 0, -1.4); root.add(finStripe);
   const rud = new THREE.Group(); rud.position.set(-4.95, 0, -0.35);
   const rg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 1.5), RED); rg.position.set(-0.21, 0, -0.75); rud.add(rg);
   root.add(rud); parts.rud = rud;
