@@ -673,7 +673,7 @@ $("board").addEventListener("click", e => { if (e.detail) e.target.closest("butt
 weather(design ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
 setAirport(0);
 setCam("chase");
-if (design && !ready) fly("runway"); else { openMenu(); if (location.search === "?choose") pages.scrollTop = $("mPlane").offsetTop; }
+if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
 if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };

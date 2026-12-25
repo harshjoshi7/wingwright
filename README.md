@@ -2,7 +2,7 @@
 
 Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
 
-**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/?choose)**
+**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/#choose)**
 
 ![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
