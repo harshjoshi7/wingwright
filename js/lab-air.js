@@ -5,7 +5,7 @@
  * strip (field.js), on the fuselage from source panels in the wash of the wing (body.js), and in a cut through the wing.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225f';
+import * as Ink from './contour.js?v=20261225g';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);

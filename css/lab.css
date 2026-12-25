@@ -79,3 +79,4 @@
   .lab.charts .lab-side { top: 118px; right: 16px; width: 280px; max-height: calc(100% - 262px); padding: 10px 14px; } .lab.charts :is(.lab-top, .lab-ck) { left: calc(50% - 1px); } .lab.charts .lab-top { left: calc(50% + 139px); } .lab.charts .lab-ck { width: min(430px, calc(100% - 610px)); }
   .lab-tray { padding-top: 8px; } .lab-row { margin-top: 4px; } .lab-dials { gap: 14px; } .lab-dials ul { grid-auto-columns: minmax(112px, 1fr); gap: 14px; } .lab[data-st=foil] .lab-dials ul { grid-template-columns: minmax(138px, 1fr); } .foil-top { margin-bottom: 6px; } .foil-lib button { width: 104px; }
 }
+.lab-table thead td { white-space: nowrap; padding-left: 10px; }

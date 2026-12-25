@@ -2,7 +2,11 @@
 
 Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
 
-**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/#choose)**
+**[Open Wingwright](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/#choose)**
+
+![The start screen in the hangar: take a job, design freely or fly now](docs/start.jpg)
+
+The start screen offers three ways in. **Take a job** gives you a customer and a target, **Design freely** opens the hangar, and **Fly now** goes to the simulator without designing anything. The bar at the top switches between the hangar, the test lab, the engineering bench and the simulator at any time. The eye button hides every panel, and the button next to it fills the screen.
 
 ![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
@@ -23,7 +27,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 
 ## The hangar
 
-The page opens in a hangar. Take hold of the aircraft and pull: the wingtips, the back edge of the wing, the tail, the fin and the propeller all have handles, and every number is recalculated as you drag. Keyboard users can tab to a handle and use the arrow keys.
+Take hold of the aircraft and pull: the wingtips, the back edge of the wing, the tail, the fin and the propeller all have handles, and every number is recalculated as you drag. Keyboard users can tab to a handle and use the arrow keys.
 
 **Control surfaces** brings up the ailerons, elevator and rudder, with handles for their length and chord and sliders for their travel. The tag shows what they do: roll rate at cruise, seconds from 30° left to 30° right, the elevator needed at the stall and the crosswind the rudder can hold. The simulator flies with the sizes you set.
 
@@ -95,9 +99,26 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
 - **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
 
-![The page to pick an aircraft, with the C-101, the F-16 and the A320](docs/pick.jpg)
+### Six landings to win
+
+![The six landing challenges in the start menu](docs/challenges.jpg)
+
+**Take a challenge** in the start menu sets the aircraft, the airport and the weather, and scores the landing out of 100: 40 points for the touchdown spot, 40 for a soft touch and 20 for a straight roll-out. Bronze starts at 45, silver at 65 and gold at 85. The page remembers your best score for each.
+
+| Challenge | Aircraft | Where and when |
+|---|---|---|
+| [First landing](https://harshjoshi7.github.io/wingwright/fly/#challenge=first) | Cessna 172P | Innsbruck, calm air |
+| [No engine](https://harshjoshi7.github.io/wingwright/fly/#challenge=glider) | ASK 21 | Queenstown, released 600 m above the runway |
+| [Crosswind at the Rock](https://harshjoshi7.github.io/wingwright/fly/#challenge=rock) | Robin DR400 | Gibraltar, 12 kt almost straight across the runway |
+| [Docklands commuter](https://harshjoshi7.github.io/wingwright/fly/#challenge=docks) | Twin Otter | London City at 8 in the morning, moderate turbulence |
+| [Airliner at dusk](https://harshjoshi7.github.io/wingwright/fly/#challenge=bay) | Airbus A320 | San Francisco, coming in over the bay |
+| [Fighter in rough air](https://harshjoshi7.github.io/wingwright/fly/#challenge=storm) | F-16C | Innsbruck, 14 kt of wind and moderate turbulence |
+
+[`check_challenges.mjs`](flight-model/tests/js/check_challenges.mjs) lets a simulated beginner fly each one six times. All six can be won: at least five of the six landings succeed, and the best one reaches bronze or more.
 
 ### Eleven ready aircraft
+
+![The page to pick an aircraft, with the C-101, the F-16 and the A320](docs/pick.jpg)
 
 | Aircraft | Type | Top speed | Model and cockpit from |
 |---|---|---|---|
@@ -111,7 +132,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 | [ASK 21](https://harshjoshi7.github.io/wingwright/fly/#aircraft=ask21) | Two-seat glider | 135 kt | [FlightGear](fly/aircraft/ask21/README.md), GPL 2 |
 | [Robin DR400](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dr400) | Four-seat tourer | 150 kt | [FlightGear](fly/aircraft/dr400/README.md), GPL 2 |
 | [Twin Otter](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dhc6) | Bush airliner | 187 kt | [FlightGear](fly/aircraft/dhc6/README.md), GPL 2 |
-| Navion | Four-seat tourer | 130 kt | drawn by this project |
+| [Navion](https://harshjoshi7.github.io/wingwright/fly/#aircraft=navion) | Four-seat tourer | 130 kt | drawn by this project |
 
 ![Cockpits of the F-16, the A320, the P-51D and the Twin Otter in flight](docs/cockpits.jpg)
 
@@ -135,7 +156,7 @@ Switch to **Engineering bench** at the top for the full tool, with the same desi
   - *Carpet plot:* vary two inputs together and plot one output against another. Each line holds one input constant, so you can read off the combination that meets two requirements, for example stall speed and range for span and area.
   - *Payload-range diagram:* the MTOW-limited and tank-capacity-limited boundaries at the cruise condition, with the current loading and a pilot-only (77 kg) point. CG limits are not re-checked along the lines.
   - *Design variants:* save the current design under a name, compare saved variants with the baseline and current design on twelve key results, and load one back. Variants are stored in the browser only.
-- **Reports and sharing** (Share & export menu in the top bar):
+- **Reports and sharing** (menu next to **Fly this design**):
   - *Link:* the address bar always holds the current design (preset plus only the values that differ), so copying the link shares the exact design. Values that are unknown or outside an input's range are ignored and reported.
   - *Files:* download the design as JSON and open it again later (same range checks), or download the full datasheet, baseline against modified, as CSV.
   - *Report:* a printable A4 report (save as PDF from the print dialog) with the 3D view, key results, checks, the list of modifications, the main charts, the full datasheet and the C172S validation table.
@@ -306,6 +327,7 @@ node tests/field.js
 node tests/body.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_crash.mjs
+node flight-model/tests/js/check_challenges.mjs
 node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_flying.mjs --ready
 ```
@@ -313,6 +335,8 @@ node flight-model/tests/js/check_flying.mjs --ready
 The last two take several minutes; add an aircraft's name, for example `--ready f16`, to test only that one.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
+
+The site needs no build, so any static host will do. [`vercel.json`](vercel.json) and [`.vercelignore`](.vercelignore) are ready for Vercel: they set the cache times and leave out the tests, tools and the Python model.
 
 Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js`, `js/body.js`, `js/field.js` and `js/structure.js` the analyses behind them, `js/contour.js` the drawing of the contours, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 

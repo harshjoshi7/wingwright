@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261225f';
-import { createSmoke } from './smoke.js?v=20261225f';
-import { createFraming } from './framing.js?v=20261225f';
+import { createWorld } from './world.js?v=20261225g';
+import { createSmoke } from './smoke.js?v=20261225g';
+import { createFraming } from './framing.js?v=20261225g';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -14,7 +14,7 @@ const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minim
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
 
-if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then(start); else document.body.classList.add('no-hangar', 'loaded');
+if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then(start); else { document.body.classList.replace('hangar', 'bench'); document.body.classList.add('no-hangar', 'loaded'); if (App) App.set({}); }   // no 3D here: the bench works without it
 
 function start() {
   const view = App.scene, world = createWorld(view), smoke = createSmoke(view), body = document.body, stageEl = $('stage');

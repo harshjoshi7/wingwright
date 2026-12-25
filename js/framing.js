@@ -28,7 +28,7 @@ export function createFraming(view, world, stageEl, calm) {
       if (phone && el.classList.contains('side')) return;
       const q = el.getBoundingClientRect(), style = getComputedStyle(el); if (q.width < 8 || q.height < 8 || style.visibility === 'hidden' || q.right <= s.left || q.left >= s.right || q.bottom <= s.top || q.top >= s.bottom) return;
       const l = q.left - s.left, t = q.top - s.top, R = q.right - s.left, B = q.bottom - s.top;
-      if (q.width > 2 * q.height) { if (t + B < H) r.t = Math.max(r.t, B); else r.b = Math.min(r.b, t); } else if (l + R < W) r.l = Math.max(r.l, R); else r.r = Math.min(r.r, l);
+      if (q.width > 2 * q.height && !el.classList.contains('home-head')) { if (t + B < H) r.t = Math.max(r.t, B); else r.b = Math.min(r.b, t); } else if (l + R < W) r.l = Math.max(r.l, R); else r.r = Math.min(r.r, l);
     });
     if (r.r - r.l < 180) { r.l = 0; r.r = W; } if (r.b - r.t < 120) { r.t = 0; r.b = H; }
     return { l: r.l, t: r.t, w: r.r - r.l, h: r.b - r.t, W, H };

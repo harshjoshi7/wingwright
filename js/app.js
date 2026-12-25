@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261225f';
+import { createScene } from './scene3d.js?v=20261225g';
 
 (function () {
   'use strict';
@@ -660,7 +660,7 @@ import { createScene } from './scene3d.js?v=20261225f';
   try {
     scene = createScene(document.getElementById('stage'), document.getElementById('labels'));
   } catch (e) {
-    document.getElementById('stage').innerHTML = '<p class="fine" style="padding:80px 20px;text-align:center">3D view unavailable (WebGL could not start). All numbers below still work.</p>';
+    document.getElementById('stage').innerHTML = '<p class="no3d">This browser cannot draw the 3D view because WebGL is off. The numbers and charts here still work. To see the hangar, switch on hardware acceleration in the browser settings.</p>';
   }
   const segOn = (sel, btn) => document.querySelectorAll(sel).forEach((b) => b.classList.toggle('on', b === btn));
   document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { segOn('[data-view]', b); scene && scene.setView(b.dataset.view); }));

@@ -61,5 +61,7 @@ jobs:
         run: node tests/js/check_flying.mjs
       - name: The same on the ready aircraft
         run: node tests/js/check_flying.mjs --ready
+      - name: The six landing challenges can be won
+        run: node tests/js/check_challenges.mjs
       - name: Flying into buildings, trees and parked airliners
         run: node tests/js/check_crash.mjs

@@ -387,7 +387,7 @@ function crash(why, how) {
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
-  flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b"); lostTask();
+  flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b"); lostTask(why);
 }
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
@@ -420,7 +420,7 @@ const taskLine = (total, won, before) => `${won ? `${MEDALS[won - 1][0]}. ` : ""
 const nextTask = () => CHALLENGES[(CHALLENGES.indexOf(task) + 1) % CHALLENGES.length];
 function scoreButtons() { $("scoreAgain").textContent = task ? "Try again" : "Land again"; $("scoreNext").textContent = task ? "Next challenge" : "Next airport"; }
 /** A challenge that ends in a crash: the card offers another try. */
-function lostTask() { if (!task || menu.on) return; clearTimeout(lostTask.t); lostTask.t = setTimeout(() => { if (!S.crashed || menu.on) return; $("scoreM").hidden = true; $("scoreN").textContent = "0"; $("scoreT").textContent = "The aircraft did not survive the landing"; $("scoreP").innerHTML = ""; scoreButtons(); $("score").hidden = false; }, 3500); }
+function lostTask(why) { if (!task || menu.on) return; clearTimeout(lostTask.t); lostTask.t = setTimeout(() => { if (!S.crashed || menu.on) return; $("scoreM").hidden = true; $("scoreN").textContent = "0"; $("scoreT").textContent = why; $("scoreP").innerHTML = ""; scoreButtons(); $("score").hidden = false; S.message = null; placeNote(); }, 3500); }
 $("scoreAgain").onclick = () => task?.tow ? resetOnRunway() : resetOnApproach();
 $("scoreNext").onclick = () => { if (task) { location.hash = `#challenge=${nextTask().id}`; return; } const i = (AIRPORTS.indexOf(S.place) + 1) % AIRPORTS.length; $("airport").value = i; setAirport(i); resetOnApproach(); };
 $("scoreClose").onclick = () => { $("score").hidden = true; };
