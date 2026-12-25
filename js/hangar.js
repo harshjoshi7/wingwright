@@ -202,7 +202,7 @@ function start() {
   function offset() {
     const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w) return; view.camera.aspect = w / h;
     if (!body.classList.contains('hangar')) { view.camera.clearViewOffset(); view.camera.updateProjectionMatrix(); return; }
-    const big = w > 900; view.camera.setViewOffset(w, h, runNow ? 0 : big ? -w * 0.1 : 0, runNow ? 0 : big ? h * 0.055 : h * 0.02, w, h);
+    const big = w > 900; view.camera.setViewOffset(w, h, runNow || lab ? 0 : big ? -w * 0.1 : 0, runNow ? 0 : big ? h * 0.055 : h * 0.02, w, h);
   }
   new ResizeObserver(offset).observe(stageEl);
 
@@ -338,7 +338,7 @@ function start() {
     App.render(); if (!benchDrawn) { benchDrawn = true; App.drawValidation(); } scrollTo(0, 0);
   }
   // the test lab (lab.js) is drawn over the hangar and shares its camera and light
-  let lab = false; const tellLab = (on) => { lab = on; body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
+  let lab = false; const tellLab = (on) => { lab = on; offset(); body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
   function mode(m) { if (runNow) return; if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') leave(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => mode(b.dataset.mode)));
 

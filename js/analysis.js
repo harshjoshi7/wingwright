@@ -51,8 +51,9 @@
   }
 
   /**
-   * Lightest spar and skin that carry the envelope with 2 % to spare. Yields { ac, note } while it searches (a generator,
-   * so that a page can draw in between) and returns the settings found.
+   * Lightest spar and skin that carry 1.5 times the envelope with 2 % to spare, solved at that load because wrinkled skin
+   * makes the stresses grow faster than the load. Yields { set, mass, reserve } while it searches (a generator, so that a
+   * page can draw in between) and returns the settings found.
    */
   const GAUGES = [0.5, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0, 2.5, 3.2];
   function* size(ac, r) {
@@ -60,8 +61,8 @@
     for (const g of GAUGES) {
       const t = Object.assign({}, ac, { stSkin: g, stWeb: Math.max(0.5, best ? best.set.stWeb * 0.8 : 0.5), stCap: best ? best.set.stCap : 200, stStrut: ac.stStrut || S.DEFAULTS.stStrut }); let ok = false, st, eta = [], w;
       for (let i = 0; i < 14; i++) {
-        st = structure(t, r); const res = [up, down].map((q, j) => { const x = loadCase(t, lat, st, q.V, q.n, { rigid: true, eta: eta[j] }); eta[j] = x.sol.eta; return x.res; }), k = (f) => Math.min(...res.map(f)); w = k((x) => Math.min(x.ultimate, 1.5 * x.yield)) / 1.53; yield { set: t, mass: st.mass.total, reserve: w };
-        const least = (kind) => Math.min(...res.map((x) => Math.min(...(kind === 'web' || kind === 'skin' ? x.quad.filter((_, n) => st.M.quads[n].kind === kind) : x.rod)))) / 1.53, web = least('web'), skin = least('skin'), rod = least('rod'), strut = st.M.strut ? Math.min(...res.map((x) => (x.what.startsWith('strut') ? x.ultimate : 9))) / 1.53 : 9;
+        st = structure(t, r); const res = [up, down].map((q, j) => { const x = loadCase(t, lat, st, q.V, 1.5 * q.n, { rigid: true, eta: eta[j] }); eta[j] = x.sol.eta; return x.res; }), k = (f) => Math.min(...res.map(f)); w = k((x) => Math.min(x.ultimate, 1.5 * x.yield)) / 1.02; yield { set: t, mass: st.mass.total, reserve: w };
+        const least = (kind) => Math.min(...res.map((x) => Math.min(...(kind === 'web' || kind === 'skin' ? x.quad.filter((_, n) => st.M.quads[n].kind === kind) : x.rod)))) / 1.02, web = least('web'), skin = least('skin'), rod = least('rod'), strut = st.M.strut ? Math.min(...res.map((x) => (x.what.startsWith('strut') ? x.ultimate : 9))) / 1.02 : 9;
         if (skin < 1 && t.stCap > 60 && i > 6) break;
         const now = Math.min(web, skin, rod, strut); ok = now >= 0.995; if (ok && (rod < 1.05 || t.stCap <= 60)) break;
         if (web < 1) t.stWeb = Math.min(6, t.stWeb * Math.min(1.6, 1.02 / web)); if (strut < 1) t.stStrut *= 1.03 / strut;

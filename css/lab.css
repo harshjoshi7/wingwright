@@ -22,6 +22,16 @@
 .lab-chart .l.third { stroke: #8a6d00; } .lab-chart .dot.third { fill: #8a6d00; } .lab-side i.third { border-color: #8a6d00; }
 .tip { position: absolute; z-index: 3; min-width: 150px; background: var(--deep); color: #fff; padding: 7px 10px 8px; font-size: 13.5px; pointer-events: none; } .tip p { font-weight: 600; } .tip li { display: flex; align-items: center; gap: 8px; } .tip b { margin-left: auto; font-variant-numeric: tabular-nums; } .tip i.old { border-color: #7fb4dc; } .tip i.new { border-color: #ff7a55; } .tip i.third { border-color: #ffd34d; }
 
+/* station 2 and 3 */
+.lab-ramp { padding-bottom: 10px; } .lab-ramp p { font-weight: 600; display: flex; justify-content: space-between; } .lab-ramp i { display: block !important; width: 100% !important; height: 12px !important; border: 0 !important; margin: 5px 0 3px; } .lab-ramp p + i + p { font-size: 13px; font-weight: 500; color: #46513f; }
+.lab-more-d { border-top: 1px solid #c3c8ba; padding-top: 8px; } .lab-more-d summary { font-weight: 600; cursor: pointer; min-height: 28px; } .lab-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; } .lab-table :is(th, td) { padding: 4px 0; border-top: 1px solid #d2d6ca; text-align: right; font-weight: 600; } .lab-table th { text-align: left; font-weight: 500; } .lab-table thead :is(th, td) { border: 0; font-weight: 500; color: #46513f; }
+
+.tick.flat { width: 4px; height: 20px; margin-left: -2px; border: 0; border-radius: 0; background: var(--deep); } .grounded .tick.flat { background: #fff; }
+.lab-h { font-weight: 600; } .lab-bars { padding: 4px 0 8px !important; font-size: 13.5px; } .lab-bars li { display: grid; grid-template-columns: 104px 1fr 48px; align-items: center; gap: 8px; padding: 2px 0; } .lab-side .lab-bars i { width: var(--w); height: 12px; border: 0; background: #59664f; border-radius: 0 3px 3px 0; } .lab-bars b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lab-modes { display: grid; gap: 4px; margin: 6px 0 12px; } .lab-modes button { display: flex; justify-content: space-between; min-height: 38px; align-items: center; padding: 0 12px; border: 0; background: #fff; color: var(--deep); font-weight: 500; } .lab-modes button[aria-pressed=true] { background: var(--primer); }
+.lab-probe { min-height: 1.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lab-row { margin-top: 8px; justify-content: flex-end; } .lab-sel { margin-right: auto; } .lab-sel select { font: inherit; font-weight: 600; height: 40px; margin-left: 8px; border: 1px solid #a9ae9f; background: #fff; color: var(--deep); padding: 0 8px; }
+
 .lab-tray { padding-top: 12px; } .lab-dials { display: flex; align-items: end; gap: 24px; } .lab-dials ul { flex: 1; min-width: 0; } .lab-dials .fix { flex: none; background: #fff; } .lab-dials output { white-space: nowrap; }
 .foil-top { display: flex; align-items: stretch; gap: 20px; margin-bottom: 10px; } .foil-lib { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 .foil-lib button { flex: none; width: 118px; padding: 5px 8px 4px; border: 0; background: #fff; color: var(--deep); font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; } .foil-lib button:hover { background: #fbfbe6; } .foil-lib svg { display: block; width: 100%; height: 27px; } .foil-lib path { fill: #59664f; } .foil-lib [aria-pressed=true] { background: var(--primer); } .foil-lib [aria-pressed=true] path { fill: var(--deep); }
@@ -34,6 +44,6 @@
   .lab .tag-card { top: 110px; } .lab .tag-card .t-read { display: none; } .lab .tag-act { margin-top: 8px; }
   .lab-side { display: none; } .lab.charts .lab-side { display: block; left: 10px; right: 10px; top: 110px; width: auto; max-height: none; bottom: 176px; z-index: 3; }
   .lab-more { display: block; position: absolute; right: 10px; bottom: 176px; z-index: 4; height: 40px; } .lab-more[aria-expanded=true] { background: var(--deep); color: #fff; }
-  .foil-own { display: none; } .foil-lib button { width: 104px; } .lab-dials { gap: 12px; overflow-x: auto; align-items: center; } .lab-dials ul { flex: none; overflow: visible; }
+  .lab-row { justify-content: flex-start; } .foil-own { display: none; } .foil-lib button { width: 104px; } .lab-dials { gap: 12px; overflow-x: auto; align-items: center; } .lab-dials ul { flex: none; overflow: visible; }
 }
 @media (max-width: 520px) { .hangar .brand h1 { display: none; } .hangar .brand .mark { display: block; } .hangar .brand { padding: 7px 10px; } }

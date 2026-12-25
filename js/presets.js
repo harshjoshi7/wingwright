@@ -43,7 +43,7 @@
       powerSL: 134000, propDiam: 1.93, propPitch: 1.524, propRpm: 2700, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 274,
       dihedralDeg: 1.73, tailIncDeg: -1.8, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
-      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 135, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 184, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
     trainer2: {
       name: 'Two-seat high-wing trainer (C152-class)',
@@ -79,7 +79,7 @@
       powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 265,
       dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
-      stMat: 'carbon', stSkin: 0.5, stWeb: 0.6, stCap: 3700, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'carbon', stSkin: 0.5, stWeb: 0.57, stCap: 3724, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
     tourer: {
       name: 'Fast retractable tourer (illustrative)',
@@ -97,7 +97,7 @@
       powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
-      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 820, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 875, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
   };
   // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).

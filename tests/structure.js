@@ -31,8 +31,8 @@ near('first bending frequency, beam theory', S.modes(M, { m }, 3)[0].hz, 1.8751 
 
 // 4. The presets: strong enough for their own flight envelope, free of flutter to 1.2 times dive speed (CS 23.629)
 for (const [key, ac] of Object.entries(P)) {
-  const q = W.analyse(ac), lat = X.lattice(ac, q), st = X.structure(ac, q), e = X.envelope(ac, q, lat, st), u = Math.min(...e.map((k) => k.res.ultimate)), y = Math.min(...e.map((k) => k.res.yield)), d = X.dynamics(ac, lat, st, 2 * q.vn.vd), b = X.breaking(ac, lat, st, q.vn.va, 1, 5);
-  ok(`${key}: carries 1.5 times every limit load`, u >= 1.5 && y >= 1, `reserve ${u.toFixed(2)}, both wings ${(2 * st.mass.total).toFixed(0)} kg`);
+  const q = W.analyse(ac), lat = X.lattice(ac, q), st = X.structure(ac, q), e = X.corners(q).map((k) => X.loadCase(ac, lat, st, k.V, 1.5 * k.n)), u = Math.min(...e.map((k) => k.res.ultimate)), y = 1.5 * Math.min(...e.map((k) => k.res.yield)), d = X.dynamics(ac, lat, st, 2 * q.vn.vd), b = X.breaking(ac, lat, st, q.vn.va, 1, 5);
+  ok(`${key}: carries 1.5 times every limit load`, u >= 1 && y >= 1, `reserve ${u.toFixed(2)} at that load, both wings ${(2 * st.mass.total).toFixed(0)} kg`);
   ok(`${key}: no flutter below 1.2 times dive speed`, !(Math.min(d.vf || 1e9, d.vd || 1e9) < 1.2 * q.vn.vd), d.vf ? `${d.vf.toFixed(0)} m/s, dive speed ${q.vn.vd.toFixed(0)}` : 'none found up to twice dive speed');
   near(`${key}: breaking load agrees with the reserve`, X.loadCase(ac, lat, st, q.vn.va, b.n).res.ultimate, 1, 0.03);
 }

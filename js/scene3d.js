@@ -310,7 +310,7 @@ function buildAircraft(a, res, opts) {
     colors.push(ramp(llt.sectionCl(alpha, Math.min(st.eta, 0.98)) / a.clmax));
   }
   const lift = opts.liftMode !== 'off';
-  add(new THREE.Mesh(liftingSurface(wingLoop(a, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat));
+  const wingParts = [add(new THREE.Mesh(liftingSurface(wingLoop(a, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat))];
   // flap / aileron hinge lines on the upper surface
   const af = WW.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 }, foil = WW.parseFoil(a.foil);
   const upper = (u) => {
@@ -328,10 +328,10 @@ function buildAircraft(a, res, opts) {
   [1, -1].forEach((sd) => {
     const segs = [];
     for (let k = 0; k <= 20; k++) segs.push(onWing(sd * (sRoot + (sAil - sRoot) * k / 20), 0.74));
-    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(segs), hingeMat));
+    const l1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(segs), hingeMat); grp.add(l1); wingParts.push(l1);
     const cut = [];
     for (let k = 0; k <= 6; k++) cut.push(onWing(sd * sFlap, 0.74 + 0.26 * k / 6));
-    grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cut), hingeMat));
+    const l2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cut), hingeMat); grp.add(l2); wingParts.push(l2);
   });
 
   // tailplane (symmetric section, rounded-off tips)
@@ -394,11 +394,23 @@ function buildAircraft(a, res, opts) {
   // aerofoil-section wing struts
   if (a.struts && a.wingMount !== 'low') {
     const zs = a.xWing + 0.12;
-    [-1, 1].forEach((sd) => add(rod([sd * S.hwZ(zs) * 0.95, S.botZ(zs) + 0.14, zs],
-      [sd * 0.47 * a.span / 2, Lo.wingY + 0.47 * a.span / 2 * Math.tan(dihedral) - 0.01, a.xWing], 0.065, surfMat, 0.35)));
+    [-1, 1].forEach((sd) => wingParts.push(add(rod([sd * S.hwZ(zs) * 0.95, S.botZ(zs) + 0.14, zs],
+      [sd * 0.47 * a.span / 2, Lo.wingY + 0.47 * a.span / 2 * Math.tan(dihedral) - 0.01, a.xWing], 0.065, surfMat, 0.35))));
   }
   grp.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
-  return { grp, Lo, prop };
+  /*
+   * Points on the skin for the test lab: s metres along the span (or up the fin), u along the chord, side 1 = upper
+   * (starboard on the fin), off metres clear of the surface.
+   */
+  const symmetric = (tc) => (u) => 5 * tc * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
+  const lower = (u) => (foil ? window.WWAirfoil.surface(foil.k, u, -1) : upper(u) - 2 * symmetric(af.t)(u));
+  const between = (list, s) => { let i = 0; while (i < list.length - 2 && s > list[i + 1].s) i++; const p = list[i], q = list[i + 1], f = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s))), m = (k) => p[k] + f * (q[k] - p[k]); return { chord: m('chord'), zLE: m('zLE'), h: m('h') }; };
+  const skin = {
+    wing(s, u, side, off) { const st = station(s), c = st.chord, th = st.twist, uq = (u - 0.25) * c, vv = (side > 0 ? upper(u) : lower(u)) * c + side * off; return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), a.xWing + uq * Math.cos(th) + vv * Math.sin(th)); },
+    tail(s, u, side, off) { const st = between(hst, s); return new THREE.Vector3(s, st.h + side * (symmetric(a.hTc)(u) * st.chord + off), st.zLE + u * st.chord); },
+    fin(s, u, side, off) { const st = between(vst, s); return new THREE.Vector3(side * (symmetric(a.vTc)(u) * st.chord + off), Lo.finBase + s, st.zLE + u * st.chord); },
+  };
+  return { grp, Lo, prop, wingParts, skin };
 }
 
 /** Dashed outline of the baseline aircraft (planform, tail, fin, fuselage plan and side). */

@@ -280,7 +280,7 @@
       if (t.cs < 1 && cl > 0) { const top = t.clmax / t.cs, u = Math.min(1, cl / top); cl *= 1 - (1 - t.cs) * Math.pow(u, 4); }
       return { cl, cd, cm };
     };
-    return (i, a) => { const m = mine[i], p = read(m.A, a), q = read(m.B, a), f = m.f; return { cl: p.cl + f * (q.cl - p.cl), cd: p.cd + f * (q.cd - p.cd), cm: p.cm + f * (q.cm - p.cm), alphaL0: m.A.alphaL0 + f * (m.B.alphaL0 - m.A.alphaL0), stalled: a > m.A.aStall + f * (m.B.aStall - m.A.aStall) }; };
+    return (i, a) => { const m = mine[i], p = read(m.A, a), q = read(m.B, a), f = m.f; return { cl: p.cl + f * (q.cl - p.cl), cd: p.cd + f * (q.cd - p.cd), cm: p.cm + f * (q.cm - p.cm), alphaL0: m.A.alphaL0 + f * (m.B.alphaL0 - m.A.alphaL0), aStall: m.A.aStall + f * (m.B.aStall - m.A.aStall), stalled: a > m.A.aStall + f * (m.B.aStall - m.A.aStall) }; };
   }
 
   const API = { surfacesOf, create, ofAircraft, derivatives, trim, sections, camberSlope, fuselage, FLAP };
