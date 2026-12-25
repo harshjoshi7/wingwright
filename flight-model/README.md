@@ -9,13 +9,16 @@ terrain, from real runways. The flight model is verified against exact solutions
 independent textbook linear model.
 
 - **Fly it:** pick a place, a time of day and the weather in a start menu that lies over the live scenery, then
-  take off, land or watch the autopilot land. A browser simulator (Three.js) with streamed satellite imagery and elevation,
+  take off, land or watch the autopilot land. A browser simulator (Three.js) with fields, woods, rivers and buildings from open satellite and map data,
   real runway layouts from OurAirports, a physically based sky with a real sun position, cumulus
   clouds, wind and turbulence, runway lights and working PAPI. Keyboard, mouse-yoke or gamepad;
   a full cockpit with working dials, moving control wheels and a radio stack that shows the live settings;
   chase, tower and orbit cameras; a landing score out of 100 (aiming point 40, soft touch 40, straight
   roll-out 20) with your best kept for every airport;
   and a CSV flight recorder.
+- **Steering help:** on by default, switched off with T. The stick asks for a pitch or roll rate and the aircraft keeps its
+  attitude when you let go. It stays below the stall angle, holds the runway line and softens the touchdown.
+- **Three kinds of aircraft:** the Navion, the C-101 jet, or your own Wingwright design.
 - **Let it fly itself:** a classical flight control system (yaw damper, attitude hold, HDG,
   ALT, autothrottle, flight director) and a crosswind ILS autoland: press **3 mile final**,
   then **Fly the ILS**, and it flies the approach, flare, decrab, touchdown and rollout hands-off.
@@ -28,10 +31,10 @@ independent textbook linear model.
   of the Python code, and automated checks show they reproduce the Python trajectories, open
   and closed loop.
 
-The aircraft is the North American Navion, a four-seat general-aviation aircraft, using the
+The aircraft in the Python model is the North American Navion, a four-seat general-aviation aircraft, using the
 stability derivatives published in Nelson's *Flight Stability and Automatic Control*.
 
-![Three nm final to runway 08 at Innsbruck](results/simulator_innsbruck.png)
+![Three nm final to runway 08 at Innsbruck](results/simulator_innsbruck.jpg)
 
 ## Quick start
 
@@ -56,7 +59,7 @@ opening the file directly:
 
 Then open http://127.0.0.1:8767/fly/ in Edge or Chrome. The live version is at
 https://harshjoshi7.github.io/wingwright/fly/.
-Internet access is needed for the map tiles. Without satellite pictures the ground is coloured from the height data. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
+The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper Esri photos are laid on top. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
 
@@ -368,7 +371,7 @@ turbulence is translational Dryden at the centre of gravity with quasi-steady ae
 
 ## Interactive simulator
 
-![Take-off from Innsbruck](results/simulator_takeoff.png)
+![Take-off from Innsbruck](results/simulator_takeoff.jpg)
 
 ### What is added for piloted flight
 
@@ -393,23 +396,41 @@ where the linear model stops being credible.
 
 [Wingwright](https://harshjoshi7.github.io/wingwright/) has a *Fly this design* button that opens this simulator with the user's own aircraft. The aircraft is in the link (`#design=...`); `fly/js/design.js` range-checks every number and refuses damaged or implausible links. Without a design the simulator is the Navion, unchanged.
 
-What a design brings: mass, inertias and all derivatives (Wingwright's textbook estimates), a drag polar, full-throttle thrust against speed and density from a blade-element propeller, wheel positions and dimensions for the 3D model. What is **assumed** here:
+What a design brings: mass and inertias, the stability derivatives from Wingwright's panel model, the breaking loads, bending and flutter speed from its finite-element wing, a drag polar, flap lift and drag, full-throttle thrust against speed and density from a blade-element propeller, wheel positions and dimensions for the 3D model. What is **assumed** here:
 
 - *Stall.* The wing stalls at the angle where trimmed lift reaches Wingwright's C_L,max. Beyond it, over 8°, lift and drag blend into flat-plate values (1.1 sin 2α, 1.6 sin² α) and roll damping falls to 20 %. The shape after the stall is not predicted by Wingwright; there is no spin model. The Navion keeps its linear model.
 - *Autopilot.* The Navion gains, scaled by control effectiveness and thrust-to-weight, plus an aileron-with-rudder crossfeed for wings-low crosswind landings (zero for the Navion).
-- *Gear and controls.* Navion struts scaled with weight; travel 28° elevator, 20° aileron, 16° rudder. No flaps and no ground effect.
+- *Gear and controls.* Navion struts scaled with weight; travel 28° elevator, 20° aileron, 16° rudder.
+- *Ground effect.* Induced drag falls near the ground by (16h/b)²/(1 + (16h/b)²), as in Wingwright's take-off run.
+- *Losing a wing.* Past the breaking load, or after a warning above the flutter speed, one outer wing comes off: half the lift goes and the aircraft rolls. What follows is drawn from assumed numbers.
+
+### Flying the C-101
+
+`fly/#aircraft=c101` loads the CASA C-101EB, a jet trainer. [`tools/c101.js`](../tools/c101.js) builds its data file from published figures (size, thrust, top speed, stall speeds, load limits) and from Wingwright's analysis (stability, wing strength), and lists the assumptions, among them the airfoil, the centre of gravity and how thrust falls with height. The engine follows the lever with a delay, drag rises near Mach 0.76, and there is a speed brake. The 3D models are from OpenC101 under the [AGPL 3.0](../fly/aircraft/c101/README.md).
+
+### Flight tests
 
 The settings show a flight-test card: take-off roll, stall speed, best climb (from energy height over 10 s) and level top speed, predicted and flown. Both sides share the same aerodynamic data, so agreement means the design flies as calculated; it does not validate Wingwright's estimates against a real aircraft.
 
-`node tests/js/check_design.mjs` flies seven designs headless (Wingwright's four presets, a long-wing and a low-power C172S, and a small-tail tourer) through take-off, stall and recovery, climb, top speed, altitude and heading hold, and autoland in calm air and a 5 m/s crosswind:
+`node tests/js/check_design.mjs` flies seven designs headless (Wingwright's four presets, a long-wing and a low-power C172S, and a small-tail tourer) and the C-101 through take-off, stall and recovery, climb, top speed, altitude and heading hold, and autoland in calm air and a 5 m/s crosswind:
 
-| Quantity | Flown against Wingwright, seven designs |
+| Quantity | Flown against the prediction, all eight |
 |---|---|
 | 1 g stall speed | within 1 % |
 | Level top speed at 1,000 m | within 1 % |
 | Best climb | within 5 % |
-| Take-off roll, flaps up | within 12 % (depends on rotation technique) |
-| Autoland | sink rate below 150 ft/min; touchdown within 5 m of the centreline in the crosswind |
+| Take-off roll, flaps up | within 13 % (depends on rotation technique) |
+| Autoland | sink rate below 150 ft/min; touchdown within 6 m of the centreline in the crosswind |
+
+It also breaks the wings of three designs in flight, up and down, at the calculated load.
+
+`node tests/js/check_flying.mjs` lets a simulated beginner fly the Navion, the seven designs and the C-101 through the page's own flight code: take-offs and landings in light wind and in 14 to 20 kt with moderate turbulence, a climbing turn, random keys for a minute, a dead engine, and the steering help switched off.
+
+| Beginner, nine aircraft | Result |
+|---|---|
+| Landings in light wind | 45 of 45, hardest 465 ft/min |
+| Landings in 14 to 20 kt with moderate turbulence | 74 of 81, the others too hard |
+| Closest to the stall with steering help, random keys | 0.7° below the stall angle |
 
 ### Browser model vs Python model
 
@@ -438,18 +459,19 @@ Derived from the assumed engine (information only): maximum level speed at sea l
 | Item | Source | Notes |
 |---|---|---|
 | Runways | [OurAirports](https://ourairports.com/data/) `runways.csv` (public domain), retrieved 10 Dec 2026 | Threshold coordinates, elevations, true headings, width and displaced thresholds for LOWI, KSFO (10R/28L), LXGB, NZQN and EGLC |
-| Elevation | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (open data; sources include SRTM, GMTED2010, NED and ETOPO1) | Terrarium PNG encoding. Sea level is clamped at 0 m (no bathymetry). The terrain is blended to the runway elevation within 300 m of the strip |
-| Imagery | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
-| Sky | Preetham analytic sky model (three.js `Sky`), sun position from date, latitude and local solar time | Sun position accurate to about 1 deg |
+| Fields, roads, water, buildings, trees | [Sentinel-2](https://registry.opendata.aws/sentinel-2-l2a-cogs/) pictures, [Overture Maps](https://overturemaps.org/), ESA WorldCover | Made by `tools/build_scenery.py`; licences in [`fly/scenery/LICENCE.md`](../fly/scenery/LICENCE.md) |
+| Elevation | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (open data; sources include SRTM, GMTED2010, NED and ETOPO1) | Stored in `height.bin` for each airport. Sea level is clamped at 0 m (no bathymetry). The terrain is blended to the runway elevation within 300 m of the strip |
+| Close-up photos, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
+| Sky | Own colour model that follows the height of the sun (`fly/js/sky.js`), sun position from date, latitude and local solar time | Sun position accurate to about 1 deg |
 | Runway markings, lights, PAPI | Drawn by the app to the ICAO Annex 14 layout (simplified). PAPI units are set at 2.50, 2.83, 3.17 and 3.50 deg | |
 
-Terrain streams as a quadtree of Web-Mercator tiles (zoom 9 to 17) refined around the camera,
+The ground is a quadtree of Web-Mercator tiles (zoom 9 to 17) refined around the camera,
 with skirts to hide cracks. Positions use a local flat-Earth frame about the runway midpoint
 (sinusoidal projection; distortion below 1% within the 80 km scenery). Earth curvature is drawn
 as a d^2/2R drop so the horizon looks right. The flight model reads ground height from the
 same vertex grids that are drawn, so the wheels touch what you see.
 
-![Queenstown, Lake Wakatipu](results/simulator_queenstown.png)
+![Queenstown, Lake Wakatipu](results/simulator_queenstown.jpg)
 
 ## Limitations
 
@@ -476,17 +498,15 @@ same vertex grids that are drawn, so the wheels touch what you see.
   limit, so stronger crosswinds would need a different decrab strategy. In light turbulence
   the retuned flare meets the 1.5 m/s spec in 131 of 150 Monte Carlo runs (82 % on seeds not used
   for tuning); moderate turbulence still gives hard landings and severe turbulence can crash it. The flight director and FMA are simplified, not a certified layout.
-- No engine or actuator dynamics; no propeller torque, P-factor or slipstream; no flaps; the
-  gear has no effect on drag.
+- No actuator dynamics, and no engine dynamics except on the C-101; no propeller torque, P-factor or slipstream; the
+  gear has no effect on drag. The Navion has no flaps because its data has none.
 - Flat, non-rotating Earth (fine for these short, low-speed flights).
 - The simulator's terrain is as accurate as the open elevation data (roughly 30 m resolution
   in most places). Away from the runway, ground contact uses the drawn mesh, which is coarser
   far from the camera.
-- The simulator needs an internet connection for map tiles and Three.js. Where terrain below
-  the aircraft has not loaded yet (or the elevation service is down), the height-above-ground window shows
-  "--" and the flight model has no ground to touch away from the runway; it never invents a
-  flat surface. The camera and shadow fall back to the runway elevation.
-- Single aircraft and flight condition. Adding another aircraft means adding one data block in
+- The scenery reaches 61 km from each airport. Until its heights have loaded, the height-above-ground window shows "--"
+  and there is no ground to touch away from the runway.
+- Python model: single aircraft and flight condition. Adding another aircraft means adding one data block in
   `sixdof/aircraft.py`.
 
 ## Project layout
@@ -507,21 +527,25 @@ run_montecarlo.py      autoland Monte Carlo study -> results/montecarlo_autoland
 ../fly/js/physics.js       browser flight model (port of sixdof/ + engine, gear, wind)
 ../fly/js/autopilot.js     browser flight control system (port of sixdof/autopilot.py)
 ../fly/js/turbulence.js    browser turbulence and wind shear (port of sixdof/turbulence.py)
-../fly/js/terrain.js       streamed elevation + imagery quadtree
+../fly/js/terrain.js       ground quadtree with stored heights and pictures
 ../fly/js/runway.js        runway geometry, markings, lights, PAPI, terrain flattening
 ../fly/js/sky.js           sky, sun, clouds
 ../fly/js/aircraft3d.js    Navion 3D model with moving control surfaces
 ../fly/js/cockpit.js       the cabin seen from the pilot's seat
 ../fly/js/hud.js           six dials, messages, autopilot lights, flight director
+../fly/js/flight.js        one flight: resets, wind, touchdown, crash, breaking wing
+../fly/js/assist.js        steering help
+../fly/js/design.js        reads a Wingwright design or a ready aircraft
+../fly/js/jet.js           C-101 model, moving parts and cockpit instruments
 ../fly/js/controls.js      keyboard, mouse-yoke, gamepad and touch input
 ../fly/replay.html     replay viewer for the validated Python scenarios
 tests/js/check_model.mjs  browser model vs Python model
-tests/js/check_design.mjs Wingwright designs flown headless
+tests/js/check_design.mjs Wingwright designs and the C-101 flown headless
+tests/js/check_flying.mjs a simulated beginner flies every aircraft (tests/js/pilot.mjs)
 pyproject.toml         package metadata (pip install -e .) and pytest settings
 ../.github/workflows/ci.yml  runs these checks and the Wingwright ones on push and pull request
 ```
 
 ## Licence
 
-MIT, see [LICENSE](../LICENSE). It does not cover the satellite imagery (Esri and partners) that the simulator loads and
-that appears in the preview picture. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`fly/fonts/`).
+MIT, see [LICENSE](../LICENSE). It does not cover the scenery in `fly/scenery/`, the C-101 models in `fly/aircraft/c101/` or the Esri photos that the simulator loads when online. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`fly/fonts/`).

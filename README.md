@@ -1,24 +1,25 @@
 # Wingwright
 
-Design a light aircraft in the browser, then fly it. Pull on the wings, tail and propeller in the hangar, see at once how stall speed, climb, range and stability change, and take the result up in a six-degree-of-freedom flight simulator over real terrain.
+Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off.
 
-**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)**
+**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Fly the C-101 jet](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c101)**
 
 ![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
-It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view. All calculations run in the page.
+It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view; the simulator has its own copy, r170. All calculations run in the page.
 
 ## How it fits together
 
 | Part | What it does | Where |
 |---|---|---|
 | Hangar and engineering bench | Shape the aircraft, compare it with the original and run six test jobs | [`index.html`](index.html), [`js/`](js/), [`css/`](css/) |
-| Flight simulator | Fly the design, or a Navion, from real runways with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
+| Test lab | Airfoil in a smoke tunnel, air loads on the whole aircraft, wing structure loaded until it breaks | [`js/lab*.js`](js/), [`js/airfoil.js`](js/airfoil.js), [`js/lattice.js`](js/lattice.js), [`js/structure.js`](js/structure.js) |
+| Flight simulator | Fly the design, a C-101 jet or a Navion from real runways, with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
 | Flight model in Python | The reference the simulator is checked against, with validation and a 150-run autoland study | [`flight-model/`](flight-model/README.md) |
 
-**Fly this design** passes the mass, inertias, stability derivatives, propeller thrust and dimensions to the simulator. The simulator shows Wingwright's predictions next to what you measure in flight, and **Edit in Wingwright** brings you back with the same design.
+**Fly this design** passes the mass, inertias, stability derivatives, propeller thrust, wing strength and dimensions to the simulator. The simulator shows Wingwright's predictions next to what you measure in flight, and **Edit in Wingwright** brings you back with the same design.
 
-![The simulator on a three-mile final to runway 08 at Innsbruck](flight-model/results/simulator_innsbruck.png)
+![The simulator on a three-mile final to runway 08 at Innsbruck](flight-model/results/simulator_innsbruck.jpg)
 
 ## The hangar
 
@@ -46,6 +47,51 @@ The tag is primer green while the aircraft is fit to fly. It turns red and says 
 ![Smoke lines curling around the wingtips](docs/smoke.jpg)
 
 What is a game rule and what is calculated: the aircraft results come from the physics described below, with no changes for the game. Workshop hours, medal limits and the budget for each job are my own rules. The Courchevel runway slopes 18.6 %, but the model has no slope, so it is flat here. The smoke does not separate from the wing after the stall.
+
+## The test lab
+
+Switch to **Test lab** at the top. It has three stations, and all of them work on the aircraft you have in the hangar.
+
+### Airfoil
+
+![An airfoil in the smoke tunnel with its lift and drag curves](docs/lab-airfoil.jpg)
+
+Drag points on the outline to reshape the airfoil, turn it in the flow, or load another one: 14 are built in, any NACA four-digit code works, and you can open a `.dat` file. Lift, drag, pitching moment and the point where the flow turns turbulent follow at once. **Put it on the wing** gives the airfoil to the aircraft.
+
+### Whole aircraft
+
+![Pressure on the wing and tail, lift arrows along the span, and the lift and drag curves](docs/lab-aircraft.jpg)
+
+Colours show the pressure on wing, tailplane and fin, and arrows show the lift along the span. Change the angle of attack, sideslip, aileron, twist and taper, or slow down and watch where the stall starts. The station also lists the stability derivatives the simulator uses.
+
+### Wing structure
+
+![The wing under 5.2 g, coloured by how much of its strength each part uses](docs/lab-structure.jpg)
+
+Set the skin, spars, ribs, strut and material, then pull. The colours show how much of its strength each part uses, and **Pull until it breaks** loads the wing until something gives way. **Size it** finds the lightest skin, webs and caps that carry one and a half times the largest load in service. The vibration view plays the wing's modes and shows the speed at which they flutter.
+
+| Station | Method | Checked against |
+|---|---|---|
+| Airfoil | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) by Peter Sharpe, a neural network trained on XFOIL, rewritten in JavaScript. Smoke lines from a source and vortex panel method | The Python package at 240 points: lift coefficient within 0.003. NACA 2412: zero-lift angle −2.2° (tunnel −2.0°), pitching moment −0.053 (tunnel −0.047) |
+| Whole aircraft | Vortex lattice of wing, tailplane and fin with the airfoil curves on top for drag and stall, as in AVL and XFLR5. Fuselage by slender-body theory | Bertin and Smith's swept wing within 0.2 %. Eleven Cessna 172 derivatives from the UIUC flight-dynamics model: lift slope, elevator and pitch damping within 5 %, the others within 17 % |
+| Wing structure | Finite elements: 4-node panels for skin, webs and ribs, rods for caps, stringers and strut. Yield, stringer buckling, skin that wrinkles and passes its load on. Flutter by strip theory with unsteady lift | Beam theory within 3 %. Flutter of the Goland wing: 137.4 m/s against 137.2 |
+
+Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, and it covers the wing only. The wing structures of the four starting aircraft are sized by this program; they are not the makers' own.
+
+## The simulator
+
+![The C-101 on approach over the Inn valley](docs/c101.jpg)
+
+- **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper Esri photos are laid on top.
+- **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
+- **Wing strength:** the wing breaks at the load the test lab calculated. **Try to break the wing** in the settings starts you high enough to do it.
+- **C-101 jet:** a Spanish jet trainer, ready to fly, with its cockpit instruments, flaps, landing gear and speed brake working.
+
+![The C-101 cockpit in flight](docs/c101-cockpit.jpg)
+
+The C-101 flies on published figures for size, thrust, top speed, stall speed and load limits, and on this project's own analysis for stability and wing strength. [`tools/c101.js`](tools/c101.js) lists every source and every assumption. Its 3D models come from [OpenC101](https://github.com/flt-acdesign/OpenC101) and have [their own licence](fly/aircraft/c101/README.md).
+
+A simulated beginner tests the flying: [`check_flying.mjs`](flight-model/tests/js/check_flying.mjs) sends nine aircraft through take-offs, turns and landings in light wind, 14 to 20 kt with moderate turbulence, random key presses and a dead engine. In light wind all 45 landings succeed. In the rough air 74 of 81 do; the rest touch down too hard.
 
 ## The engineering bench
 
@@ -209,7 +255,7 @@ Passing these checks shows that the equations are implemented correctly and that
 - Trim assumes the thrust line passes through the CG and neglects the fuselage pitching moment and flap pitching moment; the tail incidence and elevator chord are assumed. The trim and stall calculations use the take-off CG throughout the flight.
 - Dynamic stability is linear, controls fixed, at the cruise condition only. The mode animations show each mode on its own (a pure eigenvector solution), not the mixed response to a real disturbance; the free-response chart shows that. Derivatives are textbook estimates; propeller effects (normal force, slipstream), I_xz, control-free (stick-free) behaviour and aeroelasticity are not modelled. The default radii of gyration come from one Cessna 172 dataset and are applied to every preset; enter better ones when known.
 - The neutral point leaves out the fuselage, nacelle and propeller contributions, which usually move it forward by several % MAC. The static margin shown is therefore optimistic.
-- Only the wing's weight reacts to a modification, through a statistical equation, not a structural calculation. It was fitted to general-aviation aircraft as a group: it does not know about the C172's wing strut and does not include stiffness or flutter, so treat it as a rough estimate, least reliable for large span changes. It puts the C172S wing at 145 kg; I found no published wing weight to check that against. The added mass is placed on the wing, but the original wing's mass stays in the entered empty CG when the wing is moved. Tail, fuselage, engine and propeller changes still need their mass and CG entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for, but structural strength is not checked.
+- Only the wing's weight reacts to a modification, through a statistical equation, not a structural calculation. It was fitted to general-aviation aircraft as a group: it does not know about the C172's wing strut and does not include stiffness or flutter, so treat it as a rough estimate, least reliable for large span changes. The test lab calculates the wing's structural weight separately and does not feed it back into the empty mass. It puts the C172S wing at 145 kg; I found no published wing weight to check that against. The added mass is placed on the wing, but the original wing's mass stays in the entered empty CG when the wing is moved. Tail, fuselage, engine and propeller changes still need their mass and CG entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for; the test lab checks the wing against them. Tail, fuselage and engine mount are not checked.
 - The propeller blade section, chord distribution and constant-pitch twist are generic. Only the chord and zero-lift angle are calibrated, and only for the C172S. Compressibility and the effect of the propeller slipstream on the airframe are not modelled. Engine power ignores mixture setting and temperature deviation.
 - Climb is computed with level-flight drag plus trim. Extra cooling drag and slipstream effects in the climb are not modelled, which is probably why climb rates still come out high.
 - Only still-air ISA conditions are covered: no wind, runway slope, temperature deviation, turns or soft-field surfaces. Take-off and landing are short-field technique at the aircraft mass entered, on a dry paved runway; the flap settings (10° take-off, 30° landing), flap chord and span, and the wing height above the runway are fixed assumptions, not inputs. The V-n diagram is for the normal category at sea level; negative C_L,max is an assumed −0.6 × clean C_L,max.
@@ -223,18 +269,28 @@ Serve the folder with any static web server (for example `npx serve .` or `pytho
 node tests/validate.js
 node tests/missions.js
 node tests/flysim.js
+node tests/airfoil.js
+node tests/flow2d.js
+node tests/lattice.js
+node tests/structure.js
+node flight-model/tests/js/check_design.mjs
+node flight-model/tests/js/check_flying.mjs
 ```
+
+The last one takes about five minutes; add an aircraft's name, for example `c101`, to test only that one.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js` and `js/structure.js` the analyses behind them, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 
 Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a blade-element propeller calibrated against the Cessna 172S handbook, and baseline-versus-modified comparison.
 
+The airfoil analysis is [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) by Peter Sharpe ([MIT licence](vendor/LICENSE-NeuralFoil.txt)). The test lab takes ideas from [XFLR5](https://www.xflr5.tech/) and [OpenJFEM](https://github.com/flt-acdesign/OpenJFEM_2026_12_08), and the simulator from [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4); no code of theirs is used. The C-101 models are from [OpenC101](https://github.com/flt-acdesign/OpenC101).
+
 3D rendering uses [three.js](https://github.com/mrdoob/three.js) (MIT licence, copyright the three.js authors).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). three.js keeps its own MIT licence in `vendor/three/LICENSE`, and the Saira font its SIL Open Font Licence in `fonts/LICENSE-Saira.txt`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
+MIT, see [LICENSE](LICENSE), with two exceptions: the C-101 models in [`fly/aircraft/c101/`](fly/aircraft/c101/README.md) are under the GNU AGPL 3.0, and the scenery in [`fly/scenery/`](fly/scenery/LICENCE.md) keeps the terms of its sources. three.js keeps its own MIT licence in `vendor/three/LICENSE`, and the Saira font its SIL Open Font Licence in `fonts/LICENSE-Saira.txt`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.

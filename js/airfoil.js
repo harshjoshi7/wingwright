@@ -1,7 +1,7 @@
 /*
  * Airfoil analysis: lift, drag, pitching moment, transition and boundary layer of any airfoil shape.
  *
- * The aerodynamics come from NeuralFoil (Peter Sharpe, MIT licence, arXiv 2503.16323), a neural network trained
+ * The aerodynamics come from NeuralFoil (Peter Sharpe, vendor/LICENSE-NeuralFoil.txt, arXiv 2503.16323), a neural network trained
  * on XFOIL. This file is a plain JavaScript version of its evaluation; js/airfoil-net.bin holds the weights of
  * its "large" network (tools/build_airfoils.py). tests/airfoil.js compares it with the Python package.
  *

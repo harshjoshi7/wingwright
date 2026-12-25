@@ -115,7 +115,7 @@ function resetOnApproach() {
 }
 function resetOnWingTest() {
   if (!design?.strength) return;
-  S.startWingTest(input); setAssist(false);
+  S.startWingTest(input); setAssist(false); S.gearUp = !S.fixedGear;
   afterReset("Break the wing", `${hud.touch ? "Drag the stick all the way down" : "Hold Shift and S together"} for a full pull. The structure should give way at ${design.strength.breaks[0].toFixed(1)} g`);
 }
 function afterReset(msg, sub) {
