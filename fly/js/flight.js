@@ -60,10 +60,18 @@ export class Flight {
     const aim = this.strip.aimPoint(this.end), hdg = this.course(), d = 5556, h = aim.h + d * Math.tan(3 * D2R) + 2;
     this.flapLever = AC.flaps ? 2 : 0; this.flap = FLAPS[this.flapLever];
     const V = this.design ? tas(1.365 * this.vStall(), h) : 75 * KT, w = this.wf.mean(h - aim.h);
-    // fly along the runway course: the nose points into the wind by the drift angle
-    const drift = Math.asin(Math.max(-0.5, Math.min(0.5, (w[0] * Math.sin(hdg) - w[1] * Math.cos(hdg)) / V)));
+    this.startLevel(inp, aim.N - d * Math.cos(hdg), aim.E - d * Math.sin(hdg), h, V, w);
+  }
+  /** Over the airport at the height and speed the design is made for, trimmed; false when it cannot hold that speed there. */
+  startAtCruise(inp) {
+    const c = this.design.cruise, h = Math.max(c.h, this.strip.hA + 300), th = this.strip.threshold(this.end); this.flapLever = this.flap = 0;
+    this.startLevel(inp, th.N, th.E, h, c.V, this.wf.mean(h - this.strip.hA)); return inp.throttle < 1;
+  }
+  /** Trimmed level flight along the runway course at true airspeed V in the wind w: the nose points into the wind by the drift angle. */
+  startLevel(inp, N, E, h, V, w) {
+    const hdg = this.course(), drift = Math.asin(Math.max(-0.5, Math.min(0.5, (w[0] * Math.sin(hdg) - w[1] * Math.cos(hdg)) / V)));
     const tr = trimLevel(V, h, hdg + drift, this.flap);
-    this.x = tr.x.slice(); this.x[0] = aim.N - d * Math.cos(hdg); this.x[1] = aim.E - d * Math.sin(hdg); this.x[2] = -h;
+    this.x = tr.x.slice(); this.x[0] = N; this.x[1] = E; this.x[2] = -h;
     const C = dcm(this.x);
     for (let i = 0; i < 3; i++) this.x[3 + i] += C[3 * i] * w[0] + C[3 * i + 1] * w[1] + C[3 * i + 2] * w[2];
     inp.trim = tr.de; inp.throttle = Math.min(1, tr.thrust / thrust(1, V, isa(h).rho));
@@ -127,6 +135,7 @@ export class Flight {
     const V = this.airspeed(), m = this.measured(), wheels = this.contacts.map(k => k.name);
     let u = null, brake = inp.brake;
     if (this.apOn || this.fdOn) {
+      if (this.ap.V_ias) this.ap.V_sel = tas(this.ap.V_ias, m.h);      // the selected speed is the one on the dial
       const cmd = this.ap.update(m, DT, wheels.some(n => n !== "nose"));
       if (this.apOn) { u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, cmd.brake); if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
     }

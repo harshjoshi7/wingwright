@@ -68,6 +68,7 @@ export function check(d) {
   if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
   if (d.struct && !(d.struct.vf === null || ok(d.struct.vf, [5, 1000]))) bad("struct.vf");
+  if (d.cruise && !(ok(d.cruise.h, [0, 14000]) && ok(d.cruise.V, [10, 330]))) bad("cruise");
   if (d.limits && !["de", "da", "dr"].every(k => ok(d.limits[k], [5, 45]))) bad("limits");
   for (const [k, r] of Object.entries(EXTRA)) if (d[k] !== undefined && !ok(d[k], r)) bad(k);
   if (d.aero.Mcr !== undefined && !ok(d.aero.Mcr, [0.4, 1])) bad("aero.Mcr");
@@ -105,7 +106,7 @@ export function setupDesign(d) {
   const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
   const vs = d.predict.vsEAS;
   return {
-    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, retract: !!d.gear.retract, jet: !!d.jet, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
+    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
     gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],

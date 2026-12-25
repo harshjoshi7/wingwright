@@ -43,6 +43,16 @@ for (const [key, d] of Object.entries(designs).filter(([k]) => !only.length || o
   const deMax = LIMITS.de * D2R, k = s.gains, lat = m => ({ da: clamp(k.K_phi * m.phi + k.K_p * m.p, LIMITS.da * D2R), dr: 0 });
   const flat = { ground: () => 0 };
 
+  // cruise point: same angle of attack as Wingwright, and hands off the aircraft stays at that height and speed
+  if (s.cruise) {
+    const { h, V, a } = s.cruise, t = trimLevel(V, h), most = thrust(1, V, isa(h).rho), alpha = Math.atan2(t.x[5], t.x[3]) / D2R;
+    if (a != null) say(Math.abs(alpha - a / D2R) < 0.4, `angle of attack in cruise at ${h.toFixed(0)} m`, `${alpha.toFixed(2)} deg, Wingwright ${(a / D2R).toFixed(2)} deg`);
+    if (most > t.thrust) {
+      const q = fly(t.x, 30, m => ({ ...lat(m), throttle: t.thrust / most, de: t.de })), dV = 100 * (Math.hypot(q.x[3], q.x[4], q.x[5]) / V - 1);
+      say(Math.abs(-q.x[2] - h) < 25 && Math.abs(dV) < 3, "stays in cruise with the stick let go for 30 s", `${(-q.x[2] - h).toFixed(1)} m, ${dV.toFixed(1)} % speed`);
+    }
+  }
+
   // take-off, flaps up, calm: full throttle, from 5 % below the lift-off speed 1.1 Vs pull 20 deg of elevator until the nose is up
   let ft = new FlightTest(s.predict);
   const g = GEAR.points[1].r[2], tr = trimLevel(1.2 * s.vApp / 1.3, 0);

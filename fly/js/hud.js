@@ -61,8 +61,8 @@ export class Hud {
     for (let v = 0; v <= max; v += small) this.tick(g, r, at(v), v % big === 0 ? 0.14 : v % (big / 2) === 0 ? 0.1 : 0.06, v % big === 0 ? 2.5 : 1.3);
     for (let v = 0; v <= max; v += big) this.text(g, r, at(v), 0.67, String(v), r * 0.2);
     for (const [v, c] of s.speedBugs || []) this.bug(g, r, at(v), c);
-    this.window(g, r, r * 0.28, `${Math.round(s.V * KT)} kt`);
-    this.needle(g, r, at(s.V * KT), 0.86, r * 0.055); this.hub(g, r);
+    this.window(g, r, r * 0.28, `${Math.round(s.Veas * KT)} kt`);
+    this.needle(g, r, at(s.Veas * KT), 0.86, r * 0.055); this.hub(g, r);
   }
   altitude(g, r, s) {
     const h = s.hMSL * FTm;

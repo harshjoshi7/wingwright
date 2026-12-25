@@ -88,4 +88,5 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; text-align: center
 }
 @media (max-height: 640px) and (min-width: 761px) { .tiles button { min-height: 116px; padding: 10px 14px; } .tiles svg { width: 32px; height: 32px; } #menu h1 { font-size: 84px; } #menu h2 { font-size: 54px; } }
 @media (min-width: 761px) and (max-height: 500px) { body.touch #counters { display: none; } body.touch #strip { margin-top: 4px; } body.touch #strip button { min-height: 34px; padding: 2px 8px; } }
+@media (min-width: 1100px) { body:not(.touch):has(#panel:not(.collapsed)) #board { right: 400px; } body:has(#panel:not(.collapsed)) #acts { visibility: hidden; } }      /* the open settings do not cover the instruments */
 @media (prefers-reduced-motion: reduce) { .tiles button { transition: none; } }

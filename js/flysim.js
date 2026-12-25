@@ -3,6 +3,7 @@
  * in fly/ (fly/js/design.js reads it).
  *
  * The record travels in the link itself (after #, so it is never sent to a server). It holds:
+ *   - the height, true airspeed and angle of attack of the design's cruise,
  *   - mass, inertias, reference sizes and the stability and control derivatives at the cruise point,
  *     in the simulator's (Nelson's) signs: +de trailing edge down, +da rolls left, +dr yaws left;
  *   - a drag polar CD = CDp + K CL^2 fitted to level flight from 1.1 V_s to maximum speed;
@@ -64,6 +65,7 @@
       },
       CLmax: m.CLmaxTrim,
       flaps: { dCL: m.trim.airplaneCL(m.CLmaxFlap) - m.CLmaxTrim, cdTO: W.flapShare(ac) * W.flapCD0(W.FIELD.flapTO), cdL: W.flapShare(ac) * W.flapCD0(W.FIELD.flapLand) },
+      cruise: { h: ac.altitude, V: ac.cruiseTAS, a: alphaB },
       limits: { de: size.elevMax, da: size.ailMax, dr: size.rudMax },
       thrust: { h: H_GRID, V: V_GRID, T: thrust },
       gear: { nose: [x - 0.95 * ac.fusLength / 8.28, zGear], main: [x - xMain, 1.27 * sw, zGear], retract: ac.gearDA <= 0.02 },

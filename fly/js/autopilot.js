@@ -101,6 +101,7 @@ export class Autopilot {
     this.vert = "PIT";         // PIT, ALT, GS, FLARE, ROLLOUT
     this.thr = "MAN";          // MAN, SPD, IDLE
     this.psi_sel = 0; this.h_sel = 0; this.V_sel = 0;
+    this.V_ias = 0;            // speed on the dial that V_sel follows (flight.js), 0: V_sel stands for itself
     this.th_hold = 0; this.phi_hold = 0;
     this.rwy = null;           // {N, E, h, course}: aiming point and approach course
     this.xwo = 0;              // washout filter state
@@ -151,7 +152,7 @@ export class Autopilot {
     this.setSpd(V_sel);
   }
   fma() {                      // flight-mode annunciator: throttle | lateral | vertical
-    const thr = { MAN: "MAN THR", SPD: `SPD ${Math.round(this.V_sel / 0.514444)}KT`, IDLE: "IDLE" }[this.thr];
+    const thr = { MAN: "MAN THR", SPD: `SPD ${Math.round((this.V_ias || this.V_sel) / 0.514444)}KT`, IDLE: "IDLE" }[this.thr];
     const hdg = ((Math.round(this.psi_sel / D2R) % 360) + 360) % 360;
     const lat = { ROL: "ROL", HDG: `HDG ${String(hdg).padStart(3, "0")}`, LOC: "LOC", ROLLOUT: "ROLLOUT" }[this.lat];
     const vert = { PIT: "PIT", ALT: `ALT ${Math.round(this.h_sel / 0.3048)}`, GS: "G/S", FLARE: "FLARE", ROLLOUT: "ROLLOUT" }[this.vert];

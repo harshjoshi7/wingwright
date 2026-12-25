@@ -111,12 +111,17 @@ function setAirport(i) {
 const rwyName = () => (S.end === 0 ? S.place.le.id : S.place.he.id);
 function resetOnRunway() {
   S.startOnRunway(input);
-  const V = design ? Math.round(tas(design.vRotate, S.strip.hA) / KT) : 55;
+  const V = design ? Math.round(design.vRotate / KT) : 55;
   afterReset("Ready for take-off", `Runway ${rwyName()}: ${hud.touch ? "full throttle, then drag the stick down" : "hold + for full throttle, then hold S or the down arrow"} at ${V} kt`);
 }
 function resetOnApproach() {
   S.startOnApproach(input);
   afterReset("3 mile final, runway " + rwyName(), "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
+}
+function resetAtCruise() {
+  if (!design?.cruise) return;
+  const holds = S.startAtCruise(input), h = -S.x[2]; S.gearUp = !S.fixedGear;
+  afterReset(`Cruise at ${(Math.round(h / 0.3048 / 10) * 10).toLocaleString("en-GB")} ft`, `${Math.round(design.cruise.V / KT)} kt true airspeed, ${Math.round(design.cruise.V * Math.sqrt(isa(h).rho / 1.225) / KT)} kt on the dial in this air. ${holds ? "Trimmed for level flight" : "It needs more than full throttle to hold that speed here"}`);
 }
 function resetOnWingTest() {
   if (!design?.strength) return;
@@ -144,6 +149,7 @@ $("airport").onchange = e => setAirport(+e.target.value);
 $("end").onchange = e => { S.end = +e.target.value; turnWind(); applyWind(); resetOnRunway(); };
 $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
+document.querySelectorAll("[data-cruise]").forEach(b => { b.hidden = !design?.cruise; }); $("btnCruise").onclick = () => resetAtCruise();
 $("btnBreak").hidden = !design?.strength; $("btnBreak").onclick = () => { resetOnWingTest(); if (innerWidth < 1100) settings(false); };
 function applySky() {
   const hr = +$("time").value;
@@ -183,7 +189,7 @@ document.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => setCam(b.
 $("btnHelp").onclick = () => $("help").classList.toggle("open");
 $("help").onclick = () => $("help").classList.remove("open");
 $("btnCsv").onclick = downloadCsv;
-const settings = open => { $("panel").classList.toggle("collapsed", !(open ?? $("panel").classList.contains("collapsed"))); };
+const settings = open => { $("panel").classList.toggle("collapsed", !(open ?? $("panel").classList.contains("collapsed"))); layout(); };
 $("panelToggle").onclick = () => { settings(false); $("btnMore").focus(); }; $("btnMore").onclick = () => settings();
 addEventListener("keydown", e => { if (e.key === "Escape") { settings(false); $("help").classList.remove("open"); } });
 
@@ -219,14 +225,15 @@ $("btnFlaps").onclick = () => { if (S.flapLever === 2) { flaps(-1); flaps(-1); }
 // ------------------------------------------------------------------ autopilot / flight director
 // The control laws are in autopilot.js (port of sixdof/autopilot.py) and run inside flight.js; with only the
 // flight director on, they compute cues but move nothing.
-const apM = () => S.measured();
+const apM = () => S.measured(), dial = (V, h = -S.x[2]) => V * Math.sqrt(isa(h).rho / 1.225);      // true airspeed to the one on the dial
+const apSpeed = v => { S.ap.setSpd(tas(v, -S.x[2])); S.ap.V_ias = v; };
 const airborne = () => S.airborneFor > 1 && !S.crashed;
 function apStart() {               // initialise guidance with the current condition held
   const m = apM();
   S.ap.engage(m, S.c.de, input.throttle); S.ap.on = false;
   S.ap.psi_sel = Math.round(m.psi / D2R) * D2R;              // targets default to the current values
   S.ap.h_sel = Math.round(m.h / 0.3048 / 10) * 10 * 0.3048;
-  S.ap.V_sel = Math.round(m.V / KT) * KT;
+  S.ap.V_ias = Math.round(dial(m.V) / KT) * KT;
 }
 function apEngage() {
   if (!airborne()) { flash("The autopilot works in the air only", "Take off first, or start from the 3 mile final", 2.5, "#a35200"); return false; }
@@ -254,7 +261,7 @@ function apSelFields(force = false) {
   const hdg = ((Math.round(S.ap.psi_sel / D2R) % 360) + 360) % 360;
   if (force || document.activeElement !== $("selHdg")) $("selHdg").value = hdg;
   if (force || document.activeElement !== $("selAlt")) $("selAlt").value = Math.round(S.ap.h_sel / 0.3048 / 10) * 10;
-  if (force || document.activeElement !== $("selSpd")) $("selSpd").value = Math.round(S.ap.V_sel / KT);
+  if (force || document.activeElement !== $("selSpd")) $("selSpd").value = Math.round(S.ap.V_ias / KT);
 }
 // Selected-target fields: validate the raw entry before converting it. A blank or non-numeric
 // entry (an <input type=number> reports "" for both) or one outside the range is rejected: the
@@ -283,7 +290,7 @@ $("apALT").onclick = () => {
 };
 $("apSPD").onclick = () => {
   if ((S.apOn || S.fdOn) && S.ap.thr === "SPD") S.ap.setMan();
-  else { apGuidance(); S.ap.setSpd(Math.round(apM().V / KT) * KT); }
+  else { apGuidance(); apSpeed(Math.round(dial(apM().V) / KT) * KT); }
   apSelFields(); apButtons();
 };
 $("apAPR").onclick = () => {
@@ -296,12 +303,12 @@ $("apAPR").onclick = () => {
   }
   if (!S.apOn && !apEngage()) return;
   S.fdOn = true;
-  S.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: crs }, design ? tas(1.3 * S.vStall(), aim.h) : 70 * KT);
+  const Vapp = design ? 1.3 * S.vStall() : 70 * KT; S.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: crs }, tas(Vapp, m.h)); S.ap.V_ias = Vapp;
   S.ap.psi_sel = crs; apSelFields(); apButtons();
 };
 $("selHdg").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selHdg"); if (v !== null) { S.ap.setHdg((v % 360) * D2R); apButtons(); } } };
 $("selAlt").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selAlt"); if (v !== null) { S.ap.setAlt(apM(), v * 0.3048); apButtons(); } } };
-$("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd"); if (v !== null) { S.ap.setSpd(v * KT); apButtons(); } } };
+$("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd"); if (v !== null) { apSpeed(v * KT); apButtons(); } } };
 // leaving a field with an unsent edit (e.g. cleared, then clicked away without a change event) restores the target
 ["selHdg", "selAlt", "selSpd"].forEach(id => $(id).addEventListener("blur", () => { if (S.apOn || S.fdOn) apSelFields(true); }));
 
@@ -386,7 +393,7 @@ function touchdown({ sink: fpm, along, cross, onRunway }) {
   if (S.landing) S.landing.sink = Math.max(S.landing.sink, fpm);                               // a bounce counts with its hardest touch
   else if (onRunway) S.landing = { sink: fpm, along, wide: Math.abs(cross), auto: S.apOn };
   const grade = !onRunway ? "off the runway" : fpm < 200 ? "smooth" : fpm < 400 ? "firm" : "hard";
-  flash(`Touchdown: ${fpm} ft/min (${grade})`, `${Math.abs(along).toFixed(0)} m ${along >= 0 ? "past" : "short of"} the aiming point, ${Math.abs(cross).toFixed(1)} m ${cross >= 0 ? "right" : "left"} of centreline, ${Math.round(S.airspeed() / KT)} kt`, 8, onRunway ? "#1f6b3c" : "#a35200");
+  flash(`Touchdown: ${fpm} ft/min (${grade})`, `${Math.abs(along).toFixed(0)} m ${along >= 0 ? "past" : "short of"} the aiming point, ${Math.abs(cross).toFixed(1)} m ${cross >= 0 ? "right" : "left"} of centreline, ${Math.round(dial(S.airspeed()) / KT)} kt`, 8, onRunway ? "#1f6b3c" : "#a35200");
 }
 
 // ------------------------------------------------------------------ landing score, shown when the aircraft has stopped
@@ -482,7 +489,7 @@ function openMenu() {
   $("mKeys").textContent = hud.touch ? "The stick is on the right, the throttle on the left." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
-  menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
+  menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
 }
 document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => fly(b.dataset.start); });
 $("btnMenu").onclick = openMenu; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
@@ -534,6 +541,7 @@ function frame(now) {
     if (ev === "pause") S.paused = !S.paused;
     if (ev === "reset") resetOnRunway();
     if (ev === "approach") resetOnApproach();
+    if (ev === "cruise") resetAtCruise();
     if (ev === "gear") gear();
     if (ev === "airbrake") airbrake();
     if (ev === "help") $("help").classList.toggle("open");
@@ -603,15 +611,15 @@ function frame(now) {
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;
   const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
-  const Vlim = tas(S.vStall(), -S.x[2]), wing = design?.strength, vne = wing && tas(0.9 * Math.min(wing.vd, wing.vf || Infinity), -S.x[2]);
-  const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : a.diag.V > vne ? "Faster than this design is made for: slow down" : null;
+  const Vlim = S.vStall(), wing = design?.strength, vne = wing && 0.9 * Math.min(wing.vd, wing.vf || Infinity), Veas = dial(a.diag.V);      // speeds as on the dial
+  const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : Veas > vne ? "Faster than this design is made for: slow down" : null;
   const ils = S.strip.aimPoint(S.end), away = Math.hypot(ils.N - S.x[0], ils.E - S.x[1]), bearing = Math.atan2(ils.E - S.x[1], ils.N - S.x[0]), course = rwyCourse();
   const shown = {
-    power: S.power, flap: S.flap, airbrake: S.airbrake, mach: a.diag.V / isa(-S.x[2]).a, Veas: a.diag.V * Math.sqrt(a.diag.rho / 1.225), course, bearing, dme: away / 1852, cdi: wrap(bearing - course) / (2.5 * D2R), gs: (3 * D2R - Math.atan2(-S.x[2] - ils.h, away)) / (0.7 * D2R),
+    power: S.power, flap: S.flap, airbrake: S.airbrake, mach: a.diag.V / isa(-S.x[2]).a, Veas, course, bearing, dme: away / 1852, cdi: wrap(bearing - course) / (2.5 * D2R), gs: (3 * D2R - Math.atan2(-S.x[2] - ils.h, away)) / (0.7 * D2R),
     inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : -S.x[2] - kg,
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,
-    slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(wing ? [[vne / KT, "#ff4b3a"]] : []), ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_sel / KT, MAG]] : [])],
+    slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(wing ? [[vne / KT, "#ff4b3a"]] : []), ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_ias / KT, MAG]] : [])],
     altBugs: apG && S.ap.vert === "ALT" ? [[S.ap.h_sel / 0.3048, MAG]] : null,
     hdgBug: apG && (S.ap.lat === "HDG" || S.ap.lat === "LOC") ? (S.ap.lat === "LOC" ? S.ap.rwy.course : S.ap.psi_sel) : null,
     fma: apG ? { modes: S.ap.fma(), ap: S.apOn, fd: S.fdOn } : null,

@@ -54,6 +54,7 @@ const out = {
   CLmax, flaps: { dCL, cdTO: 0.02, cdL: 0.07 }, thrust: { h: H, V, T: H.map((h) => V.map((v) => thrust(v, h))) }, limits: { de: 20, da: 20, dr: 20 }, spool: 1.4, brake: 0.045,
   gear: { nose: [x + 4.62, 1.57], main: [x - 0.25, 1.59, 1.57], retract: true },
   geom: { xNose: cg, L: 12.25, w: 1.1, high: false, struts: false, xWing: cg - ac.xWing, taper: 0.6, dihedral: 5, inc: 1, xTail: cg - ac.xWing - ac.hArm, hArea: ac.hArea, hSpan: ac.hSpan, vArea: 2.46, vHeight: 1.68, propD: 1 },
+  cruise: { h: 7620, V: 300 * KT, a: null },
   predict: { h: H, roc: best.map((e) => e.roc), vy: best.map((e) => e.vy), vmax: best.map((e) => e.vmax), vsEAS: 99 * KT, toRoll: H.map((h) => (h > 5000 ? null : roll(h))), vLof: 115 * KT },
   struct: Object.assign({}, X.struct, { limit: [7.5, -3.9], breaks: X.struct.breaks.map((n) => n * 7.5 / X.struct.limit[0]) }),          // for 4,500 kg, the mass that flies
 };
