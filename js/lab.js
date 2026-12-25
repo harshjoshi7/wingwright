@@ -3,9 +3,9 @@
  * loads on the whole aircraft (lab-air.js) and the structure of the wing (lab-wing.js). This file holds what they share:
  * switching, charts, the airfoil network. The numbers come from airfoil.js, lattice.js, structure.js and analysis.js.
  */
-import { createFoil } from './lab-foil.js?v=20261225h';
-import { createAir } from './lab-air.js?v=20261225h';
-import { createWing } from './lab-wing.js?v=20261225h';
+import { createFoil } from './lab-foil.js?v=20261225i';
+import { createAir } from './lab-air.js?v=20261225i';
+import { createWing } from './lab-wing.js?v=20261225i';
 
 const App = window.WWApp, $ = (id) => document.getElementById(id);
 const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '').replace('-', '−') : 'none');
@@ -63,6 +63,7 @@ const dial = (id, label, min, max, step) => `<li><label for="${id}">${label}</la
 
 function start() {
   const H = window.WWHangar, lab = $('lab'), ctx = { App, $, nf, calm, store, net, toast, perFrame, plot, figure, legend, rows, dial, view: H.view, world: H.world, frame: H.eye.frame, door: H.door, read: $('lab-read'), act: $('lab-act'), side: $('lab-side'), tray: $('lab-tray'), key: $('lab-key'), tag: $('lab-tag'), cv: $('lab-cv'), go: (name) => show(name) };
+  new ResizeObserver(() => lab.style.setProperty('--tray', `${ctx.tray.offsetHeight}px`)).observe(ctx.tray);   // card and charts end just above the sliders
   const made = {}, make = { foil: createFoil, air: createAir, wing: createWing }; let now = null;
   // the charts stand open where there is room for them; a choice made with the button is remembered
   const roomy = matchMedia('(min-width: 1361px) and (min-height: 781px)'), phone = matchMedia('(max-width: 900px), (max-height: 620px)');

@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261225h';
+import { createScene } from './scene3d.js?v=20261225i';
 
 (function () {
   'use strict';

@@ -12,8 +12,8 @@
 .lab .fix button[aria-pressed=true] { background: var(--deep); color: #fff; }
 
 .lab:not(.charts) .lab-side { display: none; }
-.lab-side { position: absolute; right: 24px; top: 84px; width: 330px; max-height: calc(100% - 300px); overflow: auto; background: linear-gradient(#f4f5ef, #e6e9df); padding: 14px 16px 12px; }
-.lab-side figure { position: relative; margin: 0 0 8px; padding: 0; border: 0; background: none; } .lab-side figcaption { font: inherit; font-weight: 600; color: var(--deep); padding: 0; } .lab-chart { display: block; width: 100%; touch-action: pan-y; } .lab-note { font-size: 13px; line-height: 1.35; color: #46513f; }
+.lab-side { position: absolute; right: 24px; top: 84px; width: 330px; max-height: calc(100% - 96px - var(--tray, 200px)); overflow: auto; background: linear-gradient(#f4f5ef, #e6e9df); padding: 14px 16px 12px; }
+.lab-side::after { content: ''; position: sticky; bottom: -12px; display: block; height: 22px; margin: 0 -16px -12px; background: linear-gradient(rgb(230 233 223 / 0), #e6e9df 85%); pointer-events: none; } .lab-side figure { position: relative; margin: 0 0 8px; padding: 0; border: 0; background: none; } .lab-side figcaption { font: inherit; font-weight: 600; color: var(--deep); padding: 0; } .lab-chart { display: block; width: 100%; touch-action: pan-y; } .lab-note { font-size: 13px; line-height: 1.35; color: #46513f; }
 .lab-key { display: flex; flex-wrap: wrap; gap: 2px 16px; padding-bottom: 8px !important; font-size: 13.5px; } .lab-key li { display: flex; align-items: center; gap: 7px; } .lab-side i { display: inline-block; flex: none; width: 16px; height: 0; border-top: 3px solid; font-style: normal; }
 .lab-chart text { font-size: 12.5px; fill: #46513f; font-variant-numeric: tabular-nums; } .lab-chart .g { stroke: #d2d6ca; } .lab-chart .g.z { stroke: #8f978a; } .lab-chart .ref { stroke: #46513f; stroke-width: 1.5; stroke-dasharray: 6 4; } .lab-chart .rt { fill: var(--deep); font-weight: 600; }
 .lab-chart .l { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .lab-chart .cross { stroke: #46513f; stroke-width: 1; }
@@ -66,7 +66,7 @@
 .wing-top [aria-pressed=true] + button:not(:hover) { background: none; }
 .lab-side .wing-scale { background: #fff; margin: 6px 0 14px; } .wing-scale button { flex: 1; padding: 0 6px; white-space: nowrap; }
 @media (pointer: coarse) { .wing-top button { min-height: 40px; align-items: center; } }
-@media (min-width: 901px) and (min-height: 621px) { .lab[data-st=wing] :is(.tag-card, .lab-side) { max-height: calc(100% - 238px); } }
+@media (min-width: 901px) and (min-height: 621px) { .lab .tag-card { max-height: calc(100% - 96px - var(--tray, 200px)); } }
 @media (min-width: 901px) and (min-height: 621px) and (max-height: 800px) { .lab[data-st=wing] .t-read div { padding: 3px 0; } .lab[data-st=wing] .t-score { margin-top: 10px; } }
 .wing-peak { position: absolute; left: 0; top: 0; z-index: 0; width: 0; height: 0; pointer-events: none; font-size: 13.5px; color: #fff; } .wing-peak[hidden] { display: none; }
 .wing-peak::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--deep); } .wing-peak::after { content: ''; position: absolute; left: -1px; top: -40px; width: 2px; height: 34px; background: var(--deep); }
@@ -76,8 +76,8 @@
 @media (min-width: 901px) and (min-height: 621px) and (max-width: 1360px), (min-width: 901px) and (min-height: 621px) and (max-height: 780px) {
   .lab-top { top: 68px; left: calc(50% + 139px); } .stations button { height: 36px; padding: 0 14px; font-size: 14.5px; } .lab-more { height: 42px; }
   .lab-ck { top: 118px; left: calc(50% + 139px); width: min(430px, calc(100% - 320px)); min-width: 0; padding: 6px 10px 4px; } .lab-ck .fix button { height: 32px; font-size: 14px; } .lab-ck .see button { height: auto; min-height: 36px; font-size: 13.5px; } .ck { padding-top: 6px; }
-  .lab .tag-card { max-height: calc(100% - 200px); } .lab[data-st=foil] .tag-card { max-height: calc(100% - 240px); }
-  .lab.charts .lab-side { top: 118px; right: 16px; width: 280px; max-height: calc(100% - 262px); padding: 10px 14px; } .lab.charts :is(.lab-top, .lab-ck) { left: calc(50% - 1px); } .lab.charts .lab-top { left: calc(50% + 139px); } .lab.charts .lab-ck { width: min(430px, calc(100% - 610px)); }
+  .lab .tag-card { max-height: calc(100% - 80px - var(--tray, 160px)); }
+  .lab.charts .lab-side { top: 118px; right: 16px; width: 280px; max-height: calc(100% - 130px - var(--tray, 160px)); padding: 10px 14px 12px; } .lab.charts :is(.lab-top, .lab-ck) { left: calc(50% - 1px); } .lab.charts .lab-top { left: calc(50% + 139px); } .lab.charts .lab-ck { width: min(430px, calc(100% - 610px)); }
   .lab-tray { padding-top: 8px; } .lab-row { margin-top: 4px; } .lab-dials { gap: 14px; } .lab-dials ul { gap: 6px 14px; } .foil-top { margin-bottom: 6px; gap: 12px; } .foil-lib svg { height: 19px; } .foil-lib button { padding: 3px 7px 2px; font-size: 12.5px; }
 }
 .lab .lab-table thead td { white-space: nowrap; padding-left: 10px; }

@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261225h';
-import { createSmoke } from './smoke.js?v=20261225h';
-import { createFraming } from './framing.js?v=20261225h';
+import { createWorld } from './world.js?v=20261225i';
+import { createSmoke } from './smoke.js?v=20261225i';
+import { createFraming } from './framing.js?v=20261225i';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
