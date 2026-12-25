@@ -140,8 +140,8 @@ export class Hud {
     if (s.warning) { g.font = font(15, true); const l = wrapText(g, s.warning, W - 60); box(l, low - l.length * 20.25 - 12, 15, AMBER, "#111"); }
     if (s.message) {
       const px = small ? 16 : 21, top = small ? 44 : 40; g.font = font(px, true);
-      let y = box(wrapText(g, s.message, W - 70), top, px, s.messageColor, "#fff");
-      if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(W - 40, 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
+      let y = box(wrapText(g, s.message, W - 70 - 2 * (this.side || 0)), top, px, s.messageColor, "#fff");
+      if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(W - 40 - 2 * (this.side || 0), 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
         g.fillStyle = "#fff"; g.fillRect(W / 2 - w / 2, y, w, l.length * lh + 10); g.fillStyle = NAVY; l.forEach((q, i) => g.fillText(q, W / 2, y + 5 + lh * (i + 0.5))); }
     }
     g.textAlign = "left";

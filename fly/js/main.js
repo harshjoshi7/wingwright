@@ -12,7 +12,7 @@ import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./sound.js";
-import { PilotInput, bindTouchControls } from "./controls.js";
+import { PilotInput, bindTouchControls, bindKeys } from "./controls.js";
 import { wrap } from "./autopilot.js";
 import { AP_TARGET, parseTarget } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
@@ -63,7 +63,9 @@ shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
 const hud = new Hud($("hud"), $("dials")), sound = new Sound(!!design?.jet);
 const input = new PilotInput(renderer.domElement);
 const drawTouch = bindTouchControls(input, $("touch"));
-const useTouch = () => { document.body.classList.add("touch"); layout(); };
+const drawKeys = bindKeys(input, $("keys")), sideKeys = ["btnFlaps", "btnGear", "btnAirbrake", "btnAssist", "apAP", "btnCam", "btnSound", "btnPause", "btnAll"].map($);
+const placeKeys = () => { const touch = document.body.classList.contains("touch"); sideKeys.forEach(b => touch ? $("btnMore").before(b) : $("acts").append(b)); };       // with a keyboard they stand at the side, with their key
+const useTouch = () => { document.body.classList.add("touch"); placeKeys(); layout(); };
 // The picture fills the window, with the instruments on top of it. A wide, low window keeps at most 90 degrees across.
 const view = { w: 0, h: 0, board: 0 };
 const menu = { on: false, at: 0, turn: 0, own: false };              // the start menu; see further down
@@ -73,12 +75,13 @@ function layout() {
   hud.resize();                                    // sets the height of the dials
   hud.low = Math.max(0, $("board").offsetHeight - (inCabin() ? 0 : 50));
   hud.ow = view.w = $("out").clientWidth; hud.oh = view.h = $("out").clientHeight; view.board = innerHeight + innerWidth * 1e4;
-  hud.resize();
+  hud.side = $("keys").offsetWidth ? $("keys").offsetWidth + 24 : 0; hud.resize();
   renderer.setSize(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
   camera.setViewOffset(view.w, view.h, 0, hud.low * 0.45, view.w, view.h);                     // the middle of the view sits above the instruments
 }
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
+placeKeys(); try { document.body.classList.toggle("nokeys", localStorage.getItem("sixdof-keys") === "0"); } catch { /* shown */ } $("btnKeys").setAttribute("aria-pressed", !document.body.classList.contains("nokeys"));
 if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = design.jet ? 6000 : 3000; }
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
 
@@ -129,6 +132,9 @@ function afterReset(msg, sub) {
   flash(msg, sub, 6, "#061a38");
   placeCameraBehind();
 }
+function showKeys(on) { document.body.classList.toggle("nokeys", !on); $("btnKeys").setAttribute("aria-pressed", on); try { localStorage.setItem("sixdof-keys", on ? 1 : 0); } catch { /* not kept */ } layout(); }
+$("btnKeys").onclick = () => showKeys(document.body.classList.contains("nokeys"));
+$("btnPause").onclick = () => { S.paused = !S.paused; }; $("btnAll").onclick = () => $("help").classList.toggle("open");
 function flash(msg, sub, secs, color) { S.message = { msg, sub, color }; S.msgUntil = performance.now() + secs * 1000; }
 
 // ------------------------------------------------------------------ UI
@@ -505,6 +511,8 @@ function showCounters({ a, nz, agl }) {
   const put = [`${Math.round(input.throttle * 100)} %`, Number.isFinite(agl) ? `${Math.round(agl / 0.3048).toLocaleString("en-GB")} ft` : "--", air ? deg(a.alpha) : "--", air ? deg(a.beta) : "--", `${nz.toFixed(2)} g`, deg(input.trim), S.gearUp ? "up" : "down", S.park ? "parked" : input.brake > 0 ? "on" : "off"];
   COUNT.forEach((e, i) => { if (e.textContent !== put[i]) e.textContent = put[i]; });
   COUNT[7].classList.toggle("lit", S.park || input.brake > 0); COUNT[6].classList.toggle("lit", S.gearUp);
+  $("kPower").firstChild.style.height = `${input.throttle * 100}%`; $("kPower").children[1].textContent = `${Math.round(input.throttle * 100)} %`; $("kBrake").lastChild.textContent = S.park ? "Parking brake is set" : input.brake > 0 ? S.contacts.length ? "Wheel brakes on" : "Wheel brakes: only on the ground" : "Wheel brakes (hold)";
+  for (const [id, text] of [["btnAirbrake", S.airbrakeOut ? "Speed brake out" : "Speed brake in"], ["btnCam", `View: ${{ cockpit: "cockpit", chase: "behind", tower: "tower", orbit: "orbit" }[S.cam]}`], ["btnPause", S.paused ? "Continue" : "Pause"], ["apAP", S.apOn ? "Autopilot on" : "Autopilot off"]]) if (!hud.touch && $(id).textContent !== text) $(id).textContent = text;
   $("yoke").firstChild.style.transform = `translate(${input.stick[0] * 11}px, ${input.stick[1] * 11}px)`;
 }
 // A computer that cannot keep up draws fewer pixels first, then fewer trees. Every 2 s the average frame is looked at.
@@ -529,6 +537,7 @@ function frame(now) {
     if (ev === "airbrake") airbrake();
     if (ev === "help") $("help").classList.toggle("open");
     if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
+    if (ev === "keys") showKeys(document.body.classList.contains("nokeys"));
     if (ev === "assist") setAssist(!S.assisted);
     if (ev === "sound") setSound();
     if (ev === "flapsDown" || ev === "flapsUp") flaps(ev === "flapsDown" ? 1 : -1);
@@ -587,7 +596,7 @@ function frame(now) {
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
   renderer.render(scene, camera); tune(dtReal);
-  if (hud.touch) drawTouch();
+  if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; showCounters({ a: a.diag, nz, agl: kg === null ? NaN : -S.x[2] - kg }); }
   // HUD
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;

@@ -16,7 +16,7 @@ export class PilotInput {
     this.events = [];         // discrete actions for the app
     addEventListener("keydown", e => {
       if (e.target.closest && e.target.closest("input, select, textarea")) return;
-      if (!this.keys.has(e.code)) this.onPress(e.code, e.shiftKey);
+      if (!this.keys.has(e.code)) this.onPress(/^[a-z]$/i.test(e.key) ? "Key" + e.key.toUpperCase() : e.code, e.shiftKey);      // the letter typed, so Z and Y are right on a German keyboard too
       this.keys.add(e.code); this.keyOf.set(e.code, e.key);
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "PageUp", "PageDown"].includes(e.code)) e.preventDefault();
     });
@@ -25,7 +25,7 @@ export class PilotInput {
     el.addEventListener("mousemove", e => { this.mouse = [e.clientX / el.clientWidth * 2 - 1, e.clientY / el.clientHeight * 2 - 1]; });
   }
   onPress(code, shift = false) {
-    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyG: "gear", KeyH: "help", KeyM: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyN: "sound", KeyX: "airbrake", KeyF: shift ? "flapsUp" : "flapsDown" };
+    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyG: "gear", KeyH: "help", KeyM: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyN: "sound", KeyX: "airbrake", KeyF: shift ? "flapsUp" : "flapsDown", KeyK: "keys" };
     if (map[code]) this.events.push(map[code]);
     if (code === "KeyM") this.mouseYoke = !this.mouseYoke;
   }
@@ -74,6 +74,17 @@ export class PilotInput {
     if (!gp || !this.brake) this.brake = k("KeyB") || k("Space") ? 1 : 0;
     const ev = this.events; this.events = []; return ev;
   }
+}
+
+// The keys drawn on the screen (the #keys block): they light up with the real ones and can be held with the mouse.
+const LIT = { ArrowUp: ["KeyW"], ArrowDown: ["KeyS"], ArrowLeft: ["KeyA"], ArrowRight: ["KeyD"], Space: ["KeyB"], NumpadAdd: ["PageUp"], NumpadSubtract: ["PageDown"] };
+export function bindKeys(input, root) {
+  const all = [...root.querySelectorAll("[data-hold]")].map(b => {
+    const code = b.dataset.hold, up = () => input.keys.delete(code);
+    b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); input.keys.add(code); }); for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(t, up);
+    return { b, codes: [code, ...(LIT[code] || [])], chars: { NumpadAdd: "+=", NumpadSubtract: "-_" }[code] || "" };
+  });
+  return () => { const typed = [...input.keyOf.values()]; for (const { b, codes, chars } of all) b.classList.toggle("lit", codes.some(c => input.keys.has(c)) || typed.some(c => c.length === 1 && chars.includes(c))); };
 }
 
 // On-screen stick, throttle, rudder and buttons for phones and tablets (the #touch block in index.html).

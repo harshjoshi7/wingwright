@@ -30,8 +30,8 @@
     <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
     <div id="counters"></div>
     <div id="strip">
-      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" title="Start on the runway (R)">On the runway</button><button id="btnApproach" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button></div>
-      <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" title="Autopilot on or off (Z)">Autopilot</button><button id="btnFlaps" title="Flaps down one step (F), up with Shift+F" hidden>Flaps up</button><button id="btnGear" title="Landing gear up or down (G)" hidden>Gear down</button><button id="btnAirbrake" title="Speed brake in or out (X)" aria-pressed="false" hidden>Speed brake</button><button id="btnAssist" title="Steering help on or off (T)">Assist on</button><button id="btnSound" title="Sound on or off (N)" aria-pressed="true">Sound on</button><button id="btnCam" title="Next camera (C)">View</button><button id="btnMore">Settings</button></div>
+      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" data-key="R" title="Start on the runway (R)">On the runway</button><button id="btnApproach" data-key="Y" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button></div>
+      <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" data-key="Z" title="Autopilot on or off (Z)">Autopilot</button><button id="btnFlaps" data-key="F" title="Flaps down one step (F), up with Shift+F" hidden>Flaps up</button><button id="btnGear" data-key="G" title="Landing gear up or down (G)" hidden>Gear down</button><button id="btnAirbrake" data-key="X" title="Speed brake in or out (X)" aria-pressed="false" hidden>Speed brake</button><button id="btnAssist" data-key="T" title="Steering help on or off (T)">Assist on</button><button id="btnSound" data-key="N" title="Sound on or off (N)" aria-pressed="true">Sound on</button><button id="btnCam" data-key="C" title="Next camera (C)">View</button><button id="btnPause" class="key-only" data-key="P" title="Pause or continue (P)">Pause</button><button id="btnAll" class="key-only" data-key="H" title="Every key and what it does (H)">All keys</button><button id="btnKeys" class="key-only" data-key="K" title="Show or hide the controls on the screen (K)" aria-pressed="true">Controls</button><button id="btnMore">Settings</button></div>
     </div>
   </div>
   <div id="touch" role="group" aria-label="Touch flight controls">
@@ -46,6 +46,13 @@
     <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
   </div>
 </div>
+<div id="keys" class="flight-only" role="group" aria-label="Controls to hold down. They light up while they act">
+  <button type="button" data-hold="KeyQ"><b>Q</b><span>Rudder left</span></button><button type="button" data-hold="ArrowUp"><b>&uarr;</b><span>Nose down</span></button><button type="button" data-hold="KeyE"><b>E</b><span>Rudder right</span></button>
+  <button type="button" data-hold="ArrowLeft"><b>&larr;</b><span>Roll left</span></button><button type="button" data-hold="ArrowDown"><b>&darr;</b><span>Nose up</span></button><button type="button" data-hold="ArrowRight"><b>&rarr;</b><span>Roll right</span></button>
+  <button type="button" data-hold="NumpadSubtract"><b>&minus;</b><span>Less power</span></button><p id="kPower"><i></i><b></b><span>Power</span></p><button type="button" data-hold="NumpadAdd"><b>+</b><span>More power</span></button>
+  <button type="button" data-hold="Space" id="kBrake" class="wide"><b>Space</b><span>Wheel brakes</span></button>
+</div>
+<div id="acts" class="flight-only" role="group" aria-label="Controls to press once"></div>
 <div id="score" role="status" hidden>
   <p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
   <div><button id="scoreAgain">Land again</button><button id="scoreNext">Next airport</button><button id="scoreClose">Close</button></div>
@@ -136,11 +143,12 @@
       <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Rudder left / right (also nose-wheel steering on the ground)</td></tr>
       <tr><td><kbd>+</kbd> <kbd>−</kbd> or <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Throttle up / down</td></tr>
       <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Elevator trim nose up / nose down</td></tr>
-      <tr><td><kbd>B</kbd> / <kbd>Space</kbd></td><td>Wheel brakes (hold)</td></tr>
+      <tr><td><kbd>Space</kbd> / <kbd>B</kbd></td><td>Wheel brakes, for as long as you hold it. They work on the ground only</td></tr>
       <tr><td><kbd>G</kbd></td><td>Landing gear up / down (airborne only)</td></tr>
-      <tr class="ready-only"><td><kbd>X</kbd></td><td>Speed brake in / out</td></tr>
+      <tr class="ready-only"><td><kbd>X</kbd></td><td>Speed brake in / out: a panel under the fuselage that slows the jet in the air</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
       <tr><td><kbd>N</kbd></td><td>Sound on/off</td></tr>
+      <tr class="key-row"><td><kbd>K</kbd></td><td>Show or hide the controls at the sides of the screen</td></tr>
       <tr><td><kbd>C</kbd> · drag</td><td>Cycle camera · drag to look around (chase and cockpit)</td></tr>
       <tr><td><kbd>R</kbd> · <kbd>Y</kbd> · <kbd>P</kbd> · <kbd>V</kbd></td><td>Reset on runway · 3 nm final · pause · hide the instrument panel</td></tr>
       <tr><td>Gamepad</td><td>Left stick: pitch/roll · right stick: rudder (x), throttle (y) · LT: brakes · A: camera</td></tr>
