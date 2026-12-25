@@ -39,6 +39,14 @@ function airfoilPanel(span, cRoot, cTip, tRoot, tTip, sweepLE = 0) {
   return g;
 }
 
+// The part of the fuselage the pilot sees over the panel: ahead of station x only, shown from inside the cabin.
+function cowlOf(prof, x) {
+  const k = prof.findIndex(p => p[1] <= x), cut = k < 1 ? prof.slice(0, 2) : prof.slice(0, k), a = prof[Math.max(1, k) - 1], b = prof[Math.max(1, k)], t = (a[1] - x) / (a[1] - b[1]);
+  if (k > 0) cut.push([a[0] + (b[0] - a[0]) * t, x]);
+  const g = new THREE.LatheGeometry(cut.reverse().map(([r, at]) => new THREE.Vector2(r, at)), 48); g.rotateZ(-Math.PI / 2);
+  const m = new THREE.Mesh(g, PAINT); m.scale.set(1, 1, 1.12); m.visible = false; return m;
+}
+
 export function buildNavion() {
   const root = new THREE.Group();
   const parts = {};
@@ -46,12 +54,24 @@ export function buildNavion() {
   const prof = [[0, 3.75], [0.28, 3.6], [0.48, 3.2], [0.58, 2.4], [0.66, 1.4], [0.68, 0.4], [0.62, -0.8], [0.48, -2.3], [0.3, -3.8], [0.16, -4.75], [0, -4.85]];
   const lathe = new THREE.LatheGeometry(prof.slice().reverse().map(([r, x]) => new THREE.Vector2(r, x)), 28);   // ascending axis -> outward faces
   lathe.rotateZ(-Math.PI / 2);                               // lathe axis y -> x
-  const fus = new THREE.Mesh(lathe, PAINT); fus.scale.set(1, 1, 1.12); root.add(fus);
+  const fus = new THREE.Mesh(lathe, PAINT); fus.scale.set(1, 1, 1.12); root.add(fus); parts.hull = [fus]; parts.cowl = cowlOf(prof.map(([r, x]) => [r, x]), 1.6); root.add(parts.cowl);
   // side stripes: a band of the same profile, 12 mm proud of the skin
   const band = prof.filter(([, x]) => x < 3 && x > -4).reverse().map(([r, x]) => new THREE.Vector2(r + 0.012, x));
-  for (const a of [0.43, 1.43]) { const g = new THREE.LatheGeometry(band, 8, Math.PI * a, Math.PI * 0.14); g.rotateZ(-Math.PI / 2); const m = new THREE.Mesh(g, TRIM); m.scale.set(1, 1, 1.12); root.add(m); }
-  const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), GLASS);
-  canopy.scale.set(1.3, 0.56, 0.55); canopy.rotation.x = Math.PI; canopy.position.set(0.3, 0, -0.5); root.add(canopy); parts.canopy = canopy;
+  for (const a of [0.43, 1.43]) { const g = new THREE.LatheGeometry(band, 8, Math.PI * a, Math.PI * 0.14); g.rotateZ(-Math.PI / 2); const m = new THREE.Mesh(g, TRIM); m.scale.set(1, 1, 1.12); root.add(m); parts.hull.push(m); }
+  // canopy: a closed hood over both rows of seats, with its frames and the people inside
+  const hood = [[1.62, 0.02, 0.36], [1.5, 0.16, 0.45], [1.2, 0.4, 0.55], [0.85, 0.53, 0.585], [0.4, 0.575, 0.59], [-0.2, 0.55, 0.57], [-0.75, 0.43, 0.5], [-1.2, 0.25, 0.4], [-1.6, 0.02, 0.28]], BASE = -0.52, N = 24;
+  const hoop = ([x, h, w], o = 0) => Array.from({ length: N + 1 }, (_, i) => { const a = Math.PI * i / N, c = Math.cos(a); return [x, -(w + o) * Math.sign(c) * Math.abs(c) ** 0.75, BASE - (h + o) * Math.sin(a) ** 0.85]; });
+  const fine = []; for (let i = 0; i < hood.length - 1; i++) for (let k = 0; k < 4; k++) fine.push(hood[i].map((v, n) => v + (hood[i + 1][n] - v) * k / 4)); fine.push(hood[hood.length - 1]);
+  const cg = new THREE.BufferGeometry(), ci = []; cg.setAttribute("position", new THREE.Float32BufferAttribute(fine.flatMap(q => hoop(q)).flat(), 3));
+  for (let i = 0; i < fine.length - 1; i++) for (let k = 0; k < N; k++) { const a = i * (N + 1) + k, b = a + N + 1; ci.push(a, b, a + 1, a + 1, b, b + 1); } cg.setIndex(ci); cg.computeVertexNormals();
+  const canopy = new THREE.Group(); root.add(canopy); parts.canopy = canopy; canopy.add(new THREE.Mesh(cg, GLASS));
+  const rod = (pts, r) => canopy.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(...q))), 48, r, 8), PAINT));
+  for (const x of [1.02, 0.1, -0.95]) { const k = hood.findIndex(q => q[0] <= x), t = (hood[k - 1][0] - x) / (hood[k - 1][0] - hood[k][0]); rod(hoop(hood[k].map((v, n) => hood[k - 1][n] + (v - hood[k - 1][n]) * t), 0.004), 0.022); }
+  rod(hood.map(([x, h]) => [x, 0, BASE - h - 0.004]), 0.016); for (const q of [1, -1]) rod(hood.map(([x, , w]) => [x, q * w, BASE]), 0.024);
+  const cloth = new THREE.MeshStandardMaterial({ color: 0x6b3b22, roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: 0xc99a78, roughness: 0.8 }), shirt = new THREE.MeshStandardMaterial({ color: 0x31465e, roughness: 0.9 });
+  for (const [x, y] of [[0.32, -0.27], [0.32, 0.27], [-0.62, -0.24], [-0.62, 0.24]]) { const seat = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.5), cloth); seat.position.set(x, y, -0.55); seat.rotation.y = 0.15; canopy.add(seat); }
+  for (const y of [-0.27]) { const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 14), skin), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.24, 4, 14), shirt); head.position.set(0.52, y, -0.88); body.rotation.x = Math.PI / 2; body.position.set(0.5, y, -0.56); canopy.add(head, body); }
+  parts.eye = [0.55, -0.2, -0.93]; parts.cabin = [0.2, 0.6];
   // cowling and spinner
   const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.45, 20), RED); spinner.rotation.z = -Math.PI / 2; spinner.position.x = 3.95; root.add(spinner);
   const prop = new THREE.Group(); prop.position.x = 3.8;
@@ -96,17 +116,10 @@ export function buildNavion() {
   };
   parts.legs = [leg(1.9, 0), leg(-0.35, -1.3), leg(-0.35, 1.3)];
   root.add(gear); parts.gear = gear;
-  // instrument panel, seen through the canopy from outside; the cockpit view has the painted board instead
+  // instrument panel seen through the canopy from outside; the pilot sees the cabin in cockpit.js
   const dash = new THREE.Group(); root.add(dash); parts.dash = dash;
   const panelMat = new THREE.MeshStandardMaterial({ color: 0x555b64, roughness: 0.8, emissive: 0x24282e });
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.92, 0.34), panelMat); panel.position.set(1.42, 0, -0.5); dash.add(panel);
-  const glare = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.94, 0.03), new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.9, emissive: 0x101215 })); glare.position.set(1.3, 0, -0.665); dash.add(glare);
-  for (const [y, z] of [[-0.36, -0.55], [-0.2, -0.55], [-0.04, -0.55], [-0.36, -0.4], [-0.2, -0.4], [-0.04, -0.4]]) {
-    const gauge = new THREE.Mesh(new THREE.CircleGeometry(0.065, 24), new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.4 }));
-    gauge.rotation.y = -Math.PI / 2; gauge.position.set(1.385, y, z); dash.add(gauge);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.065, 0.075, 24), new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.8, roughness: 0.3 }));
-    ring.rotation.y = -Math.PI / 2; ring.position.set(1.384, y, z); dash.add(ring);
-  }
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.98, 0.42), panelMat); panel.position.set(1.2, 0, -0.54); dash.add(panel);
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
   root.userData.parts = parts;
   return root;
@@ -122,7 +135,7 @@ export function buildDesign(s) {
   const prof = [[0.045, 0.26], [0.06, 0.55], [0.12, 0.8], [0.22, 0.97], [0.33, 1], [0.45, 0.93], [0.6, 0.62], [0.78, 0.4], [0.93, 0.25], [0.995, 0.12], [1, 0]];
   const lathe = new THREE.LatheGeometry([[0.045, 0], ...prof].reverse().map(([f, r]) => new THREE.Vector2(r * rx, at(f))), 28);
   lathe.rotateZ(-Math.PI / 2);
-  mesh(lathe, PAINT).scale.set(1, 1, 1.12);
+  const fus = mesh(lathe, PAINT); fus.scale.set(1, 1, 1.12); parts.hull = [fus]; parts.cowl = cowlOf([[0.045, 0], ...prof].map(([f, r]) => [r * rx, at(f)]), at(0.3) + 1.0); root.add(parts.cowl);
   const cab = mesh(new THREE.SphereGeometry(1, 28, 14), GLASS);
   cab.scale.set(0.17 * g.L, rx * (g.high ? 0.94 : 0.82), g.high ? 0.62 * g.w : 0.5 * g.w); cab.position.set(at(0.31), 0, (g.high ? -0.26 : -0.38) * g.w); parts.canopy = cab;
   for (const y of [1, -1]) { const st = mesh(new THREE.BoxGeometry(0.24 * g.L, 0.015, 0.09), TRIM); st.position.set(at(0.33), y * rx * 0.985, 0.02); }
@@ -177,7 +190,7 @@ export function buildDesign(s) {
   const glare = mesh(new THREE.BoxGeometry(0.3, 0.8 * g.w, 0.02), new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.9, emissive: 0x101215 }));
   glare.position.set(at(0.17), 0, -0.44 * g.w);
   parts.dash = glare;
-  parts.eye = [at(0.3), -0.28 * g.w, -0.72 * g.w];
+  parts.eye = [at(0.3), -0.18 * g.w, -0.8 * g.w]; parts.cabin = [0.18 * g.w, Math.max(0.48, 0.52 * g.w)];
   root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   root.userData.parts = parts;
   return root;

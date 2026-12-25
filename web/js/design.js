@@ -25,6 +25,9 @@ const list = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => ok(
 const listOrNull = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => v === null || ok(v, r));
 const rising = a => a.every((v, i) => i === 0 || v > a[i - 1]);
 
+/** Where Wingwright lives; every link to it on the page uses this. */
+export const WINGWRIGHT = "https://harshjoshi7.github.io/wingwright/";
+
 /** Design record from location.hash: null when there is none; throws with a readable reason when it is bad. */
 export function readDesign(hash) {
   const h = /^#design=([A-Za-z0-9_-]+)$/.exec(hash || "");
@@ -85,7 +88,7 @@ export function setupDesign(d) {
   const vs = d.predict.vsEAS;
   return {
     ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, retract: !!d.gear.retract,
-    editUrl: "https://harshjoshi7.github.io/wingwright/" + (/^#p=[\w.%&=+-]*$/.test(d.link || "") ? d.link : ""),
+    editUrl: WINGWRIGHT + (/^#p=[\w.%&=+-]*$/.test(d.link || "") ? d.link : ""),
     gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],
     vApp: 1.3 * vs, vRotate: d.predict.vLof,    // m/s EAS, flaps up (the simulator has no flaps)
   };

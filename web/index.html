@@ -46,6 +46,10 @@
     <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
   </div>
 </div>
+<div id="score" role="status" hidden>
+  <p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
+  <div><button id="scoreAgain">Land again</button><button id="scoreNext">Next airport</button><button id="scoreClose">Close</button></div>
+</div>
 <div id="menu">
   <section id="mFly"><h1>Take the Navion up</h1>
     <div class="line"><p>It flies on published stability data for the real aircraft, over real terrain. Go now, or scroll to choose where and when.</p><button class="go" data-start="air">Fly now</button></div></section>
@@ -54,7 +58,7 @@
     <div id="dayline"><label for="clock">Local solar time<output id="clockOut" for="clock"></output></label><input id="clock" type="range" min="4" max="21" step="0.05"></div>
     <div class="air" role="group" aria-label="Weather"><button data-air="0.05,0,0">Calm and clear</button><button data-air="0.35,6,0.3333">Light breeze</button><button data-air="0.7,14,0.6666">Bumpy</button><button data-air="1,22,1">Rough</button></div></section>
   <section id="mStart"><h2>Your aircraft is ready</h2>
-    <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b>Take off</b><span>Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out, lined up with the runway</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button></div>
+    <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b>Take off</b><span>Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button></div>
     <p id="mKeys"></p></section>
 </div>
 <aside id="panel" class="collapsed" aria-label="Settings">
@@ -69,7 +73,7 @@
     <div class="note">Both columns use Wingwright's aerodynamic estimates, so a match means the design flies as calculated, not that a real one would.</div>
     <div class="row" style="margin-top:8px"><a class="b" id="editLink" href="https://harshjoshi7.github.io/wingwright/">Edit in Wingwright</a><a class="b" href="./">Fly the Navion</a></div>
   </div>
-  <div class="note navion-only">To fly your own aircraft, design it in <a href="https://harshjoshi7.github.io/wingwright/">Wingwright</a> and press Fly this design.</div>
+  <div class="note navion-only">To fly your own aircraft, design it in <a data-wingwright href="https://harshjoshi7.github.io/wingwright/">Wingwright</a> and press Fly this design.</div>
   <label for="airport">Airport</label>
   <select id="airport" aria-label="Airport"></select>
   <div class="note" id="apnote"></div>

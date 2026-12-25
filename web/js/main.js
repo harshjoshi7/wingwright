@@ -7,12 +7,13 @@ import { Runway } from "./runway.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
 import { buildNavion, buildDesign, animateNavion } from "./aircraft3d.js";
+import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
 import { PilotInput, bindTouchControls } from "./controls.js";
 import { Autopilot, measure as apMeasure, wrap } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, AP_TARGET, parseTarget, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
-import { readDesign, setupDesign } from "./design.js";
+import { readDesign, setupDesign, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
 
 const D2R = Math.PI / 180, DT = 1 / 240, KT = 0.514444;
@@ -40,9 +41,10 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 $("view").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 2, 0.3, 3.5e5);
+const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const plane = design ? buildDesign(design) : buildNavion(); scene.add(plane);
+const cabin = buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); plane.add(cabin.group); let cabinTick = false;
 const shadowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, "rgba(0,0,0,1)"); r.addColorStop(0.55, "rgba(0,0,0,0.6)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
@@ -54,16 +56,17 @@ const useTouch = () => { document.body.classList.add("touch"); layout(); };
 // The picture fills the window, with the instruments on top of it. A wide, low window keeps at most 90 degrees across.
 const view = { w: 0, h: 0, board: 0 };
 const menu = { on: false, at: 0, turn: 0, own: false };              // the start menu; see further down
-const baseFov = () => menu.on ? 38 : Math.min(52, 2 * Math.atan(1 / camera.aspect) / D2R);
+const inCabin = () => S.cam === "cockpit" && !menu.on && view.w > view.h * 1.15;                      // room for the panel: the dials are on it
+const baseFov = () => menu.on ? 38 : S.cam === "cockpit" ? (inCabin() ? 68 : 60) : Math.min(52, 2 * Math.atan(1 / camera.aspect) / D2R);
 function layout() {
   hud.resize();                                    // sets the height of the dials
-  hud.low = $("board").offsetHeight - ($("board").offsetHeight ? 50 : 0);
+  hud.low = Math.max(0, $("board").offsetHeight - (inCabin() ? 0 : 50));
   hud.ow = view.w = $("out").clientWidth; hud.oh = view.h = $("out").clientHeight; view.board = innerHeight + innerWidth * 1e4;
   hud.resize();
   renderer.setSize(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
   camera.setViewOffset(view.w, view.h, 0, hud.low * 0.45, view.w, view.h);                     // the middle of the view sits above the instruments
 }
-if (matchMedia("(pointer: coarse)").matches) useTouch();
+if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
 if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = 3000; }
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
@@ -136,7 +139,7 @@ function afterReset(msg, sub) {
   restartGusts(); S.lastAgl = NaN;
   input.stick = [0, 0]; input.pedal = 0;
   ap = newAutopilot(); S.apOn = false; S.fdOn = false; S.apDiscAt = -1e9; apButtons();
-  S.crashed = false; S.t = 0; S.acc = 0; S.rec = []; S.nextRecT = 0; S.td = null; S.airborneFor = Math.hypot(S.x[3], S.x[4], S.x[5]) > 20 ? 10 : 0; S.contacts = [];
+  S.crashed = false; S.landing = null; $("score").hidden = true; S.t = 0; S.acc = 0; S.rec = []; S.nextRecT = 0; S.td = null; S.airborneFor = Math.hypot(S.x[3], S.x[4], S.x[5]) > 20 ? 10 : 0; S.contacts = [];
   if (flightTest) flightTest.restart();
   S.stopFor = 0; S.autolandDone = false; S.autolandResult = null; S.reversedFor = 0; S.reversedFlow = false;
   S.park = false; env.anchors = null;
@@ -282,7 +285,7 @@ $("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd
 ["selHdg", "selAlt", "selSpd"].forEach(id => $(id).addEventListener("blur", () => { if (S.apOn || S.fdOn) apSelFields(true); }));
 
 function setCam(m) {
-  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0];
+  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0]; document.body.classList.toggle("cabin", inCabin()); layout();
   document.querySelectorAll("[data-cam]").forEach(b => b.classList.toggle("on", b.dataset.cam === m));
   camera.fov = baseFov(); camera.updateProjectionMatrix();
   if (m === "orbit") { const p = planePos(); orbit.target.copy(p); camera.position.copy(p).add(new THREE.Vector3(12, 5, 12)); }
@@ -434,14 +437,16 @@ function checkGround(c) {
       S.td.t += DT;
       if (S.td.t >= TD_WINDOW) { touchdownReport(S.td.peak); S.td = null; }
     }
+    if (S.landing) S.landing.wide = Math.max(S.landing.wide, Math.abs(S.runway.local(S.x[0], S.x[1]).c));
     S.airborneFor = 0;
   } else {
+    if (S.landing && S.airborneFor > 8) S.landing = null;                                      // a touch and go: score the next one
     if (S.td) { touchdownReport(S.td.peak); S.td = null; }     // bounced before the window closed
     S.airborneFor += DT;
   }
 }
 function crash(why) {
-  S.crashed = true;
+  S.crashed = true; S.landing = null;
   flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b");
 }
 function touchdownReport(sink) {
@@ -449,9 +454,28 @@ function touchdownReport(sink) {
   const dir = S.end === 0 ? 1 : -1, along = (loc.s - aimLoc.s) * dir, cross = loc.c * dir;
   const onRunway = loc.s > 0 && loc.s < S.runway.L && Math.abs(loc.c) < S.runway.W / 2;
   const fpm = Math.round(sink * 196.85);
+  if (S.landing) S.landing.sink = Math.max(S.landing.sink, fpm);                               // a bounce counts with its hardest touch
+  else if (onRunway) S.landing = { sink: fpm, along, wide: Math.abs(cross), auto: S.apOn };
   const grade = !onRunway ? "off the runway" : fpm < 200 ? "smooth" : fpm < 400 ? "firm" : "hard";
   flash(`Touchdown: ${fpm} ft/min (${grade})`, `${Math.abs(along).toFixed(0)} m ${along >= 0 ? "past" : "short of"} the aiming point, ${Math.abs(cross).toFixed(1)} m ${cross >= 0 ? "right" : "left"} of centreline, ${Math.round(airspeed() / KT)} kt`, 8, onRunway ? "#1f6b3c" : "#a35200");
 }
+
+// ------------------------------------------------------------------ landing score, shown when the aircraft has stopped
+const store = { get: k => { try { return +localStorage.getItem(k) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: the score is not kept */ } } };
+const bestKey = icao => `sixdof-landing-${icao}`, full = (v, good, bad) => Math.max(0, Math.min(1, (bad - v) / (bad - good)));
+function scoreLanding() {
+  const l = S.landing; S.landing = null; if (menu.on) return;
+  const parts = [["Close to the aiming point", 40 * full(Math.abs(l.along), 30, 450), `${Math.round(Math.abs(l.along))} m ${l.along >= 0 ? "past it" : "short of it"}`],
+    ["Soft touch", 40 * full(l.sink, 120, 600), `${l.sink} ft/min`], ["Straight roll-out", 20 * full(l.wide, 1, S.runway.W / 2), `up to ${l.wide.toFixed(1)} m off centre`]];
+  const total = Math.round(parts.reduce((a, p) => a + p[1], 0)), before = store.get(bestKey(S.ap.icao));
+  if (!l.auto && total > before) store.set(bestKey(S.ap.icao), total);
+  $("scoreN").textContent = total; $("scoreT").textContent = l.auto ? "The autopilot landed. Can you beat it?" : total > before ? before ? `Your best at ${S.ap.name.split(",")[0]}, up from ${before}` : `Your first landing at ${S.ap.name.split(",")[0]}` : `Your best here is ${before}`;
+  $("scoreP").innerHTML = parts.map((p, i) => `<li><span>${p[0]}</span><b>${Math.round(p[1])} of ${[40, 40, 20][i]}</b><i><u style="width:${p[1] / [40, 40, 20][i] * 100}%"></u></i><small>${p[2]}</small></li>`).join("");
+  $("score").hidden = false; S.message = null; placeNote();
+}
+$("scoreAgain").onclick = () => resetOnApproach();
+$("scoreNext").onclick = () => { const i = (AIRPORTS.indexOf(S.ap) + 1) % AIRPORTS.length; $("airport").value = i; setAirport(i); resetOnApproach(); };
+$("scoreClose").onclick = () => { $("score").hidden = true; };
 
 // ------------------------------------------------------------------ rendering helpers
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
@@ -475,7 +499,7 @@ function updateCamera(dt) {
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
     camera.quaternion.copy(q).multiply(camBody)
-      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1], S.look[0], 0, "YXZ")));
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (inCabin() ? 0.27 : 0.1), S.look[0], 0, "YXZ")));
   } else if (S.cam === "chase") {
     const psi = eulerFromQuat(S.x)[2] + S.look[0];
     const want = new THREE.Vector3(p.x - Math.sin(psi) * 16 * Math.cos(S.look[1]), p.y + 4 + 16 * Math.sin(-S.look[1]), p.z + Math.cos(psi) * 16 * Math.cos(S.look[1]));
@@ -502,11 +526,12 @@ const pages = $("menu"), still = matchMedia("(prefers-reduced-motion: reduce)").
 const pressed = (list, b) => list.forEach(e => e.setAttribute("aria-pressed", e === b));
 AIRPORTS.forEach((a, i) => {
   const b = document.createElement("button"), t = (a.le.hdg - 90) * D2R, x = 24 * Math.cos(t), y = 24 * Math.sin(t);
-  b.type = "button"; b.innerHTML = `<svg viewBox="0 0 54 54" aria-hidden="true"><path d="M${27 - x} ${27 - y}L${27 + x} ${27 + y}"/></svg><b>${a.name.split(",")[0]}</b><span>${a.note[0].toUpperCase() + a.note.slice(1)}</span>`;
+  b.type = "button"; b.innerHTML = `<svg viewBox="0 0 54 54" aria-hidden="true"><path d="M${27 - x} ${27 - y}L${27 + x} ${27 + y}"/></svg><b>${a.name.split(",")[0]}</b><span>${a.note[0].toUpperCase() + a.note.slice(1)}</span><em></em>`;
   b.onclick = () => { $("airport").value = i; setAirport(i); showOff(); placeNote(); }; $("mTiles").append(b);
 });
 function placeNote() {
   pressed([...$("mTiles").children], $("mTiles").children[+$("airport").value]);
+  [...$("mTiles").children].forEach((b, i) => { const n = store.get(bestKey(AIRPORTS[i].icao)); b.lastChild.textContent = n ? `Best landing ${n}` : ""; });
   $("mNote").textContent = `Runway ${S.ap.le.id}/${S.ap.he.id}: ${Math.round(S.runway.L).toLocaleString("en-GB")} m long, ${Math.round(S.runway.hA).toLocaleString("en-GB")} m above the sea.`;
 }
 function showOff() { resetOnApproach(); $("apAPR").click(); S.message = null; }              // an approach flown by the autopilot
@@ -595,13 +620,14 @@ function frame(now) {
   planePos(plane.position); planeQuat(plane.quaternion);
   animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
-  plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = S.cam !== "cockpit";
+  const inside = S.cam === "cockpit" && !menu.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside;
   const sh = Math.max(0, -S.x[2] - gh);
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
   shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
   sky.follow(plane.position);
   S.runway.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8);
+  if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) menuCamera(dtReal); else updateCamera(dtReal);
   tileTimer += dtReal;
   if (tileTimer > 0.15) {
@@ -628,8 +654,8 @@ function frame(now) {
   const aLim = design ? AC.alphaStall : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
   const Vlim = Math.sqrt(2 * AC.W / (a.diag.rho * AC.S * (design ? AC.CLmax : AC.CL0 + AC.CLa * 12 * D2R)));
-  hud.draw({
-    show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : -S.x[2] - kg,
+  const shown = {
+    inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : -S.x[2] - kg,
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,
     slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(apG && ap.thr === "SPD" ? [[ap.V_sel / KT, MAG]] : [])],
@@ -641,10 +667,14 @@ function frame(now) {
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),
     messageColor: msg && msg.color ? msg.color : "#061a38",
     warning: linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
-  });
+  };
+  hud.draw(shown);
+  if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.ap.le.id : S.ap.he.id], ["Above ground", kg === null ? "--" : `${Math.round((-S.x[2] - kg) / 0.3048)} ft`],
+    ["Power", `${Math.round(input.throttle * 100)} %`], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
 }
 
 // ------------------------------------------------------------------ start
+document.querySelectorAll("[data-wingwright]").forEach(a => { a.href = WINGWRIGHT; });
 if (design) {
   document.body.classList.add("design"); document.title = `${design.name} · 6-DOF flight simulator`;
   $("acName").textContent = design.name; $("acSub").textContent = "Your Wingwright design, flown in real time";

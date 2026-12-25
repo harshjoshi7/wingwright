@@ -24,15 +24,21 @@ export class Hud {
     const o = this.over.getContext("2d"); o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); o.clearRect(0, 0, this.ow, this.oh);
     this.messages(o, s);
     if (!s.show) return;
+    if (s.inCabin) return;                                            // the dials are on the panel in the cabin instead
     const g = this.dials.getContext("2d"); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
+    this.dialsOn(g, this.w, this.cols, this.size, this.lab + 6, s, false);
+  }
+  // the six dials in a grid; on the panel each one fills its cut-out and has no label
+  dialsOn(g, width, cols, size, gap, s, cabin) {
     const draw = [["Airspeed", r => this.speed(g, r, s)], ["Horizon", r => this.horizon(g, r, s)], ["Altitude", r => this.altitude(g, r, s)],
       ["Turn and slip", r => this.turn(g, r, s)], ["Heading", r => this.heading(g, r, s)], ["Climb", r => this.climb(g, r, s)]];
-    const cw = this.w / this.cols, r = this.size / 2;
+    const cw = width / cols, r = size / 2;
     draw.forEach(([name, f], i) => {
-      g.save(); g.translate(cw * (i % this.cols + 0.5), Math.floor(i / this.cols) * (this.size + this.lab + 6) + r + 1);
-      const f0 = r * 0.97; g.fillStyle = FACE; g.beginPath(); g.arc(0, 0, f0, 0, TAU); g.fill();
+      const top = Math.floor(i / cols) * (size + gap) + (cabin ? gap / 2 : 1);
+      g.save(); g.translate(cw * (i % cols + 0.5), top + r);
+      const f0 = r * 0.97; g.fillStyle = cabin ? "#0a0c0f" : FACE; g.beginPath(); g.arc(0, 0, f0, 0, TAU); g.fill();
       g.textAlign = "center"; g.textBaseline = "middle"; g.lineCap = "butt"; f(f0); g.restore();
-      if (this.lab) { g.fillStyle = INK; g.font = font(Math.min(13, this.size * 0.115), true); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(name, cw * (i % this.cols + 0.5), Math.floor(i / this.cols) * (this.size + this.lab + 6) + this.size + 17); }
+      if (!cabin && this.lab) { g.fillStyle = INK; g.font = font(Math.min(13, size * 0.115), true); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillText(name, cw * (i % cols + 0.5), top + size + 16); }
     });
   }
   // ------------------------------------------------------------- dial parts; angles in degrees clockwise from the top

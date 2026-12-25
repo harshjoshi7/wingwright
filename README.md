@@ -11,7 +11,9 @@ independent textbook linear model.
   take off, land or watch the autopilot land. A browser simulator (Three.js) with streamed satellite imagery and elevation,
   real runway layouts from OurAirports, a physically based sky with a real sun position, cumulus
   clouds, wind and turbulence, runway lights and working PAPI. Keyboard, mouse-yoke or gamepad;
-  cockpit, chase, tower and orbit cameras; six round dials over the picture; graded touchdowns;
+  a full cockpit with working dials, moving control wheels and a radio stack that shows the live settings;
+  chase, tower and orbit cameras; a landing score out of 100 (aiming point 40, soft touch 40, straight
+  roll-out 20) with your best kept for every airport;
   and a CSV flight recorder.
 - **Let it fly itself:** a classical flight control system (yaw damper, attitude hold, HDG,
   ALT, autothrottle, flight director) and a crosswind ILS autoland: press **3 mile final**,
@@ -507,6 +509,7 @@ web/js/terrain.js      streamed elevation + imagery quadtree
 web/js/runway.js       runway geometry, markings, lights, PAPI, terrain flattening
 web/js/sky.js          sky, sun, clouds
 web/js/aircraft3d.js   Navion 3D model with moving control surfaces
+web/js/cockpit.js      the cabin seen from the pilot's seat
 web/js/hud.js          six dials, messages, autopilot lights, flight director
 web/js/controls.js     keyboard, mouse-yoke, gamepad and touch input
 web/replay.html        replay viewer for the validated Python scenarios
