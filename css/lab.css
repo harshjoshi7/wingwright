@@ -8,7 +8,7 @@
 .lab-top { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; } .lab-more { flex: none; height: 46px; } .lab-more[aria-expanded=true] { background: var(--deep); color: #fff; }
 .stations { display: flex; gap: 2px; background: var(--rule); border-radius: 23px; padding: 3px; }
 .stations button { border: 0; background: none; height: 40px; padding: 0 18px; border-radius: 20px; font-weight: 600; color: var(--deep); white-space: nowrap; } .stations button:hover { background: #fff; } .stations button[aria-pressed=true] { background: var(--primer); }
-.lab .tag-card { max-height: calc(100% - 290px); overflow: auto; } .lab .t-read { margin-top: 10px !important; }
+.lab .tag-card { max-height: calc(100% - 290px); overflow: auto; } .lab .t-read { margin-top: 10px !important; } .t-second { margin-top: 1px !important; font-size: 13.5px; line-height: 1.3; }
 .lab .fix button[aria-pressed=true] { background: var(--deep); color: #fff; }
 
 .lab:not(.charts) .lab-side { display: none; }

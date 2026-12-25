@@ -6,7 +6,7 @@
  * pulled along the span from tip to tip: around the wing section there, or around the fuselage in the middle.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225i';
+import * as Ink from './contour.js?v=20261225j';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
@@ -95,7 +95,7 @@ export function createAir(ctx) {
   /** Mesh coloured by the shown quantity. cp and slow are kept for the reading under the pointer. */
   function field(pos, idx, cp, slow, paint) {
     const g = new THREE.BufferGeometry(), v = new Float32Array(cp.length); for (let i = 0; i < v.length; i++) v[i] = value(cp[i], slow ? slow[i] : 1);
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('val', new THREE.BufferAttribute(v, 1)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, paint || mat); m.userData = { cp, slow, air: !!paint }; if (paint) m.renderOrder = 2; grp.add(m); return m;
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('val', new THREE.BufferAttribute(v, 1)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, paint || mat); m.userData = { cp, slow, air: !!paint, cut: !!paint }; if (paint) m.renderOrder = 2; grp.add(m); return m;
   }
   function contours(craft) {
     const S = F.SHOW[what], low = Math.min(-0.4, cps.low), lo = low > -1.5 ? low : -1.5 + 0.35 * (low + 1.5), a = value(lo, 1), b = value(1, 1), free = S.free(air); scale = Ink.scaleOf(F, what === 'speed' || what === 'mach' ? 0 : Math.min(a, b), free, Math.max(a, b), 22);
@@ -125,7 +125,7 @@ export function createAir(ctx) {
   const where = () => { const m = cut * App.current.span / 2; return Math.abs(m) < 0.05 ? 'the middle' : `${nf(Math.abs(m), 1)} m ${m < 0 ? 'left' : 'right'}`; };
   /** A sheet of air across the span, on a grid that starts at the surface: rim, line of the skin and the point for the handle. */
   function outline(rim, skin, top) {
-    const thin = (pts, Kind) => grp.add(new Kind(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1f2a1b }))); thin(rim, THREE.LineLoop); skin.forEach((q) => thin(q, THREE.Line)); sheet = { top };
+    const thin = (pts, Kind) => { const l = new Kind(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x1f2a1b })); l.userData.cut = true; grp.add(l); }; thin(rim, THREE.LineLoop); skin.forEach((q) => thin(q, THREE.Line)); sheet = { top };
   }
   function plane(craft) {
     chord = null; if (!shown) return; if (Math.abs(cut) < inside()) { if (hull && sources) around(craft); return; } const y = cut * App.current.span / 2; let i = lat.strips.findIndex((q) => q.name === 'wing' && y >= q.L.y && y < q.R.y); if (i < 0) i = lat.strips.findIndex((q) => q.name === 'wing');
@@ -139,16 +139,20 @@ export function createAir(ctx) {
     const rib = AF.coords(k, 40).map((p) => craft.skin.plane(y, p[0], p[1])); outline([[-0.75, -H], [2.1, -H], [2.1, H], [-0.75, H]].map(([u, v]) => craft.skin.plane(y, u, v)), [rib.concat([rib[0]])], craft.skin.plane(y, 0.68, H));
     const N = slice.panels.length, line = (from) => { const l = []; for (let a = 0; a < N / 2; a++) { const m = from > 0 ? N / 2 - 1 - a : N / 2 + a; l.push([100 * slice.panels[m].cx, sol.cp[m]]); } return l; }; chord = { y, al, up: line(1), lo: line(-1) };
   }
+  /** Draws only the sheet again: the colours on the skin do not change while it is pulled along. */
+  function recut() {
+    if (!grp || !ctx.view.craft) return; grp.children.filter((o) => o.userData.cut).forEach((o) => { grp.remove(o); o.geometry.dispose(); if (o.material !== glass) o.material.dispose(); }); sheet = null; tip.hidden = true; plane(ctx.view.craft); readout(); compare();
+  }
   /** The same sheet through the fuselage: the oncoming air, the wash of the wing and the sources of the fuselage panels. */
   function around(craft) {
-    const y = cut * App.current.span / 2, c = App.result.model.geom.mac, NT = 56, NA = 48, rings = [];
+    const y = cut * App.current.span / 2, c = App.result.model.geom.mac, NT = rough ? 36 : 56, NA = rough ? 32 : 48, rings = [];
     for (let i = 0; i <= NT; i++) {   // highest and lowest point of the skin at this distance from the middle, station by station
       const t = Math.pow(i / NT, 1.3), q = []; for (let j = 0; j <= NA; j++) q.push(craft.skin.hull(t, 2 * Math.PI * j / NA, 0.012)); let hi = -1e9, lo = 1e9, mid = 0;
       q.forEach((p, j) => { mid += p.y / q.length; if (!j) return; const o = q[j - 1]; if ((o.x - y) * (p.x - y) > 0 || o.x === p.x) return; const h = o.y + (p.y - o.y) * (y - o.x) / (p.x - o.x); hi = Math.max(hi, h); lo = Math.min(lo, h); });
       rings.push(hi > lo ? { z: q[0].z, hi, lo } : { z: q[0].z, hi: mid, lo: mid, off: true });
     }
     const skinAt = (z, side) => { let i = 1; while (i < NT && rings[i].z < z) i++; const a = rings[i - 1], b = rings[i], f = Math.max(0, Math.min(1, (z - a.z) / (b.z - a.z || 1))), k = side > 0 ? 'hi' : 'lo'; return a[k] + f * (b[k] - a[k]); };
-    const zw = App.current.xWing, z0 = Math.min(rings[0].z - 0.45 * c, zw - 1.2 * c), z1 = zw + 2.2 * c, on = rings.filter((q) => q.z > z0 && q.z < z1), top = Math.max(...on.map((q) => q.hi)) + 0.75 * c, low = Math.min(...on.map((q) => q.lo)) - 0.55 * c, NU = 46, V = 11;
+    const zw = App.current.xWing, z0 = Math.min(rings[0].z - 0.45 * c, zw - 1.2 * c), z1 = zw + 2.2 * c, on = rings.filter((q) => q.z > z0 && q.z < z1), top = Math.max(...on.map((q) => q.hi)) + 0.75 * c, low = Math.min(...on.map((q) => q.lo)) - 0.55 * c, NU = rough ? 30 : 46, V = rough ? 8 : 11;
     [1, -1].forEach((side) => {
       const pos = [], idx = [], pts = []; for (let a = 0; a <= NU; a++) { const z = z0 + (z1 - z0) * a / NU, s0 = skinAt(z, side); for (let b = 0; b <= V; b++) { const h = s0 + ((side > 0 ? top : low) - s0) * Math.pow(b / V, 1.6); pos.push(y, h, z); pts.push([z, y, h + (b ? 0 : side * 0.03 * c)]); if (a < NU && b < V) { const o = a * (V + 1) + b; idx.push(o, o + 1, o + V + 1, o + 1, o + V + 2, o + V + 1); } } }
       const w = lat.wash(pts, 0.3 * c)(r.gamma); for (let i = 0; i < w.length; i++) w[i] += sources.d[i % 3]; const v = hull.at(pts, w, sources.x), cp = pts.map((_, i) => Math.max(-1.6, 1 - v[3 * i] ** 2 - v[3 * i + 1] ** 2 - v[3 * i + 2] ** 2)); field(pos, idx, cp, cp.map(() => 1), glass);
@@ -157,7 +161,7 @@ export function createAir(ctx) {
   }
   // ------------------------------------------------- pulling the sheet along the span
   const grip = document.createElement('div'); grip.className = 'grip air-grip'; grip.hidden = true; grip.tabIndex = 0; grip.setAttribute('role', 'slider'); grip.setAttribute('aria-label', 'Cut plane along the span'); grip.setAttribute('aria-valuemin', -97); grip.setAttribute('aria-valuemax', 97); grip.innerHTML = '<i></i><span><b></b><button type="button">Hide</button></span>'; const words = grip.querySelector('b'), label = words.parentElement; let laid = '';
-  const seat = new THREE.Vector3(), next = new THREE.Vector3(), away = new THREE.Vector3(); let pull = null;
+  const seat = new THREE.Vector3(), next = new THREE.Vector3(), away = new THREE.Vector3(); let pull = null, rough = false;   // rough: a coarser grid at the fuselage while the sheet is moving
   const onScreen = (p, out) => { const cv = ctx.view.renderer.domElement; out.copy(p); grp.localToWorld(out).project(ctx.view.camera); return [(out.x + 1) / 2 * cv.clientWidth, (1 - out.y) / 2 * cv.clientHeight, out.z]; };
   function place() {
     grip.hidden = !on || !grp || !sheet || colour !== 'field' || document.body.classList.contains('bare'); if (grip.hidden) return; const a = onScreen(sheet.top, seat), b = onScreen(away.copy(sheet.top).setX(sheet.top.x + 0.5), next); if (a[2] > 1) { grip.hidden = true; return; }
@@ -170,11 +174,12 @@ export function createAir(ctx) {
     label.style.marginLeft = `${(x - a[0]).toFixed(1)}px`; grip.classList.toggle('low', !!hit);
   }
   ctx.view.onFrame(place);
-  function moveTo(v) { const n = Math.max(-0.97, Math.min(0.97, v)); if (n === cut && shown) return; cut = n; shown = true; frame(() => { if (on && r && cps) { draw(); readout(); compare(); } }); }
+  function finer() { if (rough) { rough = false; frame(() => { if (on && r && cps) recut(); }); } }
+  function moveTo(v, live) { const n = Math.max(-0.97, Math.min(0.97, v)); if (n === cut && shown) return; cut = n; shown = true; rough = !!live; frame(() => { if (on && r && cps) recut(); }); }
   function grab(e) { if (!grip.ax) return; pull = { x: e.clientX, y: e.clientY, cut, ax: grip.ax, id: e.pointerId }; tip.hidden = true; grip.classList.add('on'); document.body.classList.add('pulling'); }
-  function drag(e) { if (!pull || pull.id !== e.pointerId) return; const [ax, ay] = pull.ax, q = ax * ax + ay * ay; if (q < 1) return; moveTo(pull.cut + ((e.clientX - pull.x) * ax + (e.clientY - pull.y) * ay) / q / (App.current.span / 2)); }
-  function drop(e) { if (!pull || pull.id !== e.pointerId) return; pull = null; grip.classList.remove('on'); document.body.classList.remove('pulling'); }
-  grip.querySelector('button').addEventListener('click', () => { shown = false; draw(); readout(); compare(); });
+  function drag(e) { if (!pull || pull.id !== e.pointerId) return; const [ax, ay] = pull.ax, q = ax * ax + ay * ay; if (q < 1) return; moveTo(pull.cut + ((e.clientX - pull.x) * ax + (e.clientY - pull.y) * ay) / q / (App.current.span / 2), true); }
+  function drop(e) { if (!pull || pull.id !== e.pointerId) return; pull = null; grip.classList.remove('on'); document.body.classList.remove('pulling'); finer(); }
+  grip.querySelector('button').addEventListener('click', () => { shown = false; recut(); });
   grip.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; e.preventDefault(); grip.focus({ preventScroll: true }); grip.setPointerCapture(e.pointerId); grab(e); }); grip.addEventListener('pointermove', drag); grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
   grip.addEventListener('keydown', (e) => { const k = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!k) return; e.preventDefault(); moveTo(cut + k * (grip.ax && grip.ax[0] < 0 ? -1 : 1) * (e.shiftKey ? 0.1 : 0.02)); });
   /** True when the first thing under the pointer is the sheet. */
@@ -230,7 +235,7 @@ export function createAir(ctx) {
     let turn = ''; if ((s.beta || s.da) && der && Number.isFinite(V) && st < 0.02) { const p = -r.Cl / der.Clp * 2 * V / ac.span / D2R; turn = `${nf(Math.abs(p))}°/s ${p > 0 ? 'right' : 'left'}`; }
     ctx.read.innerHTML = `<h2>${Number.isFinite(V) ? `Level at ${nf(V / KT)} kt` : 'No level flight'}</h2><p class="t-place">${nf(air.h / FT)} ft, ${nf(m)} kg, elevator in balance</p>` +
       (st > 0.02 ? `<p class="t-fault">${nf(100 * st)} % of the wing has stalled, ${Math.max(...first) > 0.75 ? 'out to the ailerons. Roll control suffers.' : 'the inner part first. The ailerons still work.'}</p>` : '') + (far ? '<p class="t-fault">The elevator cannot reach this angle.</p>' : '') +
-      `<div class="t-score"><span>Lift / drag</span><strong>${nf(r.CL / r.CD, 1)}</strong></div>` +
+      `<div class="t-score"><span>Lift / drag</span><strong>${nf(r.CL / r.CD, 1)}</strong></div>` + (hold && !s.beta && !s.da && res.cruise ? `<p class="t-second">The bench gets ${nf(res.cruise.LD, 1)} from handbook formulas</p>` : '') +
       ctx.rows([['Lift coefficient', nf(r.CL, 2)], ['Drag coefficient', nf(r.CD, 4)], ['Drag due to lift', nf(r.CDi, 4)], ['Elevator', `${nf(Math.abs(de), 1)}°`, de > 0.05 ? 'down' : de < -0.05 ? 'up' : ''], ['Span efficiency', nf(e, 2)]].concat(turn ? [['Rolls at', turn]] : s.beta || s.da ? [['Rolling moment', nf(r.Cl, 4)]] : []));
     const set = (id, v, t) => { const i = $(id); if (!i) return; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = t; i.setAttribute('aria-valuetext', t); };
     const way = (v) => (v > 0 ? ' right' : v < 0 ? ' left' : ''); set('air-a', s.alpha, `${nf(s.alpha, 1)}°`); set('air-b', s.beta, `${nf(Math.abs(s.beta))}°${s.beta ? ' from the' + way(s.beta) : ''}`); set('air-d', s.da, `${nf(Math.abs(s.da))}°${way(s.da)}`); set('air-w', ac.washoutDeg, `${nf(ac.washoutDeg, 1)}°`); set('air-t', ac.taper, nf(ac.taper, 2)); set('air-h', ac.altitude, `${nf(ac.altitude / FT)} ft`); set('air-c', -cut, shown ? where() : 'hidden');
@@ -265,7 +270,7 @@ export function createAir(ctx) {
       : `<div class="lab-ramp" id="air-ramp"></div>${ctx.legend([['new', 'This wing'], ['old', 'Ellipse, least drag']])}${ctx.figure('air-span', 'Lift along the span', 150)}${ctx.legend([['new', 'Panel model'], ['old', 'Handbook estimate']])}${ctx.figure('air-polar', 'Lift against drag, whole aircraft', 165)}<details class="lab-more-d"><summary>Stability numbers</summary><div id="air-der"></div></details>`;
     const live = (id, k) => { const i = $(id); if (i) i.addEventListener('input', (e) => { const v = +e.target.value; if (k === 'alpha') { cancelAnimationFrame(slowing); if (hold) { hold = false; toggles(); } } frame(() => { s[k] = v; run(); }); }); }; live('air-a', 'alpha'); live('air-b', 'beta'); live('air-d', 'da');
     [['air-w', 'washoutDeg'], ['air-t', 'taper'], ['air-h', 'altitude']].forEach(([id, k]) => { const i = $(id); if (!i) return; i.addEventListener('input', (e) => { const v = +e.target.value; frame(() => App.set({ [k]: v }, true)); }); i.addEventListener('change', (e) => { frame(null); App.set({ [k]: +e.target.value }, false); }); });
-    if (field) $('air-c').addEventListener('input', (e) => { const v = +e.target.value; moveTo(-v); });   // the nose points at the visitor: to the right on the dial is to the right on the screen, the left wing
+    if (field) $('air-c').addEventListener('input', (e) => { const v = +e.target.value; moveTo(-v, true); }), $('air-c').addEventListener('change', finer);   // the nose points at the visitor: to the right on the dial is to the right on the screen, the left wing
     $('air-b').addEventListener('dblclick', () => { s.beta = 0; run(); }); $('air-d').addEventListener('dblclick', () => { s.da = 0; run(); }); toggles();
   }
   function press(e) {

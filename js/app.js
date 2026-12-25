@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261225i';
+import { createScene } from './scene3d.js?v=20261225j';
 
 (function () {
   'use strict';
@@ -445,7 +445,7 @@ import { createScene } from './scene3d.js?v=20261225i';
     const out = {}; let tab = 'perf', grp = null;
     ROWS.forEach((row) => {
       if (row.g) {
-        tab = TAB_OF[row.g] || tab; grp = { head: `<tr class="group"><td colspan="4">${row.g}${row.gf ? ` <span class="fine">${row.gf(current)}</span>` : ''}</td></tr>`, rows: '', changed: 0 };
+        tab = TAB_OF[row.g] || tab; grp = { head: `<tr class="group"><td colspan="4">${row.g}${row.gf ? ` <span class="fine">${C.html(row.gf(current))}</span>` : ''}</td></tr>`, rows: '', changed: 0 };
         (out[tab] = out[tab] || []).push(grp);
         return;
       }
@@ -1301,7 +1301,7 @@ import { createScene } from './scene3d.js?v=20261225i';
       const checks = (r.warnings.length ? r.warnings : [{ level: 'ok', text: 'Nominal: no envelope or stability flags' }]).map((w) => `<li class="${w.level}">${esc(w.text)}</li>`).join('');
       let ds = '';
       ROWS.forEach((row) => {
-        if (row.g) { ds += `<tr class="g"><td colspan="4">${row.g}${row.gf ? ` <span>${esc(row.gf(current))}</span>` : ''}</td></tr>`; return; }
+        if (row.g) { ds += `<tr class="g"><td colspan="4">${row.g}${row.gf ? ` <span>${C.html(row.gf(current))}</span>` : ''}</td></tr>`; return; }
         const b = cellVal(row, rb, baseline), c = cellVal(row, r, current), dc = deltaCell(row, b.v, c.v).replace(/^<td class="delta (\w+)">/, '<td class="n $1">');
         ds += `<tr><td>${C.html(row.l)}${row.u ? ` <span class="u">${row.u}</span>` : ''}</td><td class="n">${b.s}</td><td class="n"><b>${c.s}</b></td>${dc}</tr>`;
       });

@@ -549,13 +549,17 @@ function showCounters({ a, nz, agl }) {
   $("yoke").firstChild.style.transform = `translate(${input.stick[0] * 11}px, ${input.stick[1] * 11}px)`;
 }
 // A computer that cannot keep up draws fewer pixels first, then fewer trees. Every 2 s the average frame is looked at.
-const pace = { sum: 0, n: 0, steps: [1.5, 1, 0.75], calm: 0 };
+// Down to 1.25 pixels per point it aims for 55 pictures a second, below that sharpness counts more and 38 are enough. A step that gains nothing is taken back.
+const pace = { sum: 0, n: 0, steps: [1.5, 1.25, 1, 0.75], was: 0, sharp: 0, slow: 0 };
 function tune(dt) {
   if (document.hidden || dt >= 0.1) { pace.sum = pace.n = 0; return; }
   pace.sum += dt; if (++pace.n < 30 || pace.sum < 2) return;
-  const slow = pace.sum / pace.n > 1 / 38; pace.sum = pace.n = 0; if (!slow) return;
-  while (pace.steps.length && pace.steps[0] >= renderer.getPixelRatio()) pace.steps.shift();
-  if (pace.steps.length) { renderer.setPixelRatio(pace.steps.shift()); layout(); } else if (quality.reach > 0.3) { quality.reach *= 0.7; S.town.ring = S.town.at = null; }
+  const each = pace.sum / pace.n, ratio = renderer.getPixelRatio(); pace.sum = pace.n = 0;
+  if (pace.was && each > pace.was * 0.96 && each < 1 / 38) { renderer.setPixelRatio(pace.sharp); layout(); pace.was = 0; pace.steps = pace.steps.filter(q => q < 1.25); return; }
+  pace.was = 0; if (each < 1 / (ratio > 1.25 && pace.steps.some(q => q >= 1.25) ? 55 : 38)) { pace.slow = 0; return; }
+  if (++pace.slow < 2) return; pace.slow = 0;      // one slow spell can be the scenery still loading
+  while (pace.steps.length && pace.steps[0] >= ratio) pace.steps.shift();
+  if (pace.steps.length) { pace.was = each; pace.sharp = ratio; renderer.setPixelRatio(pace.steps.shift()); layout(); } else if (quality.reach > 0.3) { quality.reach *= 0.7; S.town.ring = S.town.at = null; }
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -638,10 +642,11 @@ function frame(now) {
   const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
   const Vlim = S.vStall(), wing = design?.strength, vne = wing && VNE, Veas = dial(a.diag.V);      // speeds as on the dial
+  const alive = Math.max(0, Math.min(1, (Veas / KT - 10) / 15));      // a pitot tube gives no reading in a light wind: the needle comes alive between 10 and 25 kt
   const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : Veas > vne ? "Faster than this design is made for: slow down" : null;
   const ils = S.strip.aimPoint(S.end), away = Math.hypot(ils.N - S.x[0], ils.E - S.x[1]), bearing = Math.atan2(ils.E - S.x[1], ils.N - S.x[0]), course = rwyCourse();
   const shown = {
-    power: S.power, flap: S.flap, airbrake: S.airbrake, mach: a.diag.V / isa(-S.x[2]).a, Veas, course, bearing, dme: away / 1852, cdi: wrap(bearing - course) / (2.5 * D2R), gs: (3 * D2R - Math.atan2(-S.x[2] - ils.h, away)) / (0.7 * D2R),
+    power: S.power, flap: S.flap, airbrake: S.airbrake, mach: a.diag.V / isa(-S.x[2]).a, Veas: Veas * alive, course, bearing, dme: away / 1852, cdi: wrap(bearing - course) / (2.5 * D2R), gs: (3 * D2R - Math.atan2(-S.x[2] - ils.h, away)) / (0.7 * D2R),
     card: $("score").hidden ? 0 : $("score").offsetLeft + $("score").offsetWidth, inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : S.clearance(kg),
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,

@@ -145,7 +145,7 @@
       if (kx && kx + w > W) { kx = 0; ky += CH + 2; }
       const k = { ...it, x: kx, y: ky }; kx += w + 18; return k;
     });
-    const m = { l: Math.ceil(Math.max(...ytext.map((t) => width(t)))) + 10, r: 18, t: (keys.length ? ky + CH + 8 : 0) + CH + 10, b: 2 * CH + 13 };
+    const m = { l: Math.ceil(Math.max(...ytext.map((t) => width(t)))) + 10, r: 18, t: (keys.length ? ky + CH + 8 : 0) + CH + 10, b: 2 * CH + 17 };
     const pw = W - m.l - m.r, H = m.t + H0 + m.b;
     const xd = niceDomain(cfg.x.min ?? Math.min(...xs), cfg.x.max ?? Math.max(...xs), Math.max(3, Math.min(9, Math.floor(pw / 62))));
     const px = (x) => m.l + (x - xd.min) / (xd.max - xd.min) * pw;
@@ -170,7 +170,7 @@
     });
     el('path', { d: `M${m.l} ${m.t}V${m.t + H0}H${W - m.r}`, class: 'frame' }, g);
     text(cfg.y.label, { x: 0, y: m.t - 14, class: 'axis-label' }, g);
-    text(cfg.x.label, { x: m.l + pw / 2, y: H - 5, class: 'axis-label', 'text-anchor': 'middle' }, g);
+    text(cfg.x.label, { x: m.l + pw / 2, y: H - 9, class: 'axis-label', 'text-anchor': 'middle' }, g);
 
     const clip = 'c' + Math.random().toString(36).slice(2, 8), cp = el('clipPath', { id: clip }, svg);
     el('rect', { x: m.l, y: m.t, width: pw, height: H0 }, cp);
