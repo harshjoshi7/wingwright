@@ -5,11 +5,13 @@ import { Flight, DT, tas } from "./flight.js";
 import { GeoFrame, curvatureDrop } from "./geo.js";
 import { Terrain } from "./terrain.js";
 import { Runway } from "./runway.js";
+import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
 import { buildNavion, buildDesign, animateNavion } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
+import { Sound } from "./sound.js";
 import { PilotInput, bindTouchControls } from "./controls.js";
 import { wrap } from "./autopilot.js";
 import { AP_TARGET, parseTarget } from "./aplogic.js";
@@ -35,6 +37,8 @@ catch {                                    // no WebGL: fly on the instruments, 
   renderer = { domElement: document.createElement("div"), setPixelRatio() {}, setSize() {}, render() {} };
   $("no3d").hidden = false;
 }
+const weak = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) < 4;           // phones and small computers: fewer trees and houses, smaller pictures
+const quality = weak ? { small: true, buildings: 9000, trees: 9000, reach: 0.55 } : { small: false, buildings: 34000, trees: 26000, reach: 1 };
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -44,11 +48,13 @@ const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const plane = design ? buildDesign(design) : buildNavion(); scene.add(plane);
 const cabin = buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); plane.add(cabin.group); let cabinTick = false;
-const shadowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  r.addColorStop(0, "rgba(0,0,0,1)"); r.addColorStop(0.55, "rgba(0,0,0,0.6)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
+// position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
+const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
-const hud = new Hud($("hud"), $("dials"));
+const hud = new Hud($("hud"), $("dials")), sound = new Sound(!!design?.jet);
 const input = new PilotInput(renderer.domElement);
 const drawTouch = bindTouchControls(input, $("touch"));
 const useTouch = () => { document.body.classList.add("touch"); layout(); };
@@ -80,12 +86,11 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, tailwind
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 
 function setAirport(i) {
-  if (S.land) { S.land.dispose(); S.strip.dispose(scene); }
+  if (S.land) { S.town.dispose(); S.land.dispose(); S.strip.dispose(scene); }
   S.place = AIRPORTS[i];
   const mid = { lat: (S.place.le.lat + S.place.he.lat) / 2, lon: (S.place.le.lon + S.place.he.lon) / 2 };
   S.frame = new GeoFrame(mid.lat, mid.lon);
-  S.strip = new Runway(S.place, S.frame); S.strip.build(scene);
-  S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h)); S.terrain = (N, E) => S.land.heightAt(N, E);
+  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality.small); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null;
   $("end").innerHTML = `<option value="0">Runway ${S.place.le.id}</option><option value="1">Runway ${S.place.he.id}</option>`;
   $("end").value = String(S.end);
   $("apnote").textContent = `${S.place.name}: ${S.place.note}. Runway ${S.place.le.id}/${S.place.he.id}, ${Math.round(S.strip.L)} m x ${Math.round(S.strip.W)} m, elevation ${Math.round(S.strip.hA)} m.`;
@@ -119,14 +124,10 @@ $("airport").onchange = e => setAirport(+e.target.value);
 $("end").onchange = e => { S.end = +e.target.value; turnWind(); applyWind(); resetOnRunway(); };
 $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
-const doy = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 0)) / 864e5);
 function applySky() {
   const hr = +$("time").value;
   $("timeLbl").textContent = `${String(Math.floor(hr)).padStart(2, "0")}:${String(Math.round(hr % 1 * 60)).padStart(2, "0")}`;
-  sky.set(S.place.le.lat, doy, hr);
-  S.land && S.land.setTint(sky.terrainTint);
-  S.strip.surfaceMat.color.copy(sky.terrainTint);
-  S.strip.setLightLevel(sky.night);
+  sky.set(S.place.le.lat, S.place.le.lat > 0 ? 200 : 18, hr);                                  // summer, like the satellite pictures
 }
 function applyClouds() { if (!S.strip) return; const c = +$("clouds").value; $("cloudLbl").textContent = `${Math.round(c * 100)} %`; sky.setClouds(c, S.strip.hA + 1400); }
 // Turbulence seed: random, or fixed with ?seed=N in the URL (repeatable runs; same turbulence as Python with that seed)
@@ -171,6 +172,8 @@ function setAssist(on) {
   flash(on ? "Assist on" : "Assist off", on ? "Let go and it holds its attitude. It will not stall" : "The keys move the control surfaces directly. It can stall and it drifts in the wind", 4, "#061a38");
 }
 $("btnAssist").onclick = () => setAssist(!S.assisted);
+function setSound() { sound.on = !sound.on; $("btnSound").textContent = sound.on ? "Sound on" : "Sound off"; $("btnSound").setAttribute("aria-pressed", sound.on); }
+$("btnSound").onclick = setSound;
 const FLAP_NAME = ["up", "take-off", "landing"];
 function flapButton() { $("btnFlaps").hidden = !AC.flaps; $("btnFlaps").textContent = `Flaps ${FLAP_NAME[S.flapLever]}`; document.body.classList.toggle("noflaps", !AC.flaps); }
 function flaps(d) {
@@ -325,10 +328,11 @@ function drawTestCard() {
   }).join("");
 }
 function crash(why) {
-  S.landing = null; apButtons();
+  S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
   flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b");
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
+  if (!menu.on) sound.hit(Math.min(1, fpm / 600));
   if (S.landing) S.landing.sink = Math.max(S.landing.sink, fpm);                               // a bounce counts with its hardest touch
   else if (onRunway) S.landing = { sink: fpm, along, wide: Math.abs(cross), auto: S.apOn };
   const grade = !onRunway ? "off the runway" : fpm < 200 ? "smooth" : fpm < 400 ? "firm" : "hard";
@@ -448,6 +452,15 @@ function showCounters({ a, nz, agl }) {
   COUNT[7].classList.toggle("lit", S.park || input.brake > 0); COUNT[6].classList.toggle("lit", S.gearUp);
   $("yoke").firstChild.style.transform = `translate(${input.stick[0] * 11}px, ${input.stick[1] * 11}px)`;
 }
+// A computer that cannot keep up draws fewer pixels first, then fewer trees. Every 2 s the average frame is looked at.
+const pace = { sum: 0, n: 0, steps: [1.5, 1, 0.75], calm: 0 };
+function tune(dt) {
+  if (document.hidden || dt >= 0.1) { pace.sum = pace.n = 0; return; }
+  pace.sum += dt; if (++pace.n < 30 || pace.sum < 2) return;
+  const slow = pace.sum / pace.n > 1 / 38; pace.sum = pace.n = 0; if (!slow) return;
+  while (pace.steps.length && pace.steps[0] >= renderer.getPixelRatio()) pace.steps.shift();
+  if (pace.steps.length) { renderer.setPixelRatio(pace.steps.shift()); layout(); } else if (quality.reach > 0.3) { quality.reach *= 0.7; S.town.ring = S.town.at = null; }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
@@ -462,6 +475,7 @@ function frame(now) {
     if (ev === "help") $("help").classList.toggle("open");
     if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
     if (ev === "assist") setAssist(!S.assisted);
+    if (ev === "sound") setSound();
     if (ev === "flapsDown" || ev === "flapsUp") flaps(ev === "flapsDown" ? 1 : -1);
     if (ev === "autopilot") { S.apOn ? apDisengage(false) : apEngage(); apButtons(); }
     if (ev === "mouse") flash(input.mouseYoke ? "Mouse yoke ON" : "Mouse yoke off", input.mouseYoke ? "Stick follows the mouse pointer from the middle of the view" : "", 2.5, "#061a38");
@@ -499,27 +513,21 @@ function frame(now) {
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
   shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
   sky.follow(plane.position);
-  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8);
+  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
+  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, renderer.domElement.height / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) menuCamera(dtReal); else updateCamera(dtReal);
   tileTimer += dtReal;
-  if (tileTimer > 0.15) {
+  if (tileTimer > 0.15 || !S.land.fine) {
     tileTimer = 0;
     const cN = -camera.position.z, cE = camera.position.x;
     S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)));
-    const ts = S.land.stats, problems = [];
-    // Elevation service failing recently (and not since recovered): terrain heights may be missing.
-    const elevDown = ts.lastElevFail > ts.lastElevOk && performance.now() - ts.lastElevFail < 30000;
-    if (ts.elevMissing) problems.push(`elevation unavailable for ${ts.elevMissing} tile${ts.elevMissing > 1 ? "s" : ""} (retrying)`);
-    else if (elevDown) problems.push("elevation downloads failing (retrying)");
-    if (ts.elevCoarse) problems.push(`${ts.elevCoarse} using coarser elevation`);
-    if (ts.imageryMissing) problems.push(`${ts.imageryMissing} without imagery`);
-    $("tiles").textContent = `${ts.loaded} tiles loaded${S.land.queue.length ? `, ${S.land.queue.length} queued` : ""}` +
-      (problems.length ? ` · ${problems.join(", ")}` : "");
-    $("tiles").classList.toggle("warn", ts.elevMissing > 0 || elevDown);
+    const ts = S.land.stats; $("tiles").textContent = S.land.problem ?? (S.land.hMid ? `${ts.loaded} ground tiles${ts.photos ? `, ${ts.photos} with satellite photos` : ""}` : "Loading the scenery");
+    $("tiles").classList.toggle("warn", !!S.land.problem); $("esri").hidden = !ts.photos;
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
-  renderer.render(scene, camera);
+  sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
+  renderer.render(scene, camera); tune(dtReal);
   if (hud.touch) drawTouch();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; showCounters({ a: a.diag, nz, agl: kg === null ? NaN : -S.x[2] - kg }); }
   // HUD
@@ -542,6 +550,7 @@ function frame(now) {
     warning: S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   hud.draw(shown);
+  sound.update({ throttle: input.throttle, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
   if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round((-S.x[2] - kg) / 0.3048)} ft`],
     ["Power", `${Math.round(input.throttle * 100)} %`], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
 }

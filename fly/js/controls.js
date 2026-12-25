@@ -25,7 +25,7 @@ export class PilotInput {
     el.addEventListener("mousemove", e => { this.mouse = [e.clientX / el.clientWidth * 2 - 1, e.clientY / el.clientHeight * 2 - 1]; });
   }
   onPress(code, shift = false) {
-    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyG: "gear", KeyH: "help", KeyM: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyF: shift ? "flapsUp" : "flapsDown" };
+    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyG: "gear", KeyH: "help", KeyM: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyN: "sound", KeyF: shift ? "flapsUp" : "flapsDown" };
     if (map[code]) this.events.push(map[code]);
     if (code === "KeyM") this.mouseYoke = !this.mouseYoke;
   }

@@ -1,0 +1,165 @@
+// What stands on the ground: buildings, trees, parked airliners and windsocks. Positions come with the airport
+// (scenery/<airport>/, made by tools/build_scenery.py); trees grow where the land-cover map says forest or town.
+import * as THREE from "three";
+import { surface } from "./sky.js";
+import { unzip, NEAR, MID } from "./terrain.js";
+import { curvatureDrop } from "./geo.js";
+
+// walls, roofs of houses, share of conifers, share of pitched roofs
+const LOOK = {
+  LOWI: { walls: ["#e9e3d3", "#f1eee6", "#dccfae", "#cfd3cf", "#e6d3b8"], roofs: ["#6d4a3c", "#7b5140", "#54494a", "#8a5a44"], conifer: 0.75, pitched: 0.9 },
+  KSFO: { walls: ["#e4dfd2", "#cfc6b4", "#d9d9d6", "#b9c3c6", "#dcc9b2"], roofs: ["#8d8780", "#a49c90", "#6f6a66", "#b9b3a8"], conifer: 0.35, pitched: 0.7 },
+  LXGB: { walls: ["#f1ede2", "#efe3cb", "#e8d3ad", "#f6f3ec", "#e2c9a8"], roofs: ["#a8644a", "#b27454", "#c0b6a6", "#96573f"], conifer: 0.2, pitched: 0.45 },
+  NZQN: { walls: ["#d8d6cf", "#b7b4aa", "#8f8c85", "#e6e2d8", "#a79a86"], roofs: ["#4b4e52", "#5b5f63", "#3f4245", "#6a5b50"], conifer: 0.6, pitched: 0.85 },
+  EGLC: { walls: ["#9c6f55", "#a67d62", "#b8a48c", "#8a6a58", "#cfc7ba"], roofs: ["#6b4a3e", "#5a4f4c", "#7a5546", "#4d4a4b"], conifer: 0.06, pitched: 0.85 },
+};
+const BIG = ["#e2e1da", "#c9ccca", "#b9b6ac", "#d8cfbd", "#9aa1a4"], FLAT = ["#a9a8a3", "#8e8f8d", "#bdbcb6", "#77797a"];
+
+const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Array ? a : new Float32Array(a), n);
+
+export class Scenery {
+  constructor(scene, land, strip, icao, quality) {
+    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.cells = new Map(); this.at = null;
+    this.socks(); this.ready = land.ready.then(() => land.disposed ? null : this.load());
+  }
+  async load() {
+    const [a, b] = await Promise.all([fetch(`${this.land.dir}buildings.bin`).then(unzip), fetch(`${this.land.dir}trees.png`).then(r => r.blob()).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
+    if (this.disposed) return;
+    const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
+    const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
+  }
+  put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
+  add(geo, mat, order = 0) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = order; this.group.add(m); return m; }
+  // ---------------------------------------------------------------- buildings
+  wallMaterial(instanced) {
+    return surface(instanced ? {
+      head: "attribute float part; attribute vec4 iPos, iDim; attribute vec3 iWall, iRoof; varying vec4 vW;",
+      main: `float c = cos(iPos.w), s = sin(iPos.w), pitch = fract(iDim.w), rise = pitch > .3 ? min(iDim.y * .42, 5.) : 0., wall = iDim.z - rise * .6;
+        vec3 q = vec3(position.x * iDim.x, position.y < 0. ? -4. : position.y > 1.5 ? wall + rise : position.y * wall, position.z * iDim.y);
+        vec3 m = part > .5 && part < 1.5 ? normalize(vec3(0., iDim.y * .5, normal.z * rise)) : normal;
+        pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z); nor = vec3(c * m.x - s * m.z, m.y, s * m.x + c * m.z);
+        vC = part > .5 && part < 1.5 ? iRoof : iWall; vW = vec4(abs(normal.x) > .5 ? q.z : q.x, q.y, part > .5 ? -1. : floor(iDim.w), fract(iPos.x * .137 + iPos.z * .071));`,
+    } : { head: "attribute vec3 col; attribute vec4 wall; varying vec4 vW;", main: "pos = position; nor = normal; vC = col; vW = wall;" }, {
+      head: `varying vec4 vW; float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+      main: `if (vW.z > -.5) {
+          vec2 step2 = vW.z > 2.5 ? vec2(1.9, 3.6) : vW.z > 1.5 ? vec2(5.5, 4.4) : vec2(3.1, 2.9), w = vW.xy / step2, id = floor(w), f = fract(w), e = fwidth(w);
+          vec2 half2 = vW.z > 2.5 ? vec2(.42, .36) : vW.z > 1.5 ? vec2(.40, .16) : vec2(.20, .24); float soft = clamp(1.4 - max(e.x, e.y) * 1.6, 0., 1.);
+          vec2 q = smoothstep(half2 + e, half2 - e, abs(f - vec2(.5, .52))); float win = mix(half2.x * half2.y * 4., q.x * q.y, soft) * step(0., vW.y);
+          vec3 v = normalize(vAir), glass = mix(vec3(.05, .07, .09), skyCol(reflect(v, n)) * .55, .35 + .4 * pow(1. - abs(dot(v, n)), 3.));
+          c0 *= .9 + .2 * smoothstep(0., 6., vW.y); c0 = mix(c0, glass, win * .82);
+          glow = vec3(1., .72, .38) * win * mix(.35, step(.58, h2(id + vW.w * 97.)), soft) * (1. - uDay) * .85;
+        } else c0 *= .92 + .16 * texture2D(uNoise, vW.xy * .07).b;`,
+    });
+  }
+  colours() { return Object.fromEntries(Object.entries({ walls: this.look.walls, roofs: this.look.roofs, big: BIG, flat: FLAT }).map(([k, l]) => [k, l.map(c => new THREE.Color(c))])); }
+  buildings(v) {
+    const n = Math.min(v.length / 7, this.q.buildings), P = new Float32Array(4 * n), D = new Float32Array(4 * n), W = new Float32Array(3 * n), R = new Float32Array(3 * n), pal = this.colours(), c = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const o = 7 * i, E = v[o] / 2, N = v[o + 1] / 2; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4; const h = v[o + 5] / 10, kind = v[o + 6], r = hash(E, N), r2 = hash(N, E);
+      if (d > w) { [w, d] = [d, w]; turn += Math.PI / 2; }                                     // the ridge runs along the longer side
+      P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + (kind === 0 && d < 16 && r2 < this.look.pitched ? 0.5 : 0)], 4 * i);
+      const house = kind < 2; c.copy((house ? pal.walls : pal.big)[Math.floor(r * 5)]).multiplyScalar(0.88 + 0.2 * r2); W.set([c.r, c.g, c.b], 3 * i);
+      c.copy((house && D[4 * i + 3] % 1 ? pal.roofs : pal.flat)[Math.floor(r2 * 4)]).multiplyScalar(0.85 + 0.3 * r); R.set([c.r, c.g, c.b], 3 * i);
+    }
+    const pos = [], nor = [], part = [], idx = [], face = (vs, nn, p) => { const b = pos.length / 3; vs.forEach(q => { pos.push(...q); nor.push(...nn); part.push(p); }); idx.push(b, b + 1, b + 2); if (vs.length > 3) idx.push(b, b + 2, b + 3); }, a = 0.5;
+    face([[-a, -1, a], [a, -1, a], [a, 1, a], [-a, 1, a]], [0, 0, 1], 0); face([[a, -1, -a], [-a, -1, -a], [-a, 1, -a], [a, 1, -a]], [0, 0, -1], 0);
+    face([[a, -1, a], [a, -1, -a], [a, 1, -a], [a, 1, a]], [1, 0, 0], 0); face([[-a, -1, -a], [-a, -1, a], [-a, 1, a], [-a, 1, -a]], [-1, 0, 0], 0);
+    face([[-a, 1, a], [a, 1, a], [a, 2, 0], [-a, 2, 0]], [0, 0, 1], 1); face([[a, 1, -a], [-a, 1, -a], [-a, 2, 0], [a, 2, 0]], [0, 0, -1], 1);
+    face([[a, 1, a], [a, 1, -a], [a, 2, 0]], [1, 0, 0], 2); face([[-a, 1, -a], [-a, 1, a], [-a, 2, 0]], [-1, 0, 0], 2);
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("part", new THREE.Float32BufferAttribute(part, 1)); g.setIndex(idx);
+    g.setAttribute("iPos", attr(P, 4)); g.setAttribute("iDim", attr(D, 4)); g.setAttribute("iWall", attr(W, 3)); g.setAttribute("iRoof", attr(R, 3)); g.instanceCount = n; this.add(g, this.wallMaterial(true));
+  }
+  outlines(v) {                                                                                    // large buildings with their true outline
+    const pos = [], nor = [], col = [], wall = [], idx = [], pal = this.colours();
+    for (let o = 0; o < v.length;) {
+      const n = v[o], h = v[o + 1] / 10, kind = Math.max(1, v[o + 2]), pts = []; o += 3; let cN = 0, cE = 0;
+      for (let k = 0; k < n; k++, o += 2) { pts.push(new THREE.Vector2(v[o] / 2, v[o + 1] / 2)); cE += v[o] / 2 / n; cN += v[o + 1] / 2 / n; }
+      if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();                                        // east, north: counter-clockwise
+      const y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = pal.flat[Math.floor(hash(cN, cE) * 4)]; let along = 0;
+      for (let k = 0; k < n; k++) {
+        const a = pts[k], b = pts[(k + 1) % n], l = a.distanceTo(b), base = pos.length / 3, nx = (b.y - a.y) / l, nN = -(b.x - a.x) / l; if (l < 0.1) continue;
+        for (const [p, u, yy] of [[a, along, -8], [b, along + l, -8], [b, along + l, h], [a, along, h]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3); along += l;
+      }
+      const base = pos.length / 3; for (const p of pts) { pos.push(p.x, y + h, -p.y); nor.push(0, 1, 0); col.push(f.r, f.g, f.b); wall.push(p.x, p.y, -1, r); }
+      for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) idx.push(...t.map(k => base + k));
+    }
+    const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", pos, 3], ["normal", nor, 3], ["col", col, 3], ["wall", wall, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(idx);
+    const m = this.wallMaterial(false); m.side = THREE.DoubleSide; this.add(g, m);
+  }
+  // ---------------------------------------------------------------- trees around the camera, grown cell by cell
+  forest() {
+    const tree = rings => {                                                                         // [radius, height] rings, 6 sides; normals point up and out so the crown reads as one mass
+      const pos = [], nor = [], idx = [], S = 5;
+      rings.forEach(([r, h, up], j) => { for (let i = 0; i < S; i++) { const t = (i + (j % 2) / 2) / S * 2 * Math.PI, k = 1 + 0.12 * Math.sin(5 * i + 3 * j); pos.push(r * k * Math.cos(t), h, r * k * Math.sin(t)); const l = Math.hypot(1, up); nor.push(Math.cos(t) / l, up / l, Math.sin(t) / l); } });
+      for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < S; i++) { const a = j * S + i, b = j * S + (i + 1) % S; idx.push(a, a + S, b, b, a + S, b + S); }
+      const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); return g;
+    };
+    const kinds = [tree([[0.05, 0, 0], [0.3, 0.13, 0.3], [0.17, 0.55, 0.6], [0, 1, 1.5]]), tree([[0.06, 0, 0], [0.4, 0.38, 0.2], [0.38, 0.75, 1], [0, 1, 3]])], cap = this.q.trees;
+    this.crowns = kinds.map(g => {
+      const p = attr(new Float32Array(4 * cap), 4), s = attr(new Float32Array(4 * cap), 4); p.setUsage(THREE.DynamicDrawUsage); s.setUsage(THREE.DynamicDrawUsage); g.setAttribute("iPos", p); g.setAttribute("iSee", s); g.instanceCount = 0;
+      const m = surface({ head: `attribute vec4 iPos; attribute vec4 iSee;`,
+        main: `float d = distance(iPos.xyz, cameraPosition), k = iPos.w * smoothstep(iSee.x, iSee.x * .82, d), t = iPos.w * 91.7, c = cos(t), s = sin(t);
+          vec3 q = position * vec3(k, k, k); pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
+          vC = iSee.yzw * (.55 + 1.35 * position.y);` },
+      { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m); return { g, p, s };
+    });
+  }
+  colour(N, E) {                                                                                    // the ground picture at a point, linear light
+    if (!this.paint) { this.paint = ["uNear", "uMid"].map(k => { const c = new OffscreenCanvas(1024, 1024), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(this.land.uniforms[k].value.image, 0, 0, 1024, 1024); return g.getImageData(0, 0, 1024, 1024).data; }); }
+    const near = Math.max(Math.abs(N), Math.abs(E)) < NEAR, h = near ? NEAR : MID, o = 4 * (Math.floor((h - N) / (2 * h) * 1024) * 1024 + Math.floor((E + h) / (2 * h) * 1024)), d = this.paint[near ? 0 : 1]; return [0, 1, 2].map(k => (d[o + k] / 255) ** 2.2);
+  }
+  cell(i, j) {                                                                                      // 256 m squares: [x, y, z, size, seen up to, r, g, b, kind] per tree
+    const key = i * 4096 + j, old = this.cells.get(key); if (old) return old;
+    const out = [], n = this.map.width, d = this.map.data, STEP = 11, m = Math.round(256 / STEP);
+    for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) {
+      const id = (i * 4096 + j) * 1024 + a * m + b, r = hash(id % 65536, i), r2 = hash(j + 0.5, id % 65536), E = (i + (a + 0.1 + 0.8 * r) / m) * 256, N = (j + (b + 0.1 + 0.8 * r2) / m) * 256, far = Math.max(Math.abs(E), Math.abs(N)); if (far > 20000) continue;
+      const near = far < 6100, half = near ? NEAR : MID, x = Math.floor((E + half) / (2 * half) * n), y = Math.floor((half - N) / (2 * half) * n), kind = d[4 * (y * n + x) + (near ? 0 : 1)], rank = hash(id % 9973, a - b); if (kind < 60) continue;
+      const town = kind < 120; if (town && rank > (near ? 0.24 : 0.12)) continue; const s = this.strip.local(N, E); if (Math.abs(s.c) < 110 && s.s > -260 && s.s < this.strip.L + 260) continue;
+      const cone = hash(a * 31 + i, b * 17 + j) < this.look.conifer * (town ? 0.35 : 1), size = town ? 5 + 5 * r : cone ? 13 + 12 * r2 : 9 + 8 * r2, c = this.colour(N, E), f = 0.75 + 0.6 * r; out.push(E, this.put(N, E), -N, size, town ? 1500 : rank < 0.45 ? 2300 : 1300, (0.04 + 0.45 * c[0]) * f, (0.06 + 0.5 * c[1]) * f, (0.022 + 0.42 * c[2]) * f, cone ? 0 : 1);
+    }
+    this.cells.set(key, out); return out;
+  }
+  update(camera, wind, dt) {
+    this.blow(wind, dt); if (!this.crowns) return;
+    const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
+    if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = 0; }); this.at = null; return; }
+    const k = Math.ceil(R / 256), order = this.ring ??= (() => { const l = []; for (let a = -k; a <= k; a++) for (let b = -k; b <= k; b++) if (Math.hypot(a, b) * 256 < R + 180) l.push([a, b]); return l.sort((x, y) => Math.hypot(...x) - Math.hypot(...y)); })();
+    const n = [0, 0], cap = this.q.trees; this.done = true;
+    for (const [a, b] of order) {
+      const key = (i0 + a) * 4096 + j0 + b; if (!this.cells.has(key) && performance.now() - t0 > 6) { this.done = false; continue; }
+      const c = this.cell(i0 + a, j0 + b), d = (Math.hypot(a, b) - 1.5) * 256;
+      for (let q = 0; q < c.length; q += 9) { const see = c[q + 4] * this.q.reach; if (see < d) continue; const w = c[q + 8]; if (n[w] >= cap) continue; const t = this.crowns[w], o = n[w]++; t.p.array[4 * o] = c[q]; t.p.array[4 * o + 1] = c[q + 1]; t.p.array[4 * o + 2] = c[q + 2]; t.p.array[4 * o + 3] = c[q + 3]; t.s.array[4 * o] = see; t.s.array[4 * o + 1] = c[q + 5]; t.s.array[4 * o + 2] = c[q + 6]; t.s.array[4 * o + 3] = c[q + 7]; }
+    }
+    this.crowns.forEach((c, w) => { c.g.instanceCount = n[w]; c.p.clearUpdateRanges(); c.s.clearUpdateRanges(); c.p.addUpdateRange(0, 4 * n[w]); c.s.addUpdateRange(0, 4 * n[w]); c.p.needsUpdate = c.s.needsUpdate = true; });
+    this.at = p.clone(); if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
+  }
+  // ---------------------------------------------------------------- airliners at the gates
+  airliners(v) {
+    const n = v.length / 3; if (!n) return; const pos = [], nor = [], idx = [], fin = [];
+    const tube = (rings, x = 0, S = 12, f = 0) => { const b = pos.length / 3; for (const [z, r, y] of rings) for (let i = 0; i < S; i++) { const t = i / S * 2 * Math.PI; pos.push(x + r * Math.cos(t), y + r * Math.sin(t), z); nor.push(Math.cos(t), Math.sin(t), 0); fin.push(f); } for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < S; i++) { const a = b + j * S + i, c = b + j * S + (i + 1) % S; idx.push(a, c, a + S, c, c + S, a + S); } };
+    const slab = (r, t, thick, f, up) => { const b = pos.length / 3; for (const s of [1, -1]) for (const [q, k] of [[r[0], 1], [r[1], 1], [t[1], 0.4], [t[0], 0.4]]) { pos.push(q[0] + (up ? s * thick * k / 2 : 0), q[1] + (up ? 0 : s * thick * k / 2), q[2]); nor.push(up ? s : 0, up ? 0 : s, 0); fin.push(f); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 4, b + 6, b + 5, b + 4, b + 7, b + 6); };
+    tube([[-19, 0.1, 3.4], [-18.2, 1, 3.4], [-16.5, 1.75, 3.6], [-14, 1.98, 3.7], [8, 1.98, 3.7], [14, 1.4, 4.2], [19, 0.35, 4.8]]);
+    for (const s of [-1, 1]) { slab([[s * 1.5, 2.9, -5], [s * 1.5, 2.9, 2.5]], [[s * 17, 4.3, 4], [s * 17, 4.3, 5.6]], 0.7, 0, false); slab([[s * 0.8, 4.6, 14], [s * 0.8, 4.6, 17.5]], [[s * 6.2, 5.2, 17], [s * 6.2, 5.2, 18.6]], 0.35, 0, false); tube([[-6.4, 0.85, 1.75], [-5.4, 1.05, 1.75], [-3, 0.95, 1.8], [-1.6, 0.5, 1.9]], s * 5.7, 10, 0.5); }
+    slab([[0, 5.2, 12.5], [0, 5.2, 18]], [[0, 11.6, 17.4], [0, 11.6, 19.4]], 0.45, 1, true);
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("fin", new THREE.Float32BufferAttribute(fin, 1)); g.setIndex(idx);
+    const P = [], C = [], c = new THREE.Color(), tails = ["#1f3c78", "#b3242b", "#0f6e6a", "#e0a21b", "#3a3f46", "#5b2d82", "#d5d8da"]; for (let i = 0; i < n; i++) { const E = v[3 * i] / 2, N = v[3 * i + 1] / 2; P.push(E, this.put(N, E), -N, v[3 * i + 2] / 1e4); c.set(tails[Math.floor(hash(E, N) * 7)]); C.push(c.r, c.g, c.b); }
+    g.setAttribute("iPos", attr(P, 4)); g.setAttribute("iCol", attr(C, 3)); g.instanceCount = n;
+    const m = surface({ head: "attribute vec4 iPos; attribute vec3 iCol; attribute float fin; varying vec3 vQ;", main: "float c = cos(iPos.w), s = sin(iPos.w); pos = iPos.xyz + vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z); vC = fin > .8 ? iCol : fin > .3 ? vec3(.55) : vec3(.86); vQ = vec3(position.z, position.y, fin);" },
+      { head: "varying vec3 vQ;", main: "if (vQ.z < .1 && abs(vQ.y - 4.15) < .22 && vQ.x > -15.5 && vQ.x < 12. && abs(n.y) < .6) c0 = mix(c0, vec3(.08, .1, .13), step(.45, fract(vQ.x / .55)));" }); m.side = THREE.DoubleSide; this.add(g, m);
+  }
+  // ---------------------------------------------------------------- windsocks beside both touchdown zones
+  socks() {
+    this.sock = [0, 1].map(end => {
+      const a = this.strip.aimPoint(end), p = this.strip.point(a.s, (end ? 1 : -1) * (this.strip.W / 2 + 48)), g = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8, 8).translate(0, 4, 0), new THREE.MeshLambertMaterial({ color: 0xe8e8e4, fog: false }));
+      const cloth = new THREE.Group(); cloth.position.y = 7.8; cloth.rotation.order = "YXZ"; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.62 - 0.075 * i, 0.62 - 0.075 * (i + 1), 1.05, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 0.52 + 1.05 * i), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf4f2ec : 0xf0591c, side: THREE.DoubleSide, fog: false })); cloth.add(m); }
+      g.add(pole, cloth); g.position.set(p.E, this.strip.elev(a.s) - curvatureDrop(p.N, p.E), -p.N); this.group.add(g); return cloth;
+    }); this.t = 0;
+  }
+  blow(wind, dt) {                                                                                  // `wind`: velocity of the air, north and east [m/s]; a sock stands straight at about 15 kt
+    this.t += dt; const v = Math.hypot(wind[0], wind[1]), droop = 1.45 * Math.max(0.04, 1 - v / 7.7), to = Math.atan2(wind[1], -wind[0]);
+    this.sock.forEach((c, i) => { c.rotation.set(droop + 0.05 * Math.sin(this.t * 5 + i), to + (0.03 + 0.02 * v / 8) * Math.sin(this.t * 2.3 + 2 * i), 0); });
+  }
+  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.cells.clear(); }
+}

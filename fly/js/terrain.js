@@ -1,287 +1,184 @@
-// Streaming terrain: a quadtree of Web-Mercator tiles refined around the camera.
-//  * Elevation: AWS Terrain Tiles (open data, "terrarium" PNG encoding: h = R*256 + G + B/256 - 32768).
-//  * Imagery: Esri World Imagery tiles (attribution shown in the app).
-// Each mesh tile is a 32 x 32 grid with skirts (hides cracks between levels). The flight model
-// queries heights from the same vertex grids, so wheels touch exactly what is drawn.
+// The ground: a quadtree of Web-Mercator tiles refined around the camera, each a 32 x 32 grid with skirts that hide
+// cracks between levels. Heights and pictures come with the simulator (scenery/<airport>/, made by
+// tools/build_scenery.py). Where the internet allows, sharper satellite photos from Esri are laid over them.
+// The flight model takes its heights from the same data (raw), so wheels touch what is drawn.
 import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
+import { AIR, inAir } from "./sky.js";
 
-const SEG = 32;
-const ELEV_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-const IMG_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-const MAX_Z = 17, ROOT_Z = 9, ELEV_MAX_Z = 13, SPLIT = 2.2, MAX_ACTIVE = 8;
-const ELEV_RETRY_MS = 15000, ELEV_FALLBACK_LEVELS = 6, ELEV_ATTEMPTS = 3;
+const SEG = 32, MAX_Z = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 8;
+export const NEAR = 6144, MID = 20480;
+const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
+const PHOTO = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 
-// Fetch and decode one terrarium tile with retries on transient errors. Returns null on failure.
-async function fetchElevation(z, x, y) {
-  for (let attempt = 0; attempt < ELEV_ATTEMPTS; attempt++) {
-    if (attempt) await new Promise(r => setTimeout(r, 500 * 3 ** (attempt - 1)));
-    let r;
-    try { r = await fetch(ELEV_URL(z, x, y)); } catch { continue; }          // network error: retry
-    if (!r.ok) { if (r.status >= 500 || r.status === 429) continue; return null; }
-    try {
-      const bmp = await createImageBitmap(await r.blob());
-      const c = new OffscreenCanvas(256, 256), g = c.getContext("2d");
-      g.drawImage(bmp, 0, 0);
-      const d = g.getImageData(0, 0, 256, 256).data, h = new Float32Array(256 * 256);
-      for (let i = 0; i < h.length; i++) h[i] = d[4 * i] * 256 + d[4 * i + 1] + d[4 * i + 2] / 256 - 32768;
-      return h;
-    } catch { return null; }                                                 // undecodable payload
+const get = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r; };
+export const unzip = async r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+// one height raster: residuals of a plane predictor, low bytes first, then high bytes
+function decode(bytes, at, n, step) {
+  const N = n * n, out = new Float32Array(N), v = new Int32Array(N);
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+    const z = bytes[at + k] | bytes[at + N + k] << 8, d = (z >> 1) ^ -(z & 1);
+    v[k] = d + (j ? i ? v[k - 1] + v[k - n] - v[k - n - 1] : v[k - n] : i ? v[k - 1] : 0); out[k] = v[k] * step;
   }
-  return null;
+  return out;
 }
 
-const FOREST = new THREE.Color(0.045, 0.095, 0.045), ROCK = new THREE.Color(0.27, 0.25, 0.23), SNOW = new THREE.Color(0.86, 0.9, 0.96);
-let grainMap = null;
-function grain() {                                               // fine mottling for ground without a satellite image
-  if (grainMap) return grainMap;
-  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"), d = g.createImageData(256, 256);
-  for (let i = 0; i < 65536; i++) { const v = 205 + 50 * Math.random(); d.data.set([v, v, v, 255], 4 * i); }
-  g.putImageData(d, 0, 0); grainMap = new THREE.CanvasTexture(c); grainMap.colorSpace = THREE.SRGBColorSpace; grainMap.anisotropy = 8; return grainMap;
-}
+export const GROUND_GLSL = `
+uniform sampler2D uField, uNear, uMid, uFar, uCover, uTown;
+vec3 groundPicture(vec2 p) {
+  float m = max(abs(p.x), abs(p.y)); vec3 f = texture2D(uField, p / ${2 * FIELD}. + .5).rgb, a = texture2D(uNear, p / ${2 * NEAR}. + .5).rgb, b = texture2D(uMid, p / ${2 * MID}. + .5).rgb, c = texture2D(uFar, p / ${2 * FAR}. + .5).rgb;
+  return mix(f, mix(a, mix(b, c, smoothstep(18000., 20400., m)), smoothstep(5400., 6100., m)), smoothstep(1800., 2040., m));
+}`;
 
 export class Terrain {
-  constructor(scene, frame, heightFilter) {
-    this.scene = scene; this.frame = frame; this.filter = heightFilter; // filter(N, E, h) -> h
-    this.group = new THREE.Group(); scene.add(this.group);
-    this.tiles = new Map(); this.elev = new Map();
-    this.queue = []; this.active = 0; this.frameNo = 0; this.disposed = false;
-    this.tint = new THREE.Color(1, 1, 1);
-    this.texLoader = new THREE.TextureLoader(); this.texLoader.setCrossOrigin("anonymous");
-    // elevMissing: tiles built with no elevation at any zoom (not drawn, retried later);
-    // elevCoarse: tiles built from a coarser elevation tile after the native one failed;
-    // imageryMissing: tiles drawn untextured because the imagery request failed.
-    this.stats = { loaded: 0, failed: 0, visible: 0, elevMissing: 0, elevCoarse: 0, imageryMissing: 0, lastElevFail: 0, lastElevOk: 0 };
-    const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz));
-    this.roots = [];
+  constructor(scene, frame, heightFilter, icao, small = false) {
+    this.scene = scene; this.frame = frame; this.filter = heightFilter; this.small = small; // filter(N, E, h) -> h
+    this.group = new THREE.Group(); scene.add(this.group); this.tiles = new Map(); this.frameNo = 0; this.disposed = false;
+    this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0 };
+    const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
+    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none } }; this.blank = [grey, none];
+    this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
+    const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
+    this.dir = `scenery/${icao}/`; this.problem = null;
+    this.ready = this.load().catch(e => { console.warn("scenery", e); this.problem = "The scenery could not be loaded. Check the connection and reload the page"; });
+  }
+  async load() {
+    const bytes = new Uint8Array(await unzip(await get(`${this.dir}height.bin`))); if (this.disposed) return;
+    this.hMid = decode(bytes, 0, N_MID, 0.25); this.hFar = decode(bytes, 2 * N_MID * N_MID, N_FAR, 1);
+    await Promise.all([["uFar", "far.webp", true], ["uCover", "cover.png", false], ["uTown", "trees.png", false], ["uField", "field.webp", true], ["uNear", "near.webp", true], ["uMid", "mid.webp", true]].map(async ([k, file, colour]) => {
+      const blob = await (await get(this.dir + file)).blob(), max = this.small ? 2048 : 4096, opt = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
+      let img = await createImageBitmap(blob, opt); if (img.width > max) { const big = img; img = await createImageBitmap(big, { resizeWidth: max, resizeHeight: max, resizeQuality: "high" }); big.close(); }
+      if (this.disposed) return img.close();
+      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; this.uniforms[k].value = t;
+    }));
+  }
+  // height of the ground in the data, before a mesh is made of it [m above the sea]
+  raw(N, E) {
+    const at = (h, half, n) => {
+      const x = Math.min(Math.max((E + half) / (2 * half), 0), 1) * (n - 1), y = Math.min(Math.max((half - N) / (2 * half), 0), 1) * (n - 1), i = Math.min(Math.floor(x), n - 2), j = Math.min(Math.floor(y), n - 2), a = x - i, b = y - j, k = j * n + i;
+      return (h[k] * (1 - a) + h[k + 1] * a) * (1 - b) + (h[k + n] * (1 - a) + h[k + n + 1] * a) * b;
+    };
+    const w = Math.min(1, Math.max(0, (MID - Math.max(Math.abs(N), Math.abs(E))) / 1500));
+    return this.filter(N, E, (w > 0 ? w * at(this.hMid, MID, N_MID) : 0) + (w < 1 ? (1 - w) * at(this.hFar, FAR, N_FAR) : 0));
+  }
+  material(map) {
+    const m = inAir(new THREE.MeshBasicMaterial({ map }), sh => {
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN;${GROUND_GLSL}
+        vec2 slope(vec2 p) { float a = texture2D(uNoise, p).g; return vec2(a - texture2D(uNoise, p + vec2(.006, 0.)).g, a - texture2D(uNoise, p + vec2(0., .006)).g); }`)
+        .replace("#include <map_fragment>", `
+        float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz;
+        #ifdef USE_MAP
+          vec3 g = texture2D(map, vMapUv).rgb;
+        #else
+          vec3 g = groundPicture(p);
+        #endif
+        float n1 = texture2D(uNoise, p / 11.).b - .5, n2 = texture2D(uNoise, p / 83.).r - .5, n3 = texture2D(uNoise, p.yx / 260.).b - .5;
+        g *= 1. + n1 * .5 * (1. - smoothstep(30., 420., dist)) + n2 * .3 * (1. - smoothstep(300., 2600., dist)) + n3 * .55 * (1. - smoothstep(700., 5000., dist));
+        vec3 n = normalize(vN); g *= mix(1., clamp((.45 + max(dot(n, uSun), 0.)) / (.45 + max(uSun.y, 0.)), .35, 1.6), .75 * uDay);
+        g *= uTint;
+        vec3 cov = vec3(texture2D(uCover, p / ${2 * FAR}. + .5).r, texture2D(uCover, p / ${2 * NEAR}. + .5).g, texture2D(uCover, p / ${2 * MID}. + .5).b);
+        float wet = mix(cov.g, mix(cov.b, cov.r, step(${MID}., far)), step(${NEAR}., far)); wet = smoothstep(.35, .65, wet);
+        if (wet > .01) {
+          float calm = smoothstep(100., 4000., dist); vec3 v = vAir / dist;
+          vec2 s = slope(p / 61. + uTime * .012) + slope(p.yx / 190. - uTime * .006) * 1.4 + slope(p / 1700. + uTime * .001) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
+          vec3 r = reflect(v, wn); r.y = abs(r.y); float f = .03 + .9 * pow(1. - max(dot(-v, wn), 0.), 5.);
+          vec3 sea = textureLod(uMid, p / ${2 * MID}. + .5, 4.).rgb * uTint; float open = smoothstep(.9, .99, textureLod(uCover, p / ${2 * MID}. + .5, 4.).b) * step(far, ${MID}.);
+          g = mix(g, sea, open * smoothstep(.01, .05, length(g - sea)));                      // no photographed ships and wakes on open water
+          vec3 w = mix(g * .82, skyCol(normalize(r)) * mix(.8, 1., calm), f); w += uSunCol * uDay * pow(max(dot(normalize(r), uSun), 0.), mix(420., 60., calm)) * mix(2.2, .35, calm);
+          g = mix(g, w, wet);
+        }
+        if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
+          float town = texture2D(uTown, p / ${2 * MID}. + .5).b * step(far, ${MID}.) * (1. - wet); vec2 q = p / 42. + (texture2D(uNoise, p / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = fwidth(q.x) + fwidth(q.y);
+          float lamp = step(.45, h) * (smoothstep(.09 + e, .01, length(f)) * 1.5 + .06 * smoothstep(.5, .0, length(f)));
+          g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * smoothstep(.7, .1, uDay);
+        }
+        diffuseColor.rgb = g;`)
+        .replace("#include <colorspace_fragment>", `{ vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }
+        #include <colorspace_fragment>`);
+    });
+    m.toneMapped = false; return m;
   }
   tile(z, x, y) {
     const key = `${z}/${x}/${y}`;
     let t = this.tiles.get(key);
     if (!t) {
       const lat0 = tileLat(y, z), lat1 = tileLat(y + 1, z), lon0 = tileLon(x, z), lon1 = tileLon(x + 1, z);
-      const a = this.frame.toLocal(lat0, lon0), b = this.frame.toLocal(lat1, lon1);
-      const c = this.frame.toLocal((lat0 + lat1) / 2, (lon0 + lon1) / 2);
-      t = { key, z, x, y, state: "new", mesh: null, heights: null, lastUsed: 0,
-        cN: c.N, cE: c.E, size: Math.max(Math.abs(a.N - b.N), Math.abs(a.E - b.E)), lat0, lat1, lon0, lon1 };
+      const a = this.frame.toLocal(lat0, lon0), b = this.frame.toLocal(lat1, lon1), c = this.frame.toLocal((lat0 + lat1) / 2, (lon0 + lon1) / 2);
+      t = { key, z, x, y, mesh: null, photo: null, lastUsed: 0, cN: c.N, cE: c.E, size: Math.max(Math.abs(a.N - b.N), Math.abs(a.E - b.E)), lon0, lon1 };
       this.tiles.set(key, t);
     }
     return t;
   }
-  children(t) {
-    return [0, 1, 2, 3].map(i => this.tile(t.z + 1, 2 * t.x + (i & 1), 2 * t.y + (i >> 1)));
-  }
-  // ---------------------------------------------------------------- loading
-  request(t, prio) {
-    if (t.state !== "new") return;
-    t.state = "queued"; t.prio = prio; this.queue.push(t);
-  }
-  pump() {
-    this.queue.sort((a, b) => a.prio - b.prio);
-    while (this.active < MAX_ACTIVE && this.queue.length) {
-      const t = this.queue.shift();
-      this.active++;
-      this.load(t).catch(e => { console.warn("tile", t.key, e); t.state = "failed"; this.stats.failed++; })
-        .finally(() => { this.active--; });
+  children(t) { return [0, 1, 2, 3].map(i => this.tile(t.z + 1, 2 * t.x + (i & 1), 2 * t.y + (i >> 1))); }
+  build(t) {
+    const n = SEG + 1, pos = [], uv = [], nor = [], idx = [], k = Math.max(1, Math.ceil(25 / (t.size / SEG))), m = n + 2 * k, H = new Float32Array(m * m), P = new Float32Array(2 * m * m);
+    for (let j = 0; j < m; j++) {                                // the grid with a margin of k points, for the slopes at the edges
+      const lat = tileLat(t.y + (j - k) / SEG, t.z);
+      for (let i = 0; i < m; i++) { const { N, E } = this.frame.toLocal(lat, t.lon0 + (t.lon1 - t.lon0) * (i - k) / SEG), q = j * m + i; H[q] = this.raw(N, E); P[2 * q] = N; P[2 * q + 1] = E; }
     }
-  }
-  // Elevation raster for one terrarium tile, or null if it could not be obtained.
-  // Transient failures (network errors, HTTP 5xx/429) are retried with back-off. A failed
-  // result is NOT cached: the entry is dropped after ELEV_RETRY_MS so a later request tries
-  // again, instead of a failed download permanently becoming zero-height (sea-level) data.
-  elevation(z, x, y) {
-    const key = `${z}/${x}/${y}`;
-    if (!this.elev.has(key)) {
-      const p = fetchElevation(z, x, y).then(h => {
-        if (h) this.stats.lastElevOk = performance.now();
-        else {
-          this.stats.lastElevFail = performance.now();
-          setTimeout(() => { if (this.elev.get(key) === p) this.elev.delete(key); }, ELEV_RETRY_MS);
-        }
-        return h;
-      });
-      this.elev.set(key, p);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const q = (j + k) * m + i + k, N = P[2 * q], E = P[2 * q + 1], sE = (H[q + k] - H[q - k]) / (P[2 * (q + k) + 1] - P[2 * (q - k) + 1]), sN = (H[q - k * m] - H[q + k * m]) / (P[2 * (q - k * m)] - P[2 * (q + k * m)]), l = Math.hypot(sE, sN, 1);
+      pos.push(E, H[q] - curvatureDrop(N, E), -N); uv.push(i / SEG, 1 - j / SEG); nor.push(-sE / l, 1 / l, sN / l);
     }
-    return this.elev.get(key);
-  }
-  // Native elevation for the tile if available, otherwise the nearest coarser tile that loads.
-  async elevationFor(t) {
-    const ez0 = Math.min(t.z, ELEV_MAX_Z);
-    for (let ez = ez0; ez >= Math.max(0, ez0 - ELEV_FALLBACK_LEVELS); ez--) {
-      const f = 2 ** (t.z - ez), ex = Math.floor(t.x / f), ey = Math.floor(t.y / f);
-      const elev = await this.elevation(ez, ex, ey);
-      if (elev) return { elev, f, ex, ey, coarse: ez < ez0 };
-    }
-    return null;
-  }
-  async load(t) {
-    t.state = "loading";
-    const texP = new Promise(res => this.texLoader.load(IMG_URL(t.z, t.x, t.y), res, undefined, () => res(null)));
-    const [src, tex] = await Promise.all([this.elevationFor(t), texP]);
-    if (this.disposed) { tex?.dispose(); return; }          // airport switched while loading
-    if (!src) {
-      // No elevation at any usable zoom: do not invent a flat surface. Leave the tile undrawn
-      // (its parent, if any, stays visible and supplies heights) and retry later.
-      tex?.dispose();
-      t.state = "failed"; t.retryAt = performance.now() + ELEV_RETRY_MS; this.stats.elevMissing++;
-      return;
-    }
-    const { elev, f, ex, ey } = src;
-    t.elevCoarse = src.coarse;
-    if (src.coarse) { this.stats.elevCoarse++; t.retryAt = performance.now() + ELEV_RETRY_MS; }
-    if (!tex) this.stats.imageryMissing++;
-    // vertex grid
-    const n = SEG + 1, heights = new Float32Array(n * n), pos = [], uv = [];
-    const sample = (px, py) => {                       // bilinear in the 256 px elevation raster
-      const fx = Math.min(Math.max(px - 0.5, 0), 254.999), fy = Math.min(Math.max(py - 0.5, 0), 254.999);
-      const i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
-      const h = (ii, jj) => elev[jj * 256 + ii];
-      return (1 - a) * (1 - b) * h(i, j) + a * (1 - b) * h(i + 1, j) + (1 - a) * b * h(i, j + 1) + a * b * h(i + 1, j + 1);
-    };
-    const merc0 = t.y, lonA = t.lon0, lonB = t.lon1;
-    for (let j = 0; j < n; j++) {
-      const ty = merc0 + j / SEG;                          // fractional tile y at this zoom
-      const lat = tileLat(ty, t.z);
-      for (let i = 0; i < n; i++) {
-        const lon = lonA + (lonB - lonA) * i / SEG;
-        const { N, E } = this.frame.toLocal(lat, lon);
-        const px = ((t.x + i / SEG) / f - ex) * 256, py = ((ty) / f - ey) * 256;
-        let h = Math.max(sample(px, py), 0);             // sea level clamp (no bathymetry)
-        h = this.filter(N, E, h);
-        const y = h - curvatureDrop(N, E);
-        heights[j * n + i] = y;
-        pos.push(E, y, -N); uv.push(i / SEG, 1 - j / SEG);
-      }
-    }
+    for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
     // skirts: a lowered copy of the boundary ring
-    const idx = [];
-    for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
-      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
-    const drop = 5 + t.size * 0.03;
-    const ring = [];
+    const drop = 5 + t.size * 0.03, ring = [];
     for (let i = 0; i < n; i++) ring.push(i);
     for (let j = 1; j < n; j++) ring.push(j * n + SEG);
     for (let i = SEG - 1; i >= 0; i--) ring.push(SEG * n + i);
     for (let j = SEG - 1; j >= 0; j--) ring.push(j * n);
     const base = pos.length / 3;
-    ring.forEach((v, k) => { pos.push(pos[3 * v], pos[3 * v + 1] - drop, pos[3 * v + 2]); uv.push(uv[2 * v], uv[2 * v + 1]); });
-    for (let k = 0; k < ring.length - 1; k++) {
-      const a = ring[k], b = ring[k + 1], A = base + k, B = base + k + 1;
-      idx.push(a, b, A, b, B, A);                             // seen from outside the tile
-    }
+    for (const v of ring) { pos.push(pos[3 * v], pos[3 * v + 1] - drop, pos[3 * v + 2]); uv.push(uv[2 * v], uv[2 * v + 1]); nor.push(nor[3 * v], nor[3 * v + 1], nor[3 * v + 2]); }
+    for (let k = 0; k < ring.length - 1; k++) { const a = ring[k], b = ring[k + 1], A = base + k, B = A + 1; idx.push(a, b, A, b, B, A); }   // seen from outside the tile
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    geo.computeBoundingSphere();
-    if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; }
-    if (!tex) geo.setAttribute("color", new THREE.Float32BufferAttribute(this.paint(heights, pos, ring), 3));
-    const mat = new THREE.MeshBasicMaterial({ map: tex ?? grain(), color: tex ? this.tint : this.tint.clone(), vertexColors: !tex, fog: true });
-    mat.toneMapped = false;
-    t.mesh = new THREE.Mesh(geo, mat); t.mesh.visible = false; t.mesh.frustumCulled = true;
-    t.mesh.renderOrder = -t.z;
-    t.heights = heights; t.state = "ready"; this.stats.loaded++;
-    this.group.add(t.mesh);
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx); geo.computeBoundingSphere();
+    t.mesh = new THREE.Mesh(geo, this.mat); t.mesh.visible = false; t.mesh.renderOrder = -t.z; this.stats.loaded++; this.group.add(t.mesh);
   }
-  // Without a satellite image the ground is coloured from its height and steepness: water, meadow, forest,
-  // rock and snow, with the light from the south-east baked in.
-  paint(H, pos, ring) {
-    const n = SEG + 1, out = [], lat = Math.abs(this.frame.lat0), tree = 4200 - 48 * lat, c = new THREE.Color(), mix = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * n + i, a = j * n + Math.max(i - 1, 0), b = j * n + Math.min(i + 1, SEG), u = Math.max(j - 1, 0) * n + i, d = Math.min(j + 1, SEG) * n + i;
-      const gx = (H[b] - H[a]) / (pos[3 * b] - pos[3 * a]), gz = (H[d] - H[u]) / (pos[3 * d + 2] - pos[3 * u + 2]), steep = Math.hypot(gx, gz), x = pos[3 * k], z = pos[3 * k + 2], h = H[k] + (x * x + z * z) / 12742017;
-      const rough = 0.5 + 0.25 * Math.sin(x / 310 + 2 * Math.sin(z / 470)) + 0.25 * Math.sin(z / 230 + 2 * Math.sin(x / 390)), light = Math.min(1.25, Math.max(0.35, (0.75 - 0.45 * gx - 0.4 * gz) / Math.hypot(1, gx, gz) * 1.32));
-      if (h < 0.6 && steep < 0.01) { out.push(0.05, 0.15, 0.24); continue; }
-      c.setRGB(0.2, 0.27, 0.1).lerp(FOREST, Math.max(mix(0.1, 0.32, steep), 0.55 * mix(0.45, 0.8, rough)) * mix(tree + 200, tree - 200, h)).lerp(ROCK, Math.max(mix(tree - 150, tree + 350, h + 200 * rough), 0.8 * mix(0.75, 1.3, steep))).lerp(SNOW, mix(tree + 200, tree + 700, h + 250 * rough) * mix(1.5, 0.8, steep));
-      out.push(c.r * light, c.g * light, c.b * light);
+  // ---------------------------------------------------------------- sharper photos over the built-in picture
+  photo(t, prio) { t.prio = prio; if (t.photo || !this.photos.on) return; t.photo = "queued"; this.photos.queue.push(t); }
+  pump() {
+    const P = this.photos; P.queue.sort((a, b) => a.prio - b.prio);
+    while (P.on && P.active < PHOTOS_AT_ONCE && P.queue.length) {
+      const t = P.queue.shift(); if (t.photo !== "queued") continue;
+      if (this.frameNo - t.lastUsed > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
+      P.active++; t.photo = "loading"; const done = tex => {
+        P.active--; if (!tex) { t.photo = "none"; if (++P.failed >= 4 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
+        P.ok++; if (this.disposed || !t.mesh) { tex.dispose(); t.photo = null; return; }
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; t.mesh.material = this.material(tex); t.photo = "shown"; this.stats.photos++;
+      };
+      (this.loader ??= new THREE.TextureLoader().setCrossOrigin("anonymous")).load(PHOTO(t.z, t.x, t.y), done, undefined, () => done(null));
     }
-    for (const v of ring) out.push(out[3 * v], out[3 * v + 1], out[3 * v + 2]);
-    return out;
   }
   // ---------------------------------------------------------------- level of detail
   update(camN, camE, camH) {
-    this.frameNo++;
+    if (!this.hMid) return;
+    this.frameNo++; const start = performance.now(), rush = this.fine ? BUILD_MS : 60; let vis = 0; this.fine = false;     // hurry until the ground below is drawn in full detail
     for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = false;
-    let vis = 0;
-    const dist = t => {
-      const dN = Math.max(Math.abs(camN - t.cN) - t.size / 2, 0), dE = Math.max(Math.abs(camE - t.cE) - t.size / 2, 0);
-      return Math.hypot(dN, dE, camH);
-    };
-    const want = t => t.z < MAX_Z && dist(t) < SPLIT * t.size;
-    const visit = (t) => {
-      t.lastUsed = this.frameNo;
-      this.revive(t);
-      if (t.state === "new") this.request(t, t.z < ROOT_Z + 1 ? -1 : dist(t) / t.size);
-      if (want(t)) {
-        const kids = this.children(t);
-        kids.forEach(k => { k.lastUsed = this.frameNo; this.revive(k); if (k.state === "new") this.request(k, dist(k) / k.size); });
-        // Refine only when every child has a mesh; otherwise the parent keeps covering the
-        // area (a child with no elevation would leave a hole).
-        if (kids.every(k => k.state === "ready")) {
-          for (const k of kids) visit(k);
-          return;
-        }
+    const dist = t => Math.hypot(Math.max(Math.abs(camN - t.cN) - t.size / 2, 0), Math.max(Math.abs(camE - t.cE) - t.size / 2, 0), camH);
+    const visit = t => {
+      t.lastUsed = this.frameNo; const d = dist(t); if (!t.mesh) this.build(t);
+      if (t.z < MAX_Z && d < SPLIT * t.size) {
+        const kids = this.children(t).sort((a, b) => dist(a) - dist(b)); let all = true;
+        for (const k of kids) { k.lastUsed = this.frameNo; if (!k.mesh) { if (performance.now() - start < rush) this.build(k); else all = false; } }
+        if (all) return kids.forEach(visit);                                                      // until then the parent covers the area
       }
-      if (t.mesh) { t.mesh.visible = true; vis++; }
+      t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z === MAX_Z || d >= SPLIT * t.size)) this.fine = true; this.photo(t, d / t.size);
     };
-    this.roots.forEach(visit);
-    this.stats.visible = vis;
-    this.pump();
-    // evict tiles unused for a while (a tile still loading is kept until its load finishes)
-    if (this.tiles.size > 900) {
-      let dropped = false;
-      for (const [k, t] of this.tiles) {
-        if (this.frameNo - t.lastUsed > 600 && t.z > ROOT_Z && t.state !== "loading") {
-          if (t.state === "ready") this.stats.loaded--;
-          if (t.state === "queued") dropped = true;
-          if (t.elevCoarse) this.stats.elevCoarse--;
-          if (t.state === "failed" && t.retryAt) this.stats.elevMissing = Math.max(0, this.stats.elevMissing - 1);
-          this.dropMesh(t); t.state = "evicted";
-          this.tiles.delete(k);
-        }
-      }
-      if (dropped) this.queue = this.queue.filter(t => t.state === "queued");
-    }
+    this.roots.forEach(visit); this.stats.visible = vis; this.pump();
+    if (this.tiles.size > 900) for (const [k, t] of this.tiles) if (this.frameNo - t.lastUsed > 600 && t.z > ROOT_Z) { this.drop(t); this.tiles.delete(k); }
   }
-  // ---------------------------------------------------------------- height query (rendered surface)
-  heightAt(N, E) {
-    const { lat, lon } = this.frame.toLatLon(N, E);
-    for (let z = MAX_Z; z >= ROOT_Z; z--) {
-      const fx = lonToTileX(lon, z), fy = latToTileY(lat, z);
-      const t = this.tiles.get(`${z}/${Math.floor(fx)}/${Math.floor(fy)}`);
-      if (!t || !t.heights) continue;
-      const gx = (fx - t.x) * SEG, gy = (fy - t.y) * SEG;
-      const i = Math.min(Math.floor(gx), SEG - 1), j = Math.min(Math.floor(gy), SEG - 1), a = gx - i, b = gy - j;
-      const n = SEG + 1, H = t.heights;
-      // same split as the mesh triangles (a, c, b) / (b, c, d)
-      const h00 = H[j * n + i], h10 = H[j * n + i + 1], h01 = H[(j + 1) * n + i], h11 = H[(j + 1) * n + i + 1];
-      const y = a + b <= 1 ? h00 + a * (h10 - h00) + b * (h01 - h00) : h11 + (1 - a) * (h01 - h11) + (1 - b) * (h10 - h11);
-      return y + curvatureDrop(N, E);               // back to height above MSL in the flat frame
-    }
-    return null;
-  }
-  // Return a tile to "new" so it is requested again: a tile with no elevation after its retry
-  // delay, or a tile built from coarser elevation once elevation downloads succeed again.
-  revive(t) {
-    const now = performance.now();
-    if (t.state === "failed" && t.retryAt && now > t.retryAt) {
-      t.state = "new"; t.retryAt = 0; this.stats.elevMissing = Math.max(0, this.stats.elevMissing - 1);
-    } else if (t.state === "ready" && t.elevCoarse && now > t.retryAt && this.stats.lastElevOk > t.retryAt - ELEV_RETRY_MS) {
-      this.dropMesh(t); t.elevCoarse = false; t.state = "new"; this.stats.elevCoarse--; this.stats.loaded--;
-    }
-  }
-  dropMesh(t) {
+  drop(t) {
     if (!t.mesh) return;
-    t.mesh.geometry.dispose(); if (t.mesh.material.map !== grainMap) t.mesh.material.map?.dispose(); t.mesh.material.dispose();
-    this.group.remove(t.mesh); t.mesh = null; t.heights = null;
+    t.mesh.geometry.dispose(); if (t.mesh.material !== this.mat) { t.mesh.material.map.dispose(); t.mesh.material.dispose(); this.stats.photos--; }
+    this.group.remove(t.mesh); t.mesh = t.photo = null; this.stats.loaded--;
   }
-  setTint(c) { this.tint.copy(c); for (const t of this.tiles.values()) if (t.mesh?.material.vertexColors) t.mesh.material.color.copy(c); }
   dispose() {
-    this.disposed = true;                                    // in-flight loads see this and abort
-    for (const t of this.tiles.values()) this.dropMesh(t);
-    this.scene.remove(this.group); this.tiles.clear(); this.queue = [];
+    this.disposed = true; this.photos.on = false;                                    // loads still running see this and stop
+    for (const t of this.tiles.values()) this.drop(t);
+    this.scene.remove(this.group); this.tiles.clear(); this.mat.dispose(); for (const u of Object.values(this.uniforms)) { u.value.image?.close?.(); u.value.dispose(); }
   }
 }
