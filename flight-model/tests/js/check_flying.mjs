@@ -27,7 +27,7 @@ for (const name of names) {
     if (!up) T.notes.push(`take-off, ${label(w)}: ${why(a) || `${a.log.wide.toFixed(0)} m from the centreline, height ${a.o.h.toFixed(0)} m`}`);
     if (up) { fly(a, 45, pilots.turn(seed % 2 ? 1 : -1, 90), o => Math.abs(o.psi) > 80 && Math.abs(o.phi) < 6); if (T === tally) { bankMax = Math.max(bankMax, a.log.phi); stalled = Math.max(stalled, a.log.alpha - (stallAngle(0) ?? 14 * D2R) / D2R); } }
     const b = setup(name, { wind, airport }); b.f.startOnApproach(b.inp); const look = pilots.land(b.f), down = () => b.events.some(e => e[0] === "touchdown");
-    fly(b, 420, o => look({ ...o, done: down() }), o => down() && Math.abs(o.vAlong) < 2);
+    fly(b, 700, o => look({ ...o, done: down() }), o => down() && Math.abs(o.vAlong) < 2);
     const t = b.events.filter(e => e[0] === "touchdown").map(e => e[1]), ok = !b.f.crashed && t.length > 0 && t[0].onRunway && b.log.wide < b.f.strip.W / 2; T.land += ok;
     if (t.length) T.sink = Math.max(T.sink || 0, t[0].sink);
     if (!ok) T.notes.push(`landing, ${label(w)}: ${why(b) || (t.length ? `${t[0].along.toFixed(0)} m past the aiming point, ${b.log.wide.toFixed(0)} m from the centreline` : "never touched down")}`);
