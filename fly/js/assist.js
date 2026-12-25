@@ -25,8 +25,8 @@ export const LAW = {
   SLEW: 80 * D2R,                                                  // surface speed, rad/s
 };
 
-/** Largest angle of attack the assisted law flies to: 85 % of the stall angle (the Navion model has no stall: 10.5 deg). */
-export const alphaMax = (flap = 0) => (AC.alphaStall === undefined ? 10.5 * D2R : 0.85 * stallAngle(flap));
+/** Largest angle of attack the assisted law flies to: 85 % of the stall angle and at least 2 deg below it (the Navion model has no stall: 10.5 deg). */
+export const alphaMax = (flap = 0) => (AC.alphaStall === undefined ? 10.5 * D2R : Math.min(0.85 * stallAngle(flap), stallAngle(flap) - 2 * D2R));
 
 /** Nose-wheel angle that turns the aircraft at no more than 0.25 g: 20 deg while taxiing, under 1 deg at take-off speed. */
 export function steerLimit(V) {
@@ -75,7 +75,7 @@ export class Assist {
       this.th = m.theta; this.I = 0;
       // with a tail wheel: tail up on take-off as soon as there is speed for it; after landing down as soon as the wing no longer flies
       const up = inp.throttle > 0.5 ? (V > 0.7 * Vs ? 3 * D2R : this.rest) : V > Vs ? clamp(m.theta, 0, this.rest) : this.rest;
-      de = this.rest ? this.pitch(x, a, qS, clamp(1.5 * (up - m.theta), -5 * D2R, 5 * D2R), m, Fmain, brake) : nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
+      de = this.rest ? this.pitch(x, a, qS, clamp(1.5 * (up - m.theta), -5 * D2R, 5 * D2R), m, Fmain, brake) : nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain, brake);
     } else {
       let rate = pull * Math.min(L.PITCH, 1.5 * G0 / Math.max(V, 15));
       // near the ground: raise the nose if it sinks too fast for the height left, and with the power off keep a pull from
@@ -95,7 +95,7 @@ export class Assist {
       const hi = along + L.K_al * (aHi - alpha), lo = along + L.K_al * (aLo - alpha);
       if (!main && q > hi) { q = hi; this.limiting = alpha > 0.9 * aHi; this.th = Math.min(this.th, m.theta + 1 * D2R - lift); } else if (!main && q < lo) { q = lo; this.th = Math.max(this.th, m.theta - 1 * D2R - lift); }
       else this.I = clamp(this.I + L.K_i * e * dt, -0.1, 0.1);
-      de = this.pitch(x, a, qS, q + L.K_i * this.I * 5, m, main ? Fmain : 0);
+      de = this.pitch(x, a, qS, q + L.K_i * this.I * 5, m, main ? Fmain : 0, brake);
     }
 
     // ---- roll: hold phi, moved by the stick
@@ -143,8 +143,8 @@ export class Assist {
 
   // elevator for a wanted pitch rate; M0 has the aircraft's own moments, Fmain the load on the main wheels behind the CG
   pitch(x, a, qS, q, m, Fmain, brake = 0) {
-    let [arm, , z] = GEAR.points[1].r;                                                          // wheels behind the CG push the nose down
-    if (this.rest) { const s = Math.sin(m.theta), k = Math.cos(m.theta), mu = GEAR.mu_roll + GEAR.mu_brake * brake; arm = arm * k + z * s - mu * (z * k - arm * s); }   // ahead of it: up, less what their friction takes away
+    let [arm, , z] = GEAR.points[1].r;                                                          // wheels behind the CG push the nose down, wheels ahead of it up
+    const s = Math.sin(m.theta), k = Math.cos(m.theta), mu = GEAR.mu_roll + GEAR.mu_brake * brake; arm = arm * k + z * s - mu * (z * k - arm * s);   // nose up, the wheels come forward under the CG; their friction holds the nose down
     const ac = AC, gear = Fmain * arm;
     return (ac.Iy * LAW.K_q * (q - x[7]) - a.M[1] - gear) / (qS * ac.c * ac.Cmde);
   }

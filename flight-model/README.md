@@ -18,7 +18,7 @@ independent textbook linear model.
   and a CSV flight recorder.
 - **Steering help:** on by default, switched off with T. The stick asks for a pitch or roll rate and the aircraft keeps its
   attitude when you let go. It stays below the stall angle, holds the runway line and softens the touchdown.
-- **Three kinds of aircraft:** the Navion, the C-101 jet, or your own Wingwright design.
+- **Aircraft:** your own Wingwright design or one of eleven ready ones, among them the Navion, the C-101 jet, an F-16 and an A320.
 - **Let it fly itself:** a classical flight control system (yaw damper, attitude hold, HDG,
   ALT, autothrottle, flight director) and a crosswind ILS autoland: press **3 mile final**,
   then **Fly the ILS**, and it flies the approach, flare, decrab, touchdown and rollout hands-off.

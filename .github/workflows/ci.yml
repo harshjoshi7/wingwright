@@ -25,14 +25,16 @@ jobs:
       - name: Wing sections and flow around them
         run: node tests/airfoil.js && node tests/flow2d.js
       - name: Air loads on the whole aircraft
-        run: node tests/lattice.js
+        run: node tests/lattice.js && node tests/body.js
+      - name: Pressure, speed and temperature of the air at any height
+        run: node tests/field.js
       - name: Wing structure
         run: node tests/structure.js && node tests/surfaces.js
-      - name: C-101 data file is what its script writes
-        run: node tools/c101.js && git diff --exit-code fly/aircraft/c101.json
+      - name: Aircraft data files are what their scripts write
+        run: node tools/c101.js && node tools/ready.js && git diff --exit-code -- fly/aircraft/*.json
   flight-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: flight-model
@@ -57,5 +59,7 @@ jobs:
         run: node tests/js/check_design.mjs
       - name: Take-offs, landings and failures on every aircraft
         run: node tests/js/check_flying.mjs
+      - name: The same on the ready aircraft
+        run: node tests/js/check_flying.mjs --ready
       - name: Flying into buildings, trees and parked airliners
         run: node tests/js/check_crash.mjs

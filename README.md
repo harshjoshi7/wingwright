@@ -1,8 +1,8 @@
 # Wingwright
 
-Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off.
+Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
 
-**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Fly the C-101 jet](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c101)**
+**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/?choose)**
 
 ![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
@@ -14,7 +14,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 |---|---|---|
 | Hangar and engineering bench | Shape the aircraft, compare it with the original and run six test jobs | [`index.html`](index.html), [`js/`](js/), [`css/`](css/) |
 | Test lab | Airfoil in a smoke tunnel, air loads on the whole aircraft, wing structure loaded until it breaks | [`js/lab*.js`](js/), [`js/airfoil.js`](js/airfoil.js), [`js/lattice.js`](js/lattice.js), [`js/structure.js`](js/structure.js) |
-| Flight simulator | Fly the design, a C-101 jet or a Navion from real runways, with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
+| Flight simulator | Fly the design or one of eleven ready aircraft from real runways, with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
 | Flight model in Python | The reference the simulator is checked against, with validation and a 150-run autoland study | [`flight-model/`](flight-model/README.md) |
 
 **Fly this design** passes the mass, inertias, stability derivatives, propeller thrust, wing strength and dimensions to the simulator. The simulator shows Wingwright's predictions next to what you measure in flight, and **Edit in Wingwright** brings you back with the same design.
@@ -24,6 +24,8 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 ## The hangar
 
 The page opens in a hangar. Take hold of the aircraft and pull: the wingtips, the back edge of the wing, the tail, the fin and the propeller all have handles, and every number is recalculated as you drag. Keyboard users can tab to a handle and use the arrow keys.
+
+**Control surfaces** brings up the ailerons, elevator and rudder, with handles for their length and chord and sliders for their travel. The tag shows what they do: roll rate at cruise, seconds from 30° left to 30° right, the elevator needed at the stall and the crosswind the rudder can hold. The simulator flies with the sizes you set.
 
 A customer's job hangs on the tag. There are six, each with bronze, silver and gold:
 
@@ -58,11 +60,15 @@ Switch to **Test lab** at the top. It has three stations, and all of them work o
 
 Drag points on the outline to reshape the airfoil, turn it in the flow, or load another one: 14 are built in, any NACA four-digit code works, and you can open a `.dat` file. Lift, drag, pitching moment and the point where the flow turns turbulent follow at once. **Put it on the wing** gives the airfoil to the aircraft.
 
+**Contours** show the speed, pressure, temperature or Mach number of the air around the section, in real units, at the height you choose. Point anywhere to read the values there.
+
+![Air speed around an airfoil at the design's cruise height](docs/lab-contours.jpg)
+
 ### Whole aircraft
 
-![Pressure on the wing and tail, lift arrows along the span, and the lift and drag curves](docs/lab-aircraft.jpg)
+![Pressure on the whole aircraft at 8,000 ft](docs/lab-aircraft.jpg)
 
-Colours show the pressure on wing, tailplane and fin, and arrows show the lift along the span. Change the angle of attack, sideslip, aileron, twist and taper, or slow down and watch where the stall starts. The station also lists the stability derivatives the simulator uses.
+Colours show the pressure on wing, tailplane and fin, and arrows show the lift along the span. Change the angle of attack, sideslip, aileron, twist and taper, or slow down and watch where the stall starts. The station also lists the stability derivatives the simulator uses. Speed, pressure, temperature and Mach number can be shown on the whole surface too, at any height up to 8,000 m, and the simulator can start you at that height and speed with **At cruise**.
 
 ### Wing structure
 
@@ -84,14 +90,36 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 
 - **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper Esri photos are laid on top.
 - **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
+- **Start where you like:** on the runway, on a three-mile final, or at the design's cruise height and speed. The glider starts after the tow, 600 m above the runway.
 - **Wing strength:** the wing breaks at the load the test lab calculated. **Try to break the wing** in the settings starts you high enough to do it.
-- **C-101 jet:** a Spanish jet trainer, ready to fly, with its cockpit instruments, flaps, landing gear and speed brake working.
+- **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
+- **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
 
-![The C-101 cockpit in flight](docs/c101-cockpit.jpg)
+![The page to pick an aircraft, with the C-101, the F-16 and the A320](docs/pick.jpg)
 
-The C-101 flies on published figures for size, thrust, top speed, stall speed and load limits, and on this project's own analysis for stability and wing strength. [`tools/c101.js`](tools/c101.js) lists every source and every assumption. Its 3D models come from [OpenC101](https://github.com/flt-acdesign/OpenC101) and have [their own licence](fly/aircraft/c101/README.md).
+### Eleven ready aircraft
 
-A simulated beginner tests the flying: [`check_flying.mjs`](flight-model/tests/js/check_flying.mjs) sends nine aircraft through take-offs, turns and landings in light wind, 14 to 20 kt with moderate turbulence, random key presses and a dead engine. In light wind all 45 landings succeed. In the rough air 74 of 81 do; the rest touch down too hard.
+| Aircraft | Type | Top speed | Model and cockpit from |
+|---|---|---|---|
+| [Cessna 172P](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c172p) | Four-seat trainer | 123 kt | [FlightGear](fly/aircraft/c172p/README.md), GPL 2 |
+| [C-101 Aviojet](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c101) | Jet trainer | 370 kt | [OpenC101](fly/aircraft/c101/README.md), AGPL 3 |
+| [F-16C](https://harshjoshi7.github.io/wingwright/fly/#aircraft=f16) | Fighter | 795 kt | [FlightGear](fly/aircraft/f16/README.md), GPL 2 |
+| [Airbus A320](https://harshjoshi7.github.io/wingwright/fly/#aircraft=a320) | Airliner | 487 kt | [FlightGear](fly/aircraft/a320/README.md), GPL 2 |
+| [P-51D Mustang](https://harshjoshi7.github.io/wingwright/fly/#aircraft=p51d) | Fighter of 1944 | 382 kt | [FlightGear](fly/aircraft/p51d/README.md), GPL 2 |
+| [Spitfire Mk IIa](https://harshjoshi7.github.io/wingwright/fly/#aircraft=spitfire) | Fighter of 1940 | 308 kt | [FlightGear](fly/aircraft/spitfire/README.md), GPL 2 |
+| [Piper J-3 Cub](https://harshjoshi7.github.io/wingwright/fly/#aircraft=cub) | Light two-seater | 76 kt | [FlightGear](fly/aircraft/cub/README.md), GPL 3 |
+| [ASK 21](https://harshjoshi7.github.io/wingwright/fly/#aircraft=ask21) | Two-seat glider | 135 kt | [FlightGear](fly/aircraft/ask21/README.md), GPL 2 |
+| [Robin DR400](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dr400) | Four-seat tourer | 150 kt | [FlightGear](fly/aircraft/dr400/README.md), GPL 2 |
+| [Twin Otter](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dhc6) | Bush airliner | 187 kt | [FlightGear](fly/aircraft/dhc6/README.md), GPL 2 |
+| Navion | Four-seat tourer | 130 kt | drawn by this project |
+
+![Cockpits of the F-16, the A320, the P-51D and the Twin Otter in flight](docs/cockpits.jpg)
+
+The ten with a 3D model have their own cockpit, with instruments, levers and pedals that move, and surfaces and landing gear that move outside. The numbers they fly on are published figures for size, weight, power, speeds and load limits, joined with this project's own analysis for stability and wing strength. [`tools/ready.js`](tools/ready.js) and [`tools/c101.js`](tools/c101.js) name the source of every published value and list the assumptions. They are not certified data for any of these aircraft.
+
+The 3D models are the work of others, converted for the browser with [`tools/models`](tools/models). Authors, sources and licences are in each aircraft's folder, linked in the table.
+
+A simulated beginner tests the flying: [`check_flying.mjs`](flight-model/tests/js/check_flying.mjs) sends 18 aircraft, the ready ones and some Wingwright designs, through take-offs, turns and landings in light wind, stronger wind with moderate turbulence, random key presses and a dead engine. In light wind all 90 landings succeed. In winds of up to 20 kt with moderate turbulence 141 of 162 do; most of the others touch down too hard.
 
 ## The engineering bench
 
@@ -274,25 +302,28 @@ node tests/flow2d.js
 node tests/lattice.js
 node tests/structure.js
 node tests/surfaces.js
+node tests/field.js
+node tests/body.js
 node flight-model/tests/js/check_design.mjs
-node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_crash.mjs
+node flight-model/tests/js/check_flying.mjs
+node flight-model/tests/js/check_flying.mjs --ready
 ```
 
-The last one takes about five minutes; add an aircraft's name, for example `c101`, to test only that one.
+The last two take several minutes; add an aircraft's name, for example `--ready f16`, to test only that one.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js` and `js/structure.js` the analyses behind them, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js`, `js/body.js`, `js/field.js` and `js/structure.js` the analyses behind them, `js/contour.js` the drawing of the contours, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 
 Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Trishir Saxena ([live app](https://planemodpro.vercel.app/)), a 3D aircraft design app with a vortex-lattice solver. Both apps put an interactive 3D aircraft next to a live physics model. Wingwright is an independent implementation: its code, text, 3D geometry and visual design are its own. It also uses different methods: lifting-line theory, critical-section stall, a blade-element propeller calibrated against the Cessna 172S handbook, and baseline-versus-modified comparison.
 
-The airfoil analysis is [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) by Peter Sharpe ([MIT licence](vendor/LICENSE-NeuralFoil.txt)). The test lab takes ideas from [XFLR5](https://www.xflr5.tech/) and [OpenJFEM](https://github.com/flt-acdesign/OpenJFEM_2026_12_08), and the simulator from [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4); no code of theirs is used. The C-101 models are from [OpenC101](https://github.com/flt-acdesign/OpenC101).
+The airfoil analysis is [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) by Peter Sharpe ([MIT licence](vendor/LICENSE-NeuralFoil.txt)). The test lab takes ideas from [XFLR5](https://www.xflr5.tech/) and [OpenJFEM](https://github.com/flt-acdesign/OpenJFEM_2026_12_08), and the simulator from [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4); no code of theirs is used. The C-101 models are from [OpenC101](https://github.com/flt-acdesign/OpenC101). The other nine aircraft models come from [FlightGear](https://www.flightgear.org/) add-ons; their authors are named in each aircraft's folder.
 
 3D rendering uses [three.js](https://github.com/mrdoob/three.js) (MIT licence, copyright the three.js authors).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE), with two exceptions: the C-101 models in [`fly/aircraft/c101/`](fly/aircraft/c101/README.md) are under the GNU AGPL 3.0, and the scenery in [`fly/scenery/`](fly/scenery/LICENCE.md) keeps the terms of its sources. three.js keeps its own MIT licence in `vendor/three/LICENSE`, and the Saira font its SIL Open Font Licence in `fonts/LICENSE-Saira.txt`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
+MIT, see [LICENSE](LICENSE), with three exceptions: the C-101 models in [`fly/aircraft/c101/`](fly/aircraft/c101/README.md) are under the GNU AGPL 3.0, the nine FlightGear models beside them under the GNU GPL 2 or 3 as stated in each folder, and the scenery in [`fly/scenery/`](fly/scenery/LICENCE.md) keeps the terms of its sources. three.js keeps its own MIT licence in `vendor/three/LICENSE`, and the Saira font its SIL Open Font Licence in `fonts/LICENSE-Saira.txt`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
