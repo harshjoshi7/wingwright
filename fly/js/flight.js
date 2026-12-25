@@ -28,8 +28,8 @@ export class Flight {
     this.contacts = []; this.apOn = false; this.fdOn = false; this.flap = this.flapLever = 0; this.newAutopilot();
     this.hull = this.skin(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
     // nose-up angle on the main wheels at which the tail touches the ground
-    const w = GEAR.points[1].r;
-    this.assist.tail = Math.min(...AIRFRAME_POINTS.filter(p => p[0] < w[0] - 0.5 && p[1] === 0).map(p => Math.atan((w[2] - p[2]) / (w[0] - p[0]))));
+    const w = GEAR.points[1].r; this.rest = this.assist.rest = design?.rest || 0;       // how far the nose points up when it stands on a tail wheel
+    this.assist.tail = Math.min(...AIRFRAME_POINTS.filter(p => p[0] < w[0] - 0.5 && p[1] === 0).map(p => Math.atan((w[2] - p[2]) / (w[0] - p[0]))), this.rest || 9);
   }
   /** Points on the outside of the aircraft, at most 1.5 m apart: [x, y, z, side of the outer wing or 0]. */
   skin() {
@@ -50,9 +50,9 @@ export class Flight {
   /** Elevator that suits a take-off, trim units [rad]. */
   trimTakeoff(h) { const d = this.design; return d ? trimLevel(tas(1.2 * d.predict.vsEAS, h), h).de : -2 * D2R; }
   startOnRunway(inp) {
-    const th = this.strip.threshold(this.end);
-    this.x = [th.N, th.E, -(th.h + GEAR.points[1].r[2] - 0.07), 0, 0, 0, 0, 0, 0, ...quatFromEuler(0, 0, th.hdg)];
-    inp.throttle = 0; inp.trim = this.trimTakeoff(th.h); this.flap = this.flapLever = 0;
+    const th = this.strip.threshold(this.end), [x, , z] = GEAR.points[1].r, up = this.rest;
+    this.x = [th.N, th.E, -(th.h + z * Math.cos(up) - x * Math.sin(up) - 0.07), 0, 0, 0, 0, 0, 0, ...quatFromEuler(0, up, th.hdg)];
+    inp.throttle = 0; inp.trim = this.trimTakeoff(th.h); this.flapLever = this.design?.takeoffFlap || 0; this.flap = FLAPS[this.flapLever];
     this.restart(inp);
   }
   /** 3 nautical miles out on a 3 degree glide path, flaps down, trimmed for level flight in the wind there. */
@@ -67,6 +67,11 @@ export class Flight {
     const c = this.design.cruise, h = Math.max(c.h, this.strip.hA + 300), th = this.strip.threshold(this.end); this.flapLever = this.flap = 0;
     this.startLevel(inp, th.N, th.E, h, c.V, this.wf.mean(h - this.strip.hA)); return inp.throttle < 1;
   }
+  /** Where a glider starts: 600 m above the runway, just let go by the aircraft that towed it up. */
+  startReleased(inp) {
+    const c = this.design.cruise, h = this.strip.hA + 600, th = this.strip.threshold(this.end); this.flapLever = this.flap = 0;
+    this.startLevel(inp, th.N, th.E, h, tas(c.V * Math.sqrt(isa(c.h).rho / 1.225), h), this.wf.mean(600));
+  }
   /** Trimmed level flight along the runway course at true airspeed V in the wind w: the nose points into the wind by the drift angle. */
   startLevel(inp, N, E, h, V, w) {
     const hdg = this.course(), drift = Math.asin(Math.max(-0.5, Math.min(0.5, (w[0] * Math.sin(hdg) - w[1] * Math.cos(hdg)) / V)));
@@ -74,7 +79,8 @@ export class Flight {
     this.x = tr.x.slice(); this.x[0] = N; this.x[1] = E; this.x[2] = -h;
     const C = dcm(this.x);
     for (let i = 0; i < 3; i++) this.x[3 + i] += C[3 * i] * w[0] + C[3 * i + 1] * w[1] + C[3 * i + 2] * w[2];
-    inp.trim = tr.de; inp.throttle = Math.min(1, tr.thrust / thrust(1, V, isa(h).rho));
+    const most = thrust(1, V, isa(h).rho), lack = Math.max(0, tr.thrust - most); inp.trim = tr.de; inp.throttle = most > 0 ? Math.min(1, tr.thrust / most) : 0;
+    if (lack) this.x.splice(9, 4, ...quatFromEuler(0, tr.alpha - lack / AC.W, hdg + drift));             // too little thrust, or a glider: along the glide path
     this.restart(inp);
   }
   /** High up in level flight, fast enough that a full pull reaches the load the wing breaks at. */
@@ -149,6 +155,9 @@ export class Flight {
       u = this.assist.update({ x, env, m, inp, flap: this.flap, thrust: T, dt: DT, wheels, track: this.track(), deRest: this.deRest,
         Fmain: this.contacts.reduce((s, k) => s + (k.name === "nose" ? 0 : k.Fn), 0) });
       inp.trim += (u.de - inp.trim) * Math.min(1, DT / 2);                 // the trim follows, so switching to Direct does not jump
+    }
+    if (this.rest) {                         // main wheels ahead of the centre of gravity: brake no harder than half of what would put it on its nose
+      const [bx, , bz] = GEAR.points[1].r, s = Math.sin(m.theta), k = Math.cos(m.theta); brake = Math.min(brake, Math.max(0, 0.5 * (bx * k + bz * s) / (bz * k - bx * s) - GEAR.mu_roll) / GEAR.mu_brake);
     }
     const c = this.c = { ...u, brake: this.park ? 1 : brake, park: this.park, thrust: T, flap: this.flap, airbrake: this.airbrake };
     this.on.sample?.(c);

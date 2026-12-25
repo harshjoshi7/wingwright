@@ -30,7 +30,7 @@ export const alphaMax = (flap = 0) => (AC.alphaStall === undefined ? 10.5 * D2R 
 
 /** Nose-wheel angle that turns the aircraft at no more than 0.25 g: 20 deg while taxiing, under 1 deg at take-off speed. */
 export function steerLimit(V) {
-  const L = GEAR.points[0].r[0] - GEAR.points[1].r[0];
+  const L = Math.abs(GEAR.points[0].r[0] - GEAR.points[1].r[0]);
   return Math.min(GEAR.steer_max, Math.atan(L * 0.25 * G0 / Math.max(V * V, 1)));
 }
 
@@ -73,7 +73,9 @@ export class Assist {
     if (main && !(pull > 0.03 && V > 0.5 * Vs)) {
       // on the wheels, stick not pulled: lower the nose gently, then leave the elevator where take-off wants it
       this.th = m.theta; this.I = 0;
-      de = nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
+      // with a tail wheel: tail up as soon as there is speed for it, and down again when it has gone; no rudder needs air then
+      const up = this.rest && V > 0.7 * Vs ? 3 * D2R : this.rest;
+      de = this.rest ? this.pitch(x, a, qS, clamp(1.5 * (up - m.theta), -5 * D2R, 5 * D2R), m, Fmain) : nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
     } else {
       let rate = pull * Math.min(L.PITCH, 1.5 * G0 / Math.max(V, 15));
       // near the ground: raise the nose if it sinks too fast for the height left, and with the power off keep a pull from

@@ -62,12 +62,12 @@ export function setAircraft(d) {
   Object.assign(LIMITS, u.limits);
 }
 
-// ---- ISA troposphere (U.S. Standard Atmosphere 1976), as sixdof/atmosphere.py
+// ---- ISA (U.S. Standard Atmosphere 1976): the troposphere as sixdof/atmosphere.py, and above 11 km the layer of constant temperature
 export function isa(h) {
   const T0 = 288.15, P0 = 101325, L = 0.0065, R = 287.05287;
-  h = Math.min(Math.max(h, -1000), 11000);
+  const up = Math.max(0, Math.min(h, 20000) - 11000); h = Math.min(Math.max(h, -1000), 11000);
   const T = T0 - L * h;
-  const p = P0 * Math.pow(T / T0, G0 / (R * L));
+  const p = P0 * Math.pow(T / T0, G0 / (R * L)) * (up ? Math.exp(-G0 * up / (R * T)) : 1);
   return { T, p, rho: p / (R * T), a: Math.sqrt(1.4 * R * T) };
 }
 
@@ -142,6 +142,9 @@ export const maxLift = (f = 0) => (AC.CLmax ?? AC.CL0 + AC.CLa * 12 * Math.PI / 
 /** Stall angle with the flaps at f (undefined for the Navion, whose model has no stall). */
 export const stallAngle = (f = 0) => (AC.alphaStall === undefined ? undefined : AC.alphaStall + flapEffect(AC, f).dAlpha);
 
+/** Value of a table of [x, y] rows at x. */
+const along = (t, x) => { let i = 1; while (i < t.length - 1 && x > t[i][0]) i++; const [a, b] = t[i - 1], [c, d] = t[i]; return b + (d - b) * Math.min(1, Math.max(0, (x - a) / (c - a))); };
+
 // ---- aerodynamics, as AircraftModel.aero. ctrl: {de, da, dr, thrust} (rad, N), optional flap 0..1. wind: NED [m/s]
 // env.induced: ground-effect factor on the induced drag (flight.js), 1 when absent. env.lost: the wing that has
 // broken off, +1 right, -1 left. Half the lift goes with it, and the other half, at 42 % of the semi-span, rolls the aircraft.
@@ -165,7 +168,7 @@ export function aero(x, ctrl, adot, env) {
   const st = stallBlend(ac, alpha, aS);
   const al = ac.alphaStall === undefined ? alpha : Math.min(aS, Math.max(ac.alphaStallNeg, alpha));
   let CL = ac.CL0 + fl.CL + ac.CLa * al + ac.CLq * qh + ac.CLadot * adh + ac.CLde * de;
-  const extra = fl.CD + (ctrl.airbrake || 0) * (ac.CDbrake || 0) + (ac.Mcr ? 20 * Math.max(0, V / isa(-x[2]).a - ac.Mcr) ** 4 : 0);     // drag rise near the speed of sound: Lock's fourth-power law
+  const extra = fl.CD + (ctrl.airbrake || 0) * (ac.CDbrake || 0) + (ac.wave ? along(ac.wave, V / isa(-x[2]).a) : ac.Mcr ? 20 * Math.max(0, V / isa(-x[2]).a - ac.Mcr) ** 4 : 0);     // drag rise near the speed of sound: from a table, or Lock's fourth-power law
   let CD = ac.CDp + extra + ac.K * CL * CL * (env && env.induced !== undefined ? env.induced : 1);
   if (st > 0) {
     CL = (1 - st) * CL + st * CL_PLATE * Math.sin(2 * alpha);
@@ -207,7 +210,7 @@ export function gearForces(x, ctrl, env) {
     const vn = mulCT(C, vb);                                // point velocity, NED
     const vUp = -vn[2];
     const Fn = Math.max(0, g.k * pen - g.c * vUp);
-    const steer = !g.steer ? 0 : ctrl.steer !== undefined ? ctrl.steer : -ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max;   // right +
+    const steer = !g.steer ? 0 : g.steer * (ctrl.steer !== undefined ? ctrl.steer : -ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max);   // right +; a tail wheel turns the other way (steer -1)
     const wh = hdg + steer;
     const ex = [Math.cos(wh), Math.sin(wh)], ey = [-Math.sin(wh), Math.cos(wh)];
     const vl = vn[0] * ex[0] + vn[1] * ex[1], vs = vn[0] * ey[0] + vn[1] * ey[1];

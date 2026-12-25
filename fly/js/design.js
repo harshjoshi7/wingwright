@@ -8,7 +8,7 @@ import { scaledGains } from "./autopilot.js";
 const D2R = Math.PI / 180;
 const MAX_LINK = 20000;
 const R = {                                     // accepted range of every number in the record
-  m: [100, 6000], Ix: [30, 3e5], Iy: [30, 3e5], Iz: [30, 3e5], S: [2, 100], b: [3, 45], c: [0.2, 6], CLmax: [0.5, 4],
+  m: [100, 8e4], Ix: [30, 6e6], Iy: [30, 6e6], Iz: [30, 6e6], S: [2, 150], b: [3, 45], c: [0.2, 6], CLmax: [0.5, 4],
   aero: {
     CL0: [-1, 2], CLa: [1, 9], CLq: [0, 40], CLadot: [0, 20], CLde: [0, 3], CDp: [0.005, 0.3], K: [0.003, 0.5],
     Cm0: [-1, 1], Cma: [-15, 5], Cmq: [-200, 0], Cmadot: [-80, 0], Cmde: [-10, -0.02],
@@ -16,8 +16,8 @@ const R = {                                     // accepted range of every numbe
     Cnb: [-0.5, 1], Cnp: [-1, 1], Cnr: [-2, 0.1], Cnda: [-0.2, 0.2], Cndr: [-1, -0.001],
   },
   geom: {
-    xNose: [0.3, 15], L: [2, 25], w: [0.4, 4], xWing: [-5, 5], taper: [0.05, 1.5], dihedral: [-15, 20], inc: [-10, 15],
-    xTail: [-20, -0.5], hArea: [0.1, 30], hSpan: [0.3, 20], vArea: [0.1, 20], vHeight: [0.2, 8], propD: [0.5, 5],
+    xNose: [0.3, 20], L: [2, 45], w: [0.4, 4], xWing: [-5, 5], taper: [0.05, 1.5], dihedral: [-15, 20], inc: [-10, 15],
+    xTail: [-20, -0.5], hArea: [0.1, 40], hSpan: [0.3, 20], vArea: [0.1, 30], vHeight: [0.2, 8], propD: [0.5, 5],
   },
 };
 const ok = (v, [lo, hi]) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
@@ -28,12 +28,13 @@ const rising = a => a.every((v, i) => i === 0 || v > a[i - 1]);
 const FLAPS = { dCL: [0, 3], cdTO: [0, 0.2], cdL: [0, 0.4] };     // optional: links made before the simulator had flaps lack it
 
 // strength of the wing, optional too: [up, down] load factors, speeds [m/s EAS], bending [Hz] and wing-tip movement per g [m]
-const STRUCT = { limit: [[1, 20], [-15, 0]], breaks: [[1, 60], [-60, -0.2]], vd: [10, 300], hz: [0.2, 200], tip: [0, 3] };
+const STRUCT = { limit: [[1, 20], [-15, 0]], breaks: [[1, 60], [-60, -0.2]], vd: [10, 450], hz: [0.2, 200], tip: [0, 3] };
 
 // only the ready aircraft bring these: control travel [deg], thrust lag [s], air brake drag, Mach number of the drag rise
-const EXTRA = { spool: [0.05, 10], brake: [0, 0.3] };
+const EXTRA = { spool: [0.05, 10], brake: [0, 0.3], takeoffFlap: [0, 2], engines: [1, 4] };
+const KINDS = ["prop", "warbird", "turboprop", "jet", "glider"];
 /** Aircraft that come with the simulator, by the name in the link (#aircraft=c101). */
-export const READY = { c101: "aircraft/c101.json" };
+export const READY = Object.fromEntries(["c101", "c172p", "dr400", "cub", "dhc6", "ask21", "spitfire", "p51d", "f16", "a320"].map(k => [k, `aircraft/${k}.json`]));
 
 /** Where Wingwright lives; every link to it on the page uses this. */
 export const WINGWRIGHT = "../";
@@ -58,11 +59,11 @@ export function check(d) {
   }
   const t = d.thrust, g = d.gear, p = d.predict;
   if (!t || !Array.isArray(t.h) || !Array.isArray(t.V) || t.h.length < 2 || t.V.length < 2 || t.h.length > 20 || t.V.length > 60) bad("thrust");
-  if (!list(t.h, t.h.length, [-500, 15000]) || !rising(t.h) || !list(t.V, t.V.length, [0, 340]) || !rising(t.V)) bad("thrust");
-  if (!Array.isArray(t.T) || t.T.length !== t.h.length || !t.T.every(row => list(row, t.V.length, [-1e5, 1e5]))) bad("thrust");
-  if (!g || !list(g.nose, 2, [-5, 12]) || !list(g.main, 3, [-5, 8]) || g.nose[0] < 0.2 || g.main[0] > -0.1 || g.main[1] < 0.3 || g.nose[1] < 0.3 || g.main[2] < 0.3) bad("gear");
-  if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 15000]) || !rising(p.h)) bad("predict");
-  if (!listOrNull(p.roc, p.h.length, [-50, 50]) || !listOrNull(p.vy, p.h.length, [5, 340]) || !listOrNull(p.vmax, p.h.length, [5, 340]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
+  if (!list(t.h, t.h.length, [-500, 16000]) || !rising(t.h) || !list(t.V, t.V.length, [0, 700]) || !rising(t.V)) bad("thrust");
+  if (!Array.isArray(t.T) || t.T.length !== t.h.length || !t.T.every(row => list(row, t.V.length, [-4e5, 4e5]))) bad("thrust");
+  if (!g || !list(g.nose, 2, [-15, 20]) || !list(g.main, 3, [-5, 8]) || (g.tail ? g.nose[0] > -1 || g.main[0] < 0.1 : g.nose[0] < 0.2 || g.main[0] > -0.1) || g.main[1] < 0.3 || g.nose[1] < 0.3 || g.main[2] < 0.3) bad("gear");
+  if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 16000]) || !rising(p.h)) bad("predict");
+  if (!listOrNull(p.roc, p.h.length, [-50, 300]) || !listOrNull(p.vy, p.h.length, [5, 700]) || !listOrNull(p.vmax, p.h.length, [5, 700]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
   if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
   if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
@@ -72,6 +73,8 @@ export function check(d) {
   if (d.limits && !["de", "da", "dr"].every(k => ok(d.limits[k], [5, 45]))) bad("limits");
   for (const [k, r] of Object.entries(EXTRA)) if (d[k] !== undefined && !ok(d[k], r)) bad(k);
   if (d.aero.Mcr !== undefined && !ok(d.aero.Mcr, [0.4, 1])) bad("aero.Mcr");
+  const w = d.aero.wave; if (w !== undefined && !(Array.isArray(w) && w.length > 1 && w.length < 20 && w.every(r => list(r, 2, [0, 5])) && rising(w.map(r => r[0])))) bad("aero.wave");
+  if (d.kind !== undefined && !KINDS.includes(d.kind)) bad("kind");
   if (!ok(p.vsEAS, [5, 100]) || !ok(p.vLof, [5, 120])) bad("predict");
 }
 
@@ -96,8 +99,9 @@ export function setupDesign(d) {
 
   // struts and tyres of the Navion, scaled with weight (static deflection and damping ratio unchanged)
   const f = d.m / NAVION.m, [xn, zn] = d.gear.nose, [xm, ym, zm] = d.gear.main;
+  const rest = d.gear.tail ? Math.atan((zm - zn) / (xm - xn)) : 0;                // on a tail wheel the aircraft stands nose up
   const gear = [
-    { name: "nose", r: [xn, 0, zn], k: 40e3 * f, c: 4.0e3 * f, steer: true, brake: false },
+    { name: "nose", r: [xn, 0, zn], k: 40e3 * f, c: 4.0e3 * f, steer: d.gear.tail ? -1 : 1, brake: false },          // the third wheel, on some aircraft at the tail
     { name: "left", r: [xm, -ym, zm], k: 70e3 * f, c: 7.0e3 * f, steer: false, brake: true },
     { name: "right", r: [xm, ym, zm], k: 70e3 * f, c: 7.0e3 * f, steer: false, brake: true },
   ];
@@ -106,7 +110,7 @@ export function setupDesign(d) {
   const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
   const vs = d.predict.vsEAS;
   return {
-    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
+    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
     gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],
