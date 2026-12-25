@@ -45,7 +45,7 @@ export function keyReach(qbar) {
 }
 
 export class Assist {
-  constructor() { this.reset(); }
+  constructor() { this.lean = 7 * D2R; this.reset(); }
   /** Start again from the attitude the aircraft has now (after a reset, the autopilot, or switching the law on). */
   reset() { this.live = false; this.limiting = false; this.I = 0; this.out = null; this.cRef = null; }
 
@@ -56,7 +56,7 @@ export class Assist {
   }
 
   /** x state, env as for aero(), m from autopilot.measure(), wheels names in contact, track { course, c } of the runway below or null. */
-  update({ x, env, m, inp, flap, thrust, dt, wheels, Fmain, track, deRest }) {
+  update({ x, env, m, inp, flap, thrust, dt, wheels, Fmain, brake, wheelTurn, track, deRest }) {
     const L = LAW, [roll, pull] = inp.stick, ac = AC, main = wheels.some(n => n !== "nose"), nose = wheels.includes("nose");
     const a = aero(x, { de: 0, da: 0, dr: 0, thrust, flap }, 0, env), { alpha, beta, V } = a.diag;
     if (!this.live) {
@@ -73,9 +73,9 @@ export class Assist {
     if (main && !(pull > 0.03 && V > 0.5 * Vs)) {
       // on the wheels, stick not pulled: lower the nose gently, then leave the elevator where take-off wants it
       this.th = m.theta; this.I = 0;
-      // with a tail wheel: tail up as soon as there is speed for it, and down again when it has gone; no rudder needs air then
-      const up = this.rest && V > 0.7 * Vs ? 3 * D2R : this.rest;
-      de = this.rest ? this.pitch(x, a, qS, clamp(1.5 * (up - m.theta), -5 * D2R, 5 * D2R), m, Fmain) : nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
+      // with a tail wheel: tail up on take-off as soon as there is speed for it; after landing down as soon as the wing no longer flies
+      const up = inp.throttle > 0.5 ? (V > 0.7 * Vs ? 3 * D2R : this.rest) : V > Vs ? clamp(m.theta, 0, this.rest) : this.rest;
+      de = this.rest ? this.pitch(x, a, qS, clamp(1.5 * (up - m.theta), -5 * D2R, 5 * D2R), m, Fmain, brake) : nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
     } else {
       let rate = pull * Math.min(L.PITCH, 1.5 * G0 / Math.max(V, 15));
       // near the ground: raise the nose if it sinks too fast for the height left, and with the power off keep a pull from
@@ -109,7 +109,7 @@ export class Assist {
     let lean = 0;
     if (low) {
       const Y = a.F[1] + 0.5 * a.diag.rho * V * V * ac.S * ac.CYdr * this.out.dr, across = -m.vN * Math.sin(track.course) + m.vE * Math.cos(track.course);
-      lean = low * clamp(-Math.asin(clamp(Y / ac.W, -0.2, 0.2)) - 0.03 * across, -7 * D2R, 7 * D2R);
+      lean = low * clamp(-Math.asin(clamp(Y / ac.W, -0.2, 0.2)) - 0.03 * across, -this.lean, this.lean);
     }
     const phiRef = main ? 0 : clamp(this.phi + lean, -L.BANK, L.BANK);
     const pDot = L.K_p * (L.K_phi * (phiRef - m.phi) + (main ? 0 : roll * L.ROLL) - x[6]);
@@ -123,7 +123,7 @@ export class Assist {
         this.cRef -= clamp(this.cRef, -0.8 * dt, 0.8 * dt);                                                              // back to the centreline at 0.8 m/s
         const want = track.course - clamp((track.c - this.cRef) / 25, -8 * D2R, 8 * D2R), e = wrap(want - m.psi);
         rCmd = clamp(1.6 * e, -8 * D2R, 8 * D2R);
-        steer = clamp(1.4 * e - 0.4 * x[8], -1, 1) ; steer = clamp(steer, -steerLimit(V) * 1.6, steerLimit(V) * 1.6);
+        steer = clamp(1.4 * e - 0.4 * x[8], -1, 1) ; const most = this.rest ? Math.max(8 * D2R, steerLimit(V)) : steerLimit(V) * 1.6 + 0.4 * (GEAR.points[0].slip || 0); steer = clamp(steer, -most, most);
       } else { this.cRef = null; rCmd = inp.pedal * 0.25 * G0 / Math.max(gs, 8); }
     } else {
       this.cRef = null;
@@ -132,7 +132,7 @@ export class Assist {
       if (low && !inp.pedal) rCmd = (1 - low) * rCmd + low * (1.6 * wrap(track.course - m.psi));
     }
     const rDot = L.K_r * (rCmd - x[8]);
-    const Cl = ac.Ix * pDot / (qS * ac.b) - a.M[0] / (qS * ac.b), Cn = ac.Iz * rDot / (qS * ac.b) - a.M[2] / (qS * ac.b);
+    const Cl = ac.Ix * pDot / (qS * ac.b) - a.M[0] / (qS * ac.b), Cn = ac.Iz * rDot / (qS * ac.b) - (a.M[2] + (wheelTurn || 0)) / (qS * ac.b);
     const det = ac.Clda * ac.Cndr - ac.Cldr * ac.Cnda;
     const da = (Cl * ac.Cndr - ac.Cldr * Cn) / det, dr = (ac.Clda * Cn - ac.Cnda * Cl) / det;
 
@@ -142,8 +142,10 @@ export class Assist {
   }
 
   // elevator for a wanted pitch rate; M0 has the aircraft's own moments, Fmain the load on the main wheels behind the CG
-  pitch(x, a, qS, q, m, Fmain) {
-    const ac = AC, gear = Fmain * GEAR.points[1].r[0];                                          // nose-down: the wheels are behind the CG
+  pitch(x, a, qS, q, m, Fmain, brake = 0) {
+    let [arm, , z] = GEAR.points[1].r;                                                          // wheels behind the CG push the nose down
+    if (this.rest) { const s = Math.sin(m.theta), k = Math.cos(m.theta), mu = GEAR.mu_roll + GEAR.mu_brake * brake; arm = arm * k + z * s - mu * (z * k - arm * s); }   // ahead of it: up, less what their friction takes away
+    const ac = AC, gear = Fmain * arm;
     return (ac.Iy * LAW.K_q * (q - x[7]) - a.M[1] - gear) / (qS * ac.c * ac.Cmde);
   }
 }

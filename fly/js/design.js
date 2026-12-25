@@ -61,10 +61,11 @@ export function check(d) {
   if (!t || !Array.isArray(t.h) || !Array.isArray(t.V) || t.h.length < 2 || t.V.length < 2 || t.h.length > 20 || t.V.length > 60) bad("thrust");
   if (!list(t.h, t.h.length, [-500, 16000]) || !rising(t.h) || !list(t.V, t.V.length, [0, 700]) || !rising(t.V)) bad("thrust");
   if (!Array.isArray(t.T) || t.T.length !== t.h.length || !t.T.every(row => list(row, t.V.length, [-4e5, 4e5]))) bad("thrust");
-  if (!g || !list(g.nose, 2, [-15, 20]) || !list(g.main, 3, [-5, 8]) || (g.tail ? g.nose[0] > -1 || g.main[0] < 0.1 : g.nose[0] < 0.2 || g.main[0] > -0.1) || g.main[1] < 0.3 || g.nose[1] < 0.3 || g.main[2] < 0.3) bad("gear");
+  if (!g || !list(g.nose, 2, [-15, 20]) || !list(g.main, 3, [-5, 8]) || (g.tail ? g.nose[1] < 0.05 || g.nose[0] > -1 || g.main[0] < 0.1 : g.nose[1] < 0.3 || g.nose[0] < 0.2 || g.main[0] > -0.1) || g.main[1] < 0.3 || g.main[2] < 0.3) bad("gear");
   if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 16000]) || !rising(p.h)) bad("predict");
   if (!listOrNull(p.roc, p.h.length, [-50, 300]) || !listOrNull(p.vy, p.h.length, [5, 700]) || !listOrNull(p.vmax, p.h.length, [5, 700]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
+  if (d.flaps && d.flaps.dCLmax !== undefined && !ok(d.flaps.dCLmax, [0, 3])) bad("flaps.dCLmax");
   if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
   if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
@@ -79,6 +80,12 @@ export function check(d) {
 }
 
 const densityISA = h => 1.225 * Math.pow(1 - 0.0065 * h / 288.15, G0 / (287.05287 * 0.0065) - 1);
+
+/** Autoland flare for aircraft that come in faster than about 120 kt: it starts higher and pitches more gently, since the path follows the nose later. */
+function fastFlare(k, ac) {
+  const V = 1.3 * Math.sqrt(2 * ac.W / (1.225 * ac.S * (ac.CLmax + (ac.flaps ? ac.flaps.dCLmax ?? ac.flaps.dCL : 0)))), s = Math.max(1, V / 62);
+  return { ...k, H_RETARD: k.H_RETARD + 20 * (s - 1), H_FLARE: k.H_FLARE * s * s, K_vf: k.K_vf / (s * s), K_ivf: k.K_ivf / (s * s), TH_RATE_F: k.TH_RATE_F / (s * s) };
+}
 
 /** Everything the simulator needs to fly the record. */
 export function setupDesign(d) {
@@ -105,6 +112,7 @@ export function setupDesign(d) {
     { name: "left", r: [xm, -ym, zm], k: 70e3 * f, c: 7.0e3 * f, steer: false, brake: true },
     { name: "right", r: [xm, ym, zm], k: 70e3 * f, c: 7.0e3 * f, steer: false, brake: true },
   ];
+  if (rest || 0.7 * zm > 0.9 * ym) gear.forEach(k => { k.slip = 0.1; });          // tail wheel, or a narrow track that full sideways grip would tip over: grip builds up to about 6 degrees of slip (assumed)
   const zWing = (g.high ? -0.85 : 0.40) * g.w, zTip = zWing - d.b / 2 * Math.tan(g.dihedral * D2R);
   const frame = [[g.xNose, 0, 0.1], [g.xNose - g.L, 0, -0.15 * g.w], [g.xWing, -d.b / 2, zTip], [g.xWing, d.b / 2, zTip], [g.xNose - g.L, 0, -0.3 * g.w - g.vHeight]];
   const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
@@ -113,7 +121,8 @@ export function setupDesign(d) {
     ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
-    gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],
+    gains: fastFlare(scaledGains(ref, ac), ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],
+    lever: Math.min(1, 0.4 * ac.W / ac.Tref),                 // a powerful engine needs a finer hand
     vApp: 1.3 * vs, vRotate: d.predict.vLof,    // m/s EAS, flaps up
   };
 }

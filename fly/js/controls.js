@@ -8,7 +8,7 @@ export class PilotInput {
     this.keyOf = new Map();   // physical code -> character it produced (layout-aware throttle keys)
     this.stick = [0, 0];      // [roll right +, pull back +]
     this.pedal = 0;           // right pedal +
-    this.throttle = 0;
+    this.throttle = 0; this.lever = 1;                       // lever: how fast the throttle keys move it
     this.brake = 0;
     this.trim = 0;
     this.mouseYoke = false; this.mouse = [0, 0];
@@ -66,8 +66,8 @@ export class PilotInput {
     const THR = ["+", "=", "-", "_"];
     const ch = new Set(this.keyOf.values());
     const trimKey = c => k(c) && !THR.includes(this.keyOf.get(c));
-    if (ch.has("+") || ch.has("=") || k("NumpadAdd") || k("PageUp")) this.throttle = Math.min(1, this.throttle + 0.45 * dt);
-    if (ch.has("-") || ch.has("_") || k("NumpadSubtract") || k("PageDown")) this.throttle = Math.max(0, this.throttle - 0.45 * dt);
+    if (ch.has("+") || ch.has("=") || k("NumpadAdd") || k("PageUp")) this.throttle = Math.min(1, this.throttle + 0.45 * this.lever * dt);
+    if (ch.has("-") || ch.has("_") || k("NumpadSubtract") || k("PageDown")) this.throttle = Math.max(0, this.throttle - 0.45 * this.lever * dt);
     if (trimKey("BracketLeft")) this.trim -= 2.5 * Math.PI / 180 * dt;      // nose-up trim (TE up)
     if (trimKey("BracketRight")) this.trim += 2.5 * Math.PI / 180 * dt;
     this.trim = Math.max(-10 * Math.PI / 180, Math.min(10 * Math.PI / 180, this.trim));

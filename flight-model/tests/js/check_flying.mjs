@@ -1,31 +1,34 @@
 // Can a beginner at the keyboard fly it? Take-offs, turns and landings flown by the simulated beginner of pilot.mjs
 // through the page's own flight code (fly/js/flight.js), in calm air, wind from every side and turbulence, plus abuse:
 // random keys, a dead engine, full keys held down.
-//   node tests/js/check_flying.mjs [--seeds N] [aircraft ...]     (default: one seed, all aircraft; exit code 1 on failure)
-import { setup, aloft, fly, pilots, designs, DT, AIRPORTS, D2R, KT } from "./pilot.mjs";
+//   node tests/js/check_flying.mjs [--seeds N] [--ready] [aircraft ...]     (default: one seed, the Navion and the Wingwright designs;
+//   --ready: the aircraft that come with the simulator; exit code 1 on failure)
+import { setup, aloft, fly, pilots, designs, ready, DT, AIRPORTS, D2R, KT } from "./pilot.mjs";
 import { stallAngle, isa } from "../../../fly/js/physics.js";
 import { seededRandom } from "../../../fly/js/aplogic.js";
 
 const args = process.argv.slice(2), at = args.indexOf("--seeds"), seeds = at >= 0 ? +args.splice(at, 2)[1] : 1;
-const names = args.length ? args : ["navion", ...Object.keys(designs)];
+const own = args.includes("--ready") && args.splice(args.indexOf("--ready"), 1);
+const names = args.length ? args : own ? ready : ["navion", ...Object.keys(designs).filter(n => !ready.includes(n))];
 let pass = 0, fails = 0;
 const say = (ok, what, detail = "") => { ok ? pass++ : fails++; console.log(`${ok ? "PASS" : "FAIL"}  ${what}${detail ? "  " + detail : ""}`); };
 const why = s => s.events.filter(e => e[0] === "crash").map(e => e[1]).join();
 const LIGHT = [{}, { from: 0, kt: 6, turb: 1 / 3 }, { from: 90, kt: 6, turb: 1 / 3 }, { from: -90, kt: 10, turb: 1 / 3 }, { from: 180, kt: 4, turb: 1 / 3 }];
 const ROUGH = [{ from: 90, kt: 14, turb: 2 / 3 }, { from: -60, kt: 14, turb: 2 / 3 }, { from: 20, kt: 20, turb: 2 / 3 }];
-const label = w => (w.kt ? `${w.kt} kt from ${w.from}°, ${["still air", "light", "moderate"][Math.round(w.turb * 3)]}` : "calm");
+const label = w => (w.kt ? `${w.kt} kt from ${w.from}°, ${["still air", "light", "moderate"][Math.ceil(w.turb * 3 - 0.01)]}` : "calm");
 
 for (const name of names) {
   console.log(`\n--- ${name === "navion" ? "Navion" : designs[name].name}`);
   const tally = { off: 0, land: 0, n: 0, wide: 0, sink: 0, notes: [] }, rough = { off: 0, land: 0, n: 0, notes: [] };
-  let stalled = -99, bankMax = 0;
-  for (const [set, T] of [[LIGHT, tally], [ROUGH, rough]]) for (const w of set) for (let seed = 1; seed <= (set === ROUGH ? 3 * seeds : seeds); seed++) {
-    const airport = seed % 2 ? 0 : 1, wind = { ...w, seed }; T.n++;
-    const a = setup(name, { wind, airport }); a.f.startOnRunway(a.inp);
-    fly(a, 200, pilots.takeoff(a.f), o => o.h > 120);
+  let stalled = -99, bankMax = 0; const glider = designs[name]?.kind === "glider";      // no engine: it starts in the air
+  const gentle = Math.min(1, (designs[name]?.predict.vsEAS || 99) / 26);                             // wind for an aircraft that stalls below 50 kt: less in proportion
+  for (const [set, T] of [[LIGHT, tally], [ROUGH, rough]]) for (const w0 of set) for (let seed = 1; seed <= (set === ROUGH ? 3 * seeds : seeds); seed++) {
+    const airport = seed % 2 ? 0 : 1, w = { ...w0, kt: Math.round((w0.kt || 0) * gentle), turb: (w0.turb || 0) * gentle }, wind = { ...w, seed }; T.n++;
+    const a = setup(name, { wind, airport });
+    if (glider) { a.f.startReleased(a.inp); fly(a, 2, () => []); } else { a.f.startOnRunway(a.inp); fly(a, 200, pilots.takeoff(a.f), o => o.h > 120); }
     const up = !a.f.crashed && a.o.h > 120 && a.log.wide < a.f.strip.W / 2; T.off += up; T.wide = Math.max(T.wide || 0, a.log.wide);
     if (!up) T.notes.push(`take-off, ${label(w)}: ${why(a) || `${a.log.wide.toFixed(0)} m from the centreline, height ${a.o.h.toFixed(0)} m`}`);
-    if (up) { fly(a, 45, pilots.turn(seed % 2 ? 1 : -1, 90), o => Math.abs(o.psi) > 80 && Math.abs(o.phi) < 6); if (T === tally) { bankMax = Math.max(bankMax, a.log.phi); stalled = Math.max(stalled, a.log.alpha - (stallAngle(0) ?? 14 * D2R) / D2R); } }
+    if (up) { fly(a, 45, pilots.turn(seed % 2 ? 1 : -1, 90), o => Math.abs(o.psi) > 80 && Math.abs(o.phi) < 6); if (T === tally) { bankMax = Math.max(bankMax, a.log.phi); stalled = Math.max(stalled, a.log.alpha - (stallAngle(a.f.flap) ?? 14 * D2R) / D2R); } }
     const b = setup(name, { wind, airport }); b.f.startOnApproach(b.inp); const look = pilots.land(b.f), down = () => b.events.some(e => e[0] === "touchdown");
     fly(b, 700, o => look({ ...o, done: down() }), o => down() && Math.abs(o.vAlong) < 2);
     const t = b.events.filter(e => e[0] === "touchdown").map(e => e[1]), ok = !b.f.crashed && t.length > 0 && t[0].onRunway && b.log.wide < b.f.strip.W / 2; T.land += ok;
@@ -36,7 +39,7 @@ for (const name of names) {
   say(tally.land === tally.n, "landing, light winds", `${tally.land} of ${tally.n}, hardest ${tally.sink} ft/min`);
   tally.notes.forEach(n => console.log("      " + n));
   say(bankMax < 45 && stalled < 0, "climb and 90° turn stay away from the stall", `bank up to ${bankMax.toFixed(0)}°, ${(-stalled).toFixed(1)}° below the stall angle`);
-  say(rough.off >= 0.9 * rough.n && rough.land >= 0.5 * rough.n, "14 to 20 kt with moderate turbulence", `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
+  say(rough.off >= 0.9 * rough.n && rough.land >= 0.5 * rough.n, `${Math.round(14 * gentle)} to ${Math.round(20 * gentle)} kt with moderate turbulence`, `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
   rough.notes.forEach(n => console.log("      " + n));
 
   // random keys for a minute, high up, in moderate turbulence
@@ -62,6 +65,7 @@ for (const name of names) {
   if (name !== "navion") { s = aloft(name, 1500, 1.4, { assisted: false }); s.inp.throttle = 0; fly(s, 20, () => ["KeyS"]); say(s.log.alpha > stallAngle(0) / D2R, "Direct: holding it does stall", `angle of attack up to ${s.log.alpha.toFixed(1)}°`); }
 
   // autoland with landing flaps
+  if (glider) continue;
   s = setup(name, { wind: { from: 60, kt: 8, turb: 1 / 3 } }); s.f.startOnApproach(s.inp); const f = s.f, aim = f.strip.aimPoint(0), m = f.measured();
   f.ap.engage(m, f.c.de, s.inp.throttle); f.apOn = f.fdOn = true;
   f.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: f.course() }, name === "navion" ? 70 * KT : 1.3 * f.vStall() * Math.sqrt(1.225 / isa(aim.h).rho));

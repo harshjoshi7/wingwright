@@ -29,6 +29,7 @@ export class Flight {
     this.hull = this.skin(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
     // nose-up angle on the main wheels at which the tail touches the ground
     const w = GEAR.points[1].r; this.rest = this.assist.rest = design?.rest || 0;       // how far the nose points up when it stands on a tail wheel
+    const tip = AIRFRAME_POINTS[3]; this.assist.lean = Math.min(7 * D2R, 0.45 * Math.atan2(w[2] - tip[2], tip[1]));    // bank into the wind at touchdown: a long, low wing allows less
     this.assist.tail = Math.min(...AIRFRAME_POINTS.filter(p => p[0] < w[0] - 0.5 && p[1] === 0).map(p => Math.atan((w[2] - p[2]) / (w[0] - p[0]))), this.rest || 9);
   }
   /** Points on the outside of the aircraft, at most 1.5 m apart: [x, y, z, side of the outer wing or 0]. */
@@ -143,21 +144,22 @@ export class Flight {
     if (this.apOn || this.fdOn) {
       if (this.ap.V_ias) this.ap.V_sel = tas(this.ap.V_ias, m.h);      // the selected speed is the one on the dial
       const cmd = this.ap.update(m, DT, wheels.some(n => n !== "nose"));
-      if (this.apOn) { u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, cmd.brake); if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
+      const own = this.rest && this.ap.lat === "ROLLOUT";               // on a tail wheel the steering help takes over after touchdown
+      if (this.apOn) { if (!own) u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, this.design?.jet ? 2 * cmd.brake : cmd.brake); if (cmd.brake > 0 && this.design?.jet) this.airbrakeOut = true; if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
+    }
+    if (this.rest) {                         // main wheels ahead of the centre of gravity: brake no harder than half of what would put it on its nose
+      const [bx, , bz] = GEAR.points[1].r, s = Math.sin(m.theta), k = Math.cos(m.theta); brake = Math.min(brake, Math.max(0, 0.5 * (bx * k + bz * s) / (bz * k - bx * s) - GEAR.mu_roll) / GEAR.mu_brake);
     }
     // a jet engine takes seconds to follow the lever, longest from idle
     const lag = this.design?.spool; this.power = lag ? this.power + (inp.throttle - this.power) * DT / (lag * (1 - 0.7 * this.power)) : inp.throttle;
     this.airbrake += Math.max(-DT / 1.5, Math.min(DT / 1.5, (this.airbrakeOut ? 1 : 0) - this.airbrake));
     const T = thrust(this.power, V, isa(-x[2]).rho);
     if (u) this.assist.reset();
-    else if (!this.assisted) u = this.assist.direct(inp, V);
+    else if (!this.assisted && !this.apOn) u = this.assist.direct(inp, V);
     else {
-      u = this.assist.update({ x, env, m, inp, flap: this.flap, thrust: T, dt: DT, wheels, track: this.track(), deRest: this.deRest,
+      u = this.assist.update({ x, env, m, inp, flap: this.flap, thrust: T, dt: DT, wheels, brake, wheelTurn: this.rest ? this.wheelTurn : 0, track: this.track(), deRest: this.deRest,
         Fmain: this.contacts.reduce((s, k) => s + (k.name === "nose" ? 0 : k.Fn), 0) });
       inp.trim += (u.de - inp.trim) * Math.min(1, DT / 2);                 // the trim follows, so switching to Direct does not jump
-    }
-    if (this.rest) {                         // main wheels ahead of the centre of gravity: brake no harder than half of what would put it on its nose
-      const [bx, , bz] = GEAR.points[1].r, s = Math.sin(m.theta), k = Math.cos(m.theta); brake = Math.min(brake, Math.max(0, 0.5 * (bx * k + bz * s) / (bz * k - bx * s) - GEAR.mu_roll) / GEAR.mu_brake);
     }
     const c = this.c = { ...u, brake: this.park ? 1 : brake, park: this.park, thrust: T, flap: this.flap, airbrake: this.airbrake };
     this.on.sample?.(c);
@@ -240,7 +242,7 @@ export class Flight {
     const pts = this.gearUp ? [...AIRFRAME_POINTS, ...belly] : AIRFRAME_POINTS;
     const hit = pts.findIndex(r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.05);
     if (hit >= 0) return this.crash(this.gearUp && hit >= AIRFRAME_POINTS.length ? "Belly landing: gear was up" : STRUCK[hit], this.water?.(N(pts[hit]), E(pts[hit])) ? "water" : "ground");
-    const g = this.contacts = gearForces(x, c, this.env).contacts;
+    const push = gearForces(x, c, this.env), g = this.contacts = push.contacts; this.wheelTurn = push.M[2];
     if (g.length) {
       if (this.water?.(g[0].N, g[0].E)) return this.crash("You came down on water", "water");
       const vUp = Math.min(...g.map(k => k.vUp));

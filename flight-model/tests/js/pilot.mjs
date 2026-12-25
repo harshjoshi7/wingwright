@@ -7,12 +7,13 @@ const { Flight, DT } = await import("../../../fly/js/flight.js");
 const { Strip } = await import("../../../fly/js/strip.js");
 const { GeoFrame } = await import("../../../fly/js/geo.js");
 const { AIRPORTS } = await import("../../../fly/js/airports.js");
-const { setupDesign } = await import("../../../fly/js/design.js");
+const { setupDesign, READY } = await import("../../../fly/js/design.js");
 const { WindField } = await import("../../../fly/js/turbulence.js");
 export { DT, AIRPORTS };
 export const D2R = Math.PI / 180, KT = 0.514444;
 export const designs = JSON.parse(readFileSync(new URL("./designs.json", import.meta.url), "utf8"));
-designs.c101 = JSON.parse(readFileSync(new URL("../../../fly/aircraft/c101.json", import.meta.url), "utf8"));
+export const ready = Object.keys(READY);
+for (const n of ready) designs[n] = JSON.parse(readFileSync(new URL(`../../../fly/${READY[n]}`, import.meta.url), "utf8"));
 const wrap = a => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
 const RATE = 1 / 60;                                        // screen refresh
 
@@ -24,7 +25,7 @@ export function setup(name, { airport = 0, end = 0, wind = {}, assisted = true }
   f.end = end; f.terrain = (N, E) => strip.elev(strip.local(N, E).s); f.setAssisted(assisted);
   const { from = 0, kt = 0, turb = 0, seed = 1 } = wind, dir = f.course() + from * D2R;
   f.wf = new WindField({ W20: [-kt * KT * Math.cos(dir), -kt * KT * Math.sin(dir), 0], turbW20: turb * 45 * KT, seed });
-  out.f = f; out.inp = new PilotInput({ addEventListener() {} });
+  out.f = f; out.inp = new PilotInput({ addEventListener() {} }); out.inp.lever = f.design?.lever ?? 1;
   return out;
 }
 
@@ -82,8 +83,8 @@ export const pilots = {
   turn: (dir, by) => o => [...bank(o, dir * o.psi > by - 12 ? 0 : 25 * dir, 5), ...nose(o, 4, 2)],
   /** Final approach by the runway lights and the airspeed dial, then a flare with the throttle closed. */
   land: (f, { pedals = false } = {}) => o => {
-    if (o.done && !o.air) return ["PageDown", ...(o.vAlong < 25 ? ["KeyB"] : []), ...pedal(o, pedals)];
-    const vapp = 1.3 * o.vs, dh = o.h - Math.max(0, o.togo) * Math.tan(3 * D2R), sink = -o.m.hdot, path = -Math.atan2(sink, o.vAlong) / D2R;
+    if (o.done && !o.air) return ["PageDown", ...(o.vAlong < (f.design?.jet ? 90 : 25) ? ["KeyB"] : []), ...pedal(o, pedals)];
+    const vapp = 1.3 * o.vs, dh = o.h - Math.max(0, o.togo) * Math.tan(3 * D2R); if (f.design?.kind === "glider") f.airbrakeOut = dh > -8 && (dh > 4 || o.V > 1.15 * vapp || o.hw < 8); const sink = -o.m.hdot, path = -Math.atan2(sink, o.vAlong) / D2R;
     // sideways: head for the centreline, more gently close to the runway
     const across = Math.atan2(o.vAcross, Math.max(o.vAlong, 5)) / D2R, want = Math.max(-15, Math.min(15, -90 * o.c / Math.max(o.togo + 300, 500)));
     const roll = o.hw > 5 ? bank(o, Math.max(-15, Math.min(15, 2.5 * (want - across))), 3) : bank(o, 0, 6);

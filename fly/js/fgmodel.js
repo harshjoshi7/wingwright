@@ -2,11 +2,10 @@
 // What moves in them (surfaces, wheels, needles, drums) is a node with its rule: which of the simulator's values it follows,
 // by which table, about which axis. Everything here is in the model's axes: x aft, y up, z to port, in metres.
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
+import { displays } from "./screens.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), to = (v, want, step) => v + clamp(want - v, -step, step), wrap = d => ((d % 360) + 360) % 360;
 const table = (t, x) => { let i = 1; const n = t.length; if (x <= t[0][0]) return t[0][1]; while (i < n && x > t[i][0]) i++; if (i === n) return t[n - 1][1]; const [a, b] = t[i - 1], [c, d] = t[i]; return c === a ? d : b + (d - b) * (x - a) / (c - a); };
 const drum = (v, s, c) => { let k = 0; if (c > 0) { const r = s - Math.abs(v) % s; if (r < c) k = (c - r) / c * s; } return (v > 0 ? Math.floor(v / s) : Math.ceil(v / s)) * s + k; };
 
@@ -48,4 +47,47 @@ export function rig(scene) {
     }
   });
   return { set: (s, dt = 0) => { for (const f of moves) f(s, dt); }, view: inside => { for (const [o, g] of views) o.visible = (g === "in") === inside; }, mats: [...mats.keys()] };
+}
+
+/** What the needles and levers follow, from the simulator's own state. now: what drive() keeps up to date for the outside. */
+function readings(s, now, look) {
+  const d = v => v / D2R, t = new Date(), day = t.getHours() * 3600 + t.getMinutes() * 60 + t.getSeconds(), feet = s.hMSL / 0.3048;
+  return {
+    ...now, ias: s.Veas / KT, tas: s.V / KT, mach: s.mach, alt: feet, vs: s.vs * 196.85, agl: Number.isFinite(s.agl) ? s.agl / 0.3048 : 5000, g: s.nz, pitch: d(s.theta), roll: d(s.phi), hdg: wrap(d(s.psi)), alpha: Number.isFinite(s.alpha) ? d(s.alpha) : 0,
+    turn: clamp(d(s.turnRate || 0) / 3, -2, 2), slip: clamp(-s.slip * 4, -1, 1), course: wrap(d(s.course)), bug: wrap(d(s.hdgBug ?? s.course)), brg: wrap(d(s.bearing - s.psi)), cdi: clamp(s.cdi, -1, 1), gs: clamp(s.gs, -1, 1), dme: s.dme, gspd: s.V / KT,
+    throttle: s.throttle, stickX: s.stick[0], stickY: -s.stick[1], pedal: s.pedal || 0, trim: d(s.trim) / 25, brake: s.brake, park: s.park ? 1 : 0, flapLever: s.flap, gearLever: s.gearUp ? 0 : 1,
+    mp: 13 + ((look.mp || 29) - 13) * s.power * Math.max(0.35, Math.exp(-feet / (look.mp ? 60000 : 27000))), boost: -6 + 15 * s.power, power: s.power, fma: s.fma, fd: s.fd, apOn: s.fma?.ap, selSpd: s.selSpd, selAlt: s.selAlt, warning: s.warning, vmax: s.speedBugs?.[1]?.[0] ?? Infinity, vstall: s.speedBugs?.[0]?.[0] ?? 0, drift: Number.isFinite(s.beta) ? -d(s.beta) : 0, hour: t.getHours() % 12 + t.getMinutes() / 60, min: t.getMinutes() + t.getSeconds() / 60, sec: t.getSeconds(), daysec: day,
+  };
+}
+
+/** The aircraft from outside. look (tools/ready.js): where the centre of gravity, the pilot's eye and the wing break are in the file, propeller speeds. */
+export async function buildModel(s) {
+  const L = s.look, [cx, cy] = L.cg, dir = `aircraft/${s.model}/`, file = await load(`${dir}${s.model}.glb`), move = rig(file.scene), lim = s.limits;
+  const { root, cutWing } = shell(file.scene, [cx, 0, cy], [L.cut[0], cx - L.cut[1]], { eye: [cx - L.eye[0], -L.eye[2], cy - L.eye[1]], tilt: [-L.eye[3] * D2R, 0], tail: L.cut[1] + 1.5 - cx, back: L.back });
+  const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
+  const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
+  root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false);
+  root.userData.drive = ({ c, dt, gearUp, side, power = 0, contacts = [], alpha = 0 }) => {
+    now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
+    now.ail = -c.da / (lim.da * D2R); now.elev = c.de / (lim.de * D2R); now.rud = -c.dr / (lim.dr * D2R); now.steer = (c.steer || 0) / D2R; now.squat = contacts.length ? 0.5 : 0; now.alpha = alpha / D2R;
+    now.rpm = L.rpm ? L.rpm[0] + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 + 40 * Math.sqrt(Math.max(0, power));
+    move.set(now, dt); cutWing(side);
+  };
+  root.userData.drive({ c: { de: 0, da: 0, dr: 0 }, dt: 0, side: 0 });
+  return root;
+}
+
+/** The cabin with its instruments, fetched a few seconds after the start or at the first look inside. Where the windows show it, it is there from outside too. */
+export function modelCabin(plane) {
+  const group = new THREE.Group(), { dir, now, look, inside } = plane.userData.model; plane.children[0].add(group); let kit = null, glass = null, asked = false, seen = null;
+  const fetchKit = () => {
+    if (asked) return; asked = true;
+    load(dir + "cockpit.glb").then(f => { kit = rig(f.scene); glass = displays(kit.mats, look.eye); kit.mats.forEach(m => { if (!m.userData.screen) glow(m, 0.3); }); seen = null; group.add(f.scene); }, e => console.warn("cockpit", e));
+  };
+  setTimeout(fetchKit, 3000);
+  return {
+    group,
+    show(v) { if (v) fetchKit(); inside(v && !!kit); group.visible = v || !look.closed; if (kit && v !== seen) { seen = v; kit.view(v); } },
+    update(hud, s) { fetchKit(); if (!kit) return; const r = readings(s, now, look); kit.set(r, 1 / 30); glass(r); },
+  };
 }

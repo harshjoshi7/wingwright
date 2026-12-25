@@ -24,11 +24,11 @@ const D2R = Math.PI / 180, KT = 0.514444;
 const $ = id => document.getElementById(id);
 
 // ------------------------------------------------------------------ aircraft: the Navion, a Wingwright design in the link, or a ready aircraft (#aircraft=c101)
-let design = null, designError = null, jet = null;
+let design = null, designError = null, drawing = null;
 const ready = Object.hasOwn(READY, location.hash.replace("#aircraft=", "")) ? READY[location.hash.slice(10)] : null;
 try {
   const d = ready ? JSON.parse(await (await files.get(ready)).text()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
-  if (design?.model) jet = await import("./jet.js");
+  if (design?.model) drawing = design.model === "c101" ? await import("./jet.js").then(j => [j.buildJet, j.jetCabin]) : await import("./fgmodel.js").then(j => [j.buildModel, j.modelCabin]);
 }
 catch (e) { design = null; designError = e.message; }
 const flightTest = design ? new FlightTest(design.predict) : null;
@@ -51,9 +51,9 @@ $("view").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
-const drawn = jet && await jet.buildJet(design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
+const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane);
-const cabin = drawn ? jet.jetCabin(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!drawn) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
+const cabin = drawn ? drawing[1](plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!drawn) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
@@ -61,7 +61,7 @@ const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0x
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
 const hud = new Hud($("hud"), $("dials")), sound = new Sound(!!design?.jet);
-const input = new PilotInput(renderer.domElement);
+const input = new PilotInput(renderer.domElement); input.lever = design?.lever ?? 1;
 const drawTouch = bindTouchControls(input, $("touch"));
 const drawKeys = bindKeys(input, $("keys")), sideKeys = ["btnFlaps", "btnGear", "btnAirbrake", "btnAssist", "apAP", "btnCam", "btnSound", "btnPause", "btnAll"].map($);
 const placeKeys = () => { const touch = document.body.classList.contains("touch"); sideKeys.forEach(b => touch ? $("btnMore").before(b) : $("acts").append(b)); };       // with a keyboard they stand at the side, with their key
@@ -580,7 +580,7 @@ function frame(now) {
   planePos(plane.position); planeQuat(plane.quaternion);
   if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
   if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, renderer.domElement.height, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
-  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost });
+  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
@@ -623,6 +623,7 @@ function frame(now) {
     altBugs: apG && S.ap.vert === "ALT" ? [[S.ap.h_sel / 0.3048, MAG]] : null,
     hdgBug: apG && (S.ap.lat === "HDG" || S.ap.lat === "LOC") ? (S.ap.lat === "LOC" ? S.ap.rwy.course : S.ap.psi_sel) : null,
     fma: apG ? { modes: S.ap.fma(), ap: S.apOn, fd: S.fdOn } : null,
+    selSpd: apG && S.ap.thr === "SPD" ? S.ap.V_ias / KT : 0, selAlt: apG && S.ap.vert === "ALT" ? S.ap.h_sel / 0.3048 : 0,
     fd: apG && (S.fdOn || S.apOn) && S.ap.lat !== "ROLLOUT" ? { phi: S.ap.phi_cmd, theta: S.ap.vert === "PIT" ? S.ap.th_hold : S.ap.th_cmd } : null,
     apDisc: performance.now() - S.apDiscAt < 4000 ? (performance.now() - S.apDiscAt) % 500 < 330 : false,
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),

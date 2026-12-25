@@ -225,7 +225,7 @@ export function gearForces(x, ctrl, env) {
       fN = [fx, fy, -Fn];
     } else {
       const Fl = -mu_l * Fn * Math.tanh(vl / 0.3);
-      const Fs = -GEAR.mu_side * Fn * Math.tanh(vs / 0.15);
+      const Fs = -GEAR.mu_side * Fn * Math.tanh(vs / Math.max(0.15, (g.slip || 0) * Math.abs(vl)));     // slip: angle at which the tyre has used up its grip, where that matters (tail wheels)
       fN = [Fl * ex[0] + Fs * ey[0], Fl * ex[1] + Fs * ey[1], -Fn];
     }
     const fb = mulC(C, fN);
