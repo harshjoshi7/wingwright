@@ -16,19 +16,23 @@ import { PilotInput, bindTouchControls } from "./controls.js";
 import { wrap } from "./autopilot.js";
 import { AP_TARGET, parseTarget } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
-import { readDesign, setupDesign, WINGWRIGHT } from "./design.js";
+import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const $ = id => document.getElementById(id);
 
-// ------------------------------------------------------------------ aircraft: the Navion, or a Wingwright design in the link
-let design = null, designError = null;
-try { const d = readDesign(location.hash); if (d) design = setupDesign(d); }
+// ------------------------------------------------------------------ aircraft: the Navion, a Wingwright design in the link, or a ready aircraft (#aircraft=c101)
+let design = null, designError = null, jet = null;
+const ready = Object.hasOwn(READY, location.hash.replace("#aircraft=", "")) ? READY[location.hash.slice(10)] : null;
+try {
+  const d = ready ? await fetch(new URL("../" + ready, import.meta.url)).then(a => a.json()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
+  if (design?.model) jet = await import("./jet.js");
+}
 catch (e) { design = null; designError = e.message; }
 const flightTest = design ? new FlightTest(design.predict) : null;
-addEventListener("hashchange", () => { if (/^#design=/.test(location.hash) || design) location.reload(); });
-const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), 220] : AP_TARGET.spd;
+addEventListener("hashchange", () => { if (/^#(design|aircraft)=/.test(location.hash) || design) location.reload(); });
+const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), design.jet ? 420 : 220] : AP_TARGET.spd;
 
 // ------------------------------------------------------------------ renderer and scene
 let renderer;
@@ -46,8 +50,9 @@ $("view").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
-const plane = design ? buildDesign(design) : buildNavion(); scene.add(plane);
-const cabin = buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); plane.add(cabin.group); let cabinTick = false;
+const drawn = jet && await jet.buildJet(design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
+const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane);
+const cabin = drawn ? jet.jetCabin(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!drawn) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
@@ -73,7 +78,7 @@ function layout() {
 }
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
-if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = 3000; }
+if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = design.jet ? 6000 : 3000; }
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
@@ -115,7 +120,7 @@ function resetOnWingTest() {
 }
 function afterReset(msg, sub) {
   if (S.debris) { scene.remove(S.debris.mesh); S.debris = null; }
-  S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton();
+  S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart();
   flash(msg, sub, 6, "#061a38");
@@ -188,6 +193,18 @@ function flaps(d) {
   if (to === null) flash("No flaps", "This aircraft's data has none", 2.5, "#061a38");
   else { flapButton(); flash(`Flaps ${FLAP_NAME[to]}`, `Stall speed ${Math.round(S.vStall([0, 0.4, 1][to]) / KT)} kt with them there`, 2.5, "#061a38"); }
 }
+function airbrake() {
+  if (!design?.airbrake) return flash("No speed brake", "This aircraft has none", 2.5, "#061a38");
+  S.airbrakeOut = !S.airbrakeOut; $("btnAirbrake").setAttribute("aria-pressed", S.airbrakeOut); flash(S.airbrakeOut ? "Speed brake out" : "Speed brake in", "", 2, "#061a38");
+}
+function gearButton() { $("btnGear").hidden = !!S.fixedGear; $("btnGear").textContent = S.gearUp ? "Gear up" : "Gear down"; }
+function gear() {
+  if (S.fixedGear) return flash("Fixed gear", "This design's landing gear does not retract", 2.5, "#061a38");
+  if (-S.x[2] - displayGround(S.x[0], S.x[1]) < 3) return flash("Gear stays down", "It only moves in the air", 2.5, "#061a38");
+  S.gearUp = !S.gearUp; gearButton(); flash(S.gearUp ? "Gear up" : "Gear down", "", 2, "#061a38");
+}
+$("btnGear").onclick = gear;
+$("btnAirbrake").onclick = airbrake; $("btnAirbrake").hidden = !design?.airbrake;
 $("btnFlaps").onclick = () => { if (S.flapLever === 2) { flaps(-1); flaps(-1); } else flaps(1); };
 
 // ------------------------------------------------------------------ autopilot / flight director
@@ -337,8 +354,8 @@ function drawTestCard() {
 // The wing gave way: it flies off on its own, the rest falls.
 function broken(b) {
   apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
-  const w = plane.userData.parts.wings?.find(w => w.side === b.side);
-  if (w) { const mesh = w.group.clone(); w.group.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; S.debris = { mesh, v: new THREE.Vector3(v(1), -v(2) + 14, -v(0)), spin: new THREE.Vector3(2.5 * b.side, 1.2, 4) }; }
+  const w = plane.userData.parts.wings?.find(w => w.side === b.side), off = plane.userData.parts.breakOff?.(b.side);
+  if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; S.debris = { mesh, v: new THREE.Vector3(v(1), -v(2) + 14, -v(0)), spin: new THREE.Vector3(2.5 * b.side, 1.2, 4) }; }
   flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
 }
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
@@ -387,17 +404,17 @@ const camBody = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4()
 function placeCameraBehind() {
   if (!S.x) return;
   const psi = eulerFromQuat(S.x)[2], p = planePos();
-  camera.position.set(p.x - Math.sin(psi) * 16, p.y + 4, p.z + Math.cos(psi) * 16);
+  const back = plane.userData.parts.back ?? 16; camera.position.set(p.x - Math.sin(psi) * back, p.y + 4, p.z + Math.cos(psi) * back);
 }
 function updateCamera(dt) {
   const p = planePos(), q = planeQuat();
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
     camera.quaternion.copy(q).multiply(camBody)
-      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (inCabin() ? 0.27 : 0.1), S.look[0], 0, "YXZ")));
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (plane.userData.parts.tilt?.[inCabin() ? 0 : 1] ?? (inCabin() ? 0.27 : 0.1)), S.look[0], 0, "YXZ")));
   } else if (S.cam === "chase") {
     const psi = eulerFromQuat(S.x)[2] + S.look[0];
-    const want = new THREE.Vector3(p.x - Math.sin(psi) * 16 * Math.cos(S.look[1]), p.y + 4 + 16 * Math.sin(-S.look[1]), p.z + Math.cos(psi) * 16 * Math.cos(S.look[1]));
+    const back = plane.userData.parts.back ?? 16, want = new THREE.Vector3(p.x - Math.sin(psi) * back * Math.cos(S.look[1]), p.y + 4 + back * Math.sin(-S.look[1]), p.z + Math.cos(psi) * back * Math.cos(S.look[1]));
     const k = 1 - Math.exp(-dt * 5);
     camera.position.lerp(want, k);
     const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x);
@@ -448,7 +465,7 @@ const SHOTS = [[2.5, 0.10, 15, 0.16], [0.75, 0.13, 42, 0.12], [-0.45, -0.04, 19,
 function menuCamera(dt) {
   const want = pages.scrollTop / Math.max(1, pages.clientHeight), last = SHOTS.length - 1; menu.at = still ? want : menu.at + (want - menu.at) * (1 - Math.exp(-dt * 5)); if (!still) menu.turn += dt * 0.025;
   if (S.crashed || S.autolandDone || S.t > 400) showOff();
-  if (!menu.own && !design) { const v = +(8.7 + 2.6 * Math.min(1, menu.at / 2)).toFixed(1); if (v !== +$("time").value) clock(v); }
+  if (!menu.own && (!design || ready)) { const v = +(8.7 + 2.6 * Math.min(1, menu.at / 2)).toFixed(1); if (v !== +$("time").value) clock(v); }
   const f = Math.min(last - 1e-6, Math.max(0, menu.at)), i = Math.floor(f), t = (f - i) ** 2 * (3 - 2 * (f - i)), [az, el, d0, up] = SHOTS[i].map((a, k) => a + (SHOTS[i + 1][k] - a) * t);
   const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, d = d0 * Math.max(1, 1.15 / camera.aspect);
   camera.position.set(p.x + Math.sin(psi) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.cos(psi) * Math.cos(el) * d);
@@ -486,8 +503,8 @@ function frame(now) {
     if (ev === "pause") S.paused = !S.paused;
     if (ev === "reset") resetOnRunway();
     if (ev === "approach") resetOnApproach();
-    if (ev === "gear" && S.fixedGear) flash("Fixed gear", "This design's landing gear does not retract", 2.5, "#061a38");
-    else if (ev === "gear" && -S.x[2] - displayGround(S.x[0], S.x[1]) > 3) { S.gearUp = !S.gearUp; flash(S.gearUp ? "Gear up" : "Gear down", "", 2, "#061a38"); }
+    if (ev === "gear") gear();
+    if (ev === "airbrake") airbrake();
     if (ev === "help") $("help").classList.toggle("open");
     if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
     if (ev === "assist") setAssist(!S.assisted);
@@ -511,7 +528,7 @@ function frame(now) {
   if (S.apOn || S.fdOn) apSelFields();
   // telemetry and derived values
   const c = S.c;
-  const a = aero(S.x, { ...c, thrust: thrust(input.throttle, S.airspeed(), isa(-S.x[2]).rho) }, 0, S.env);
+  const a = aero(S.x, { ...c, thrust: thrust(S.power, S.airspeed(), isa(-S.x[2]).rho) }, 0, S.env);
   const [phi, theta, psi] = eulerFromQuat(S.x);
   const C = dcm(S.x), vN = [C[0] * S.x[3] + C[3] * S.x[4] + C[6] * S.x[5], C[1] * S.x[3] + C[4] * S.x[4] + C[7] * S.x[5], C[2] * S.x[3] + C[5] * S.x[4] + C[8] * S.x[5]];
   const gnd = gearForces(S.x, c, S.env);
@@ -521,11 +538,12 @@ function frame(now) {
   const gh = kg === null ? S.strip.hA : kg;
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
-  animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp);
-  if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
+  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp, side: S.env.lost });
+  else animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp);
+  if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
-  const inside = S.cam === "cockpit" && !menu.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside;
+  const inside = S.cam === "cockpit" && !menu.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
   const sh = Math.max(0, -S.x[2] - gh);
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
@@ -554,7 +572,9 @@ function frame(now) {
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
   const Vlim = tas(S.vStall(), -S.x[2]), wing = design?.strength, vne = wing && tas(0.9 * Math.min(wing.vd, wing.vf || Infinity), -S.x[2]);
   const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : a.diag.V > vne ? "Faster than this design is made for: slow down" : null;
+  const ils = S.strip.aimPoint(S.end), away = Math.hypot(ils.N - S.x[0], ils.E - S.x[1]), bearing = Math.atan2(ils.E - S.x[1], ils.N - S.x[0]), course = rwyCourse();
   const shown = {
+    power: S.power, flap: S.flap, airbrake: S.airbrake, mach: a.diag.V / isa(-S.x[2]).a, Veas: a.diag.V * Math.sqrt(a.diag.rho / 1.225), course, bearing, dme: away / 1852, cdi: wrap(bearing - course) / (2.5 * D2R), gs: (3 * D2R - Math.atan2(-S.x[2] - ils.h, away)) / (0.7 * D2R),
     inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : -S.x[2] - kg,
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,
@@ -566,10 +586,10 @@ function frame(now) {
     apDisc: performance.now() - S.apDiscAt < 4000 ? (performance.now() - S.apDiscAt) % 500 < 330 : false,
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),
     messageColor: msg && msg.color ? msg.color : "#061a38",
-    warning: strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
+    warning: strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   hud.draw(shown);
-  sound.update({ throttle: input.throttle, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
+  sound.update({ throttle: S.power, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
   if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round((-S.x[2] - kg) / 0.3048)} ft`],
     ["Power", `${Math.round(input.throttle * 100)} %`], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
 }
@@ -578,19 +598,20 @@ function frame(now) {
 document.querySelectorAll("[data-wingwright]").forEach(a => { a.href = WINGWRIGHT; });
 if (design) {
   document.body.classList.add("design"); document.title = `${design.name} · 6-DOF flight simulator`;
-  $("acName").textContent = design.name; $("acSub").textContent = "Your Wingwright design, flown in real time";
+  $("acName").textContent = design.name; $("acSub").textContent = ready ? "A real jet trainer, flown on published data and Wingwright's own analysis" : "Your Wingwright design, flown in real time";
   $("editLink").href = design.editUrl; $("helpTitle").textContent = "Flying your design";
   $("selSpd").min = AP_SPD[0]; $("selSpd").max = AP_SPD[1];
-  if (!design.retract) S.fixedGear = true;
+  if (!design.retract) S.fixedGear = true; gearButton();
+  if (ready) { document.body.classList.add("ready"); $("mTitle").textContent = "Take the C\u2011101 jet up"; $("mIntro").textContent = "A two-seat Spanish trainer with one turbofan and 370 knots at sea level. Its cockpit instruments work. Go now, or scroll to choose where and when."; $("helpTitle").textContent = "Flying the C-101"; $("cardFrom").textContent = "Calculated"; }
 }
-if (design && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
+if (design && !ready && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
 layout();
 // a click leaves no focus on the board, so the space bar stays the wheel brake
 $("board").addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
 weather(design ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
 setAirport(0);
 setCam("chase");
-if (design) fly("runway"); else openMenu();
+if (design && !ready) fly("runway"); else openMenu();
 if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };

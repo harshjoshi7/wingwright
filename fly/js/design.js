@@ -30,6 +30,11 @@ const FLAPS = { dCL: [0, 3], cdTO: [0, 0.2], cdL: [0, 0.4] };     // optional: l
 // strength of the wing, optional too: [up, down] load factors, speeds [m/s EAS], bending [Hz] and wing-tip movement per g [m]
 const STRUCT = { limit: [[1, 20], [-15, 0]], breaks: [[1, 60], [-60, -0.2]], vd: [10, 300], hz: [0.2, 200], tip: [0, 3] };
 
+// only the ready aircraft bring these: control travel [deg], thrust lag [s], air brake drag, Mach number of the drag rise
+const EXTRA = { spool: [0.05, 10], brake: [0, 0.3] };
+/** Aircraft that come with the simulator, by the name in the link (#aircraft=c101). */
+export const READY = { c101: "aircraft/c101.json" };
+
 /** Where Wingwright lives; every link to it on the page uses this. */
 export const WINGWRIGHT = "../";
 
@@ -53,14 +58,17 @@ export function check(d) {
   }
   const t = d.thrust, g = d.gear, p = d.predict;
   if (!t || !Array.isArray(t.h) || !Array.isArray(t.V) || t.h.length < 2 || t.V.length < 2 || t.h.length > 20 || t.V.length > 60) bad("thrust");
-  if (!list(t.h, t.h.length, [-500, 12000]) || !rising(t.h) || !list(t.V, t.V.length, [0, 200]) || !rising(t.V)) bad("thrust");
+  if (!list(t.h, t.h.length, [-500, 15000]) || !rising(t.h) || !list(t.V, t.V.length, [0, 340]) || !rising(t.V)) bad("thrust");
   if (!Array.isArray(t.T) || t.T.length !== t.h.length || !t.T.every(row => list(row, t.V.length, [-1e5, 1e5]))) bad("thrust");
   if (!g || !list(g.nose, 2, [-5, 12]) || !list(g.main, 3, [-5, 8]) || g.nose[0] < 0.2 || g.main[0] > -0.1 || g.main[1] < 0.3 || g.nose[1] < 0.3 || g.main[2] < 0.3) bad("gear");
-  if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 12000]) || !rising(p.h)) bad("predict");
-  if (!listOrNull(p.roc, p.h.length, [-50, 50]) || !listOrNull(p.vy, p.h.length, [5, 200]) || !listOrNull(p.vmax, p.h.length, [5, 200]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
+  if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 15000]) || !rising(p.h)) bad("predict");
+  if (!listOrNull(p.roc, p.h.length, [-50, 50]) || !listOrNull(p.vy, p.h.length, [5, 340]) || !listOrNull(p.vmax, p.h.length, [5, 340]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
   if (d.struct && !(d.struct.vf === null || ok(d.struct.vf, [5, 1000]))) bad("struct.vf");
+  if (d.limits && !["de", "da", "dr"].every(k => ok(d.limits[k], [5, 45]))) bad("limits");
+  for (const [k, r] of Object.entries(EXTRA)) if (d[k] !== undefined && !ok(d[k], r)) bad(k);
+  if (d.aero.Mcr !== undefined && !ok(d.aero.Mcr, [0.4, 1])) bad("aero.Mcr");
   if (!ok(p.vsEAS, [5, 100]) || !ok(p.vLof, [5, 120])) bad("predict");
 }
 
@@ -69,7 +77,7 @@ const densityISA = h => 1.225 * Math.pow(1 - 0.0065 * h / 288.15, G0 / (287.0528
 /** Everything the simulator needs to fly the record. */
 export function setupDesign(d) {
   const a = d.aero, g = d.geom;
-  const ac = { ...a, m: d.m, W: d.m * G0, S: d.S, b: d.b, c: d.c, Ix: d.Ix, Iy: d.Iy, Iz: d.Iz, Ixz: 0, CLmax: d.CLmax, flaps: d.flaps && d.flaps.dCL > 0 ? { ...d.flaps } : null };
+  const ac = { ...a, m: d.m, W: d.m * G0, S: d.S, b: d.b, c: d.c, Ix: d.Ix, Iy: d.Iy, Iz: d.Iz, Ixz: 0, CLmax: d.CLmax, flaps: d.flaps && d.flaps.dCL > 0 ? { ...d.flaps } : null, CDbrake: d.brake || 0 };
   // Stall angle: where the lift with the elevator that trims it reaches Wingwright's trimmed CL,max, so the
   // 1 g stall speed is Wingwright's. Inverted stall at -0.8 CL,max (assumed).
   const slope = a.CLa - a.CLde * a.Cma / a.Cmde;
@@ -92,10 +100,10 @@ export function setupDesign(d) {
   ];
   const zWing = (g.high ? -0.85 : 0.40) * g.w, zTip = zWing - d.b / 2 * Math.tan(g.dihedral * D2R);
   const frame = [[g.xNose, 0, 0.1], [g.xNose - g.L, 0, -0.15 * g.w], [g.xWing, -d.b / 2, zTip], [g.xWing, d.b / 2, zTip], [g.xNose - g.L, 0, -0.3 * g.w - g.vHeight]];
-  const limits = { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
+  const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
   const vs = d.predict.vsEAS;
   return {
-    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, retract: !!d.gear.retract,
+    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, retract: !!d.gear.retract, jet: !!d.jet, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
     gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],

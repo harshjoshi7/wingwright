@@ -165,10 +165,11 @@ export function aero(x, ctrl, adot, env) {
   const st = stallBlend(ac, alpha, aS);
   const al = ac.alphaStall === undefined ? alpha : Math.min(aS, Math.max(ac.alphaStallNeg, alpha));
   let CL = ac.CL0 + fl.CL + ac.CLa * al + ac.CLq * qh + ac.CLadot * adh + ac.CLde * de;
-  let CD = ac.CDp + fl.CD + ac.K * CL * CL * (env && env.induced !== undefined ? env.induced : 1);
+  const extra = fl.CD + (ctrl.airbrake || 0) * (ac.CDbrake || 0) + (ac.Mcr ? 20 * Math.max(0, V / isa(-x[2]).a - ac.Mcr) ** 4 : 0);     // drag rise near the speed of sound: Lock's fourth-power law
+  let CD = ac.CDp + extra + ac.K * CL * CL * (env && env.induced !== undefined ? env.induced : 1);
   if (st > 0) {
     CL = (1 - st) * CL + st * CL_PLATE * Math.sin(2 * alpha);
-    CD = (1 - st) * CD + st * (ac.CDp + fl.CD + CD_PLATE * Math.sin(alpha) ** 2);
+    CD = (1 - st) * CD + st * (ac.CDp + extra + CD_PLATE * Math.sin(alpha) ** 2);
   }
   const lost = (env && env.lost) || 0, whole = CL;
   if (lost) { CL *= 0.5; CD = 0.5 * CD + 0.05; }

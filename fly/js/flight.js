@@ -80,6 +80,7 @@ export class Flight {
     this.stopFor = 0; this.autolandDone = false; this.autolandResult = null; this.reversedFor = 0; this.reversedFlow = false;
     this.park = false; this.env.anchors = null; this.env.wind = null;
     this.env.lost = 0; this.broken = null; this.load = 1; this.loadMax = 1; this.loadMin = 1; this.shake = 0; this.bend = [1, 0];
+    this.power = inp.throttle; this.airbrake = 0; this.airbrakeOut = false;
     this.c = { de: inp.trim, da: 0, dr: 0, brake: 0, thrust: 0 };
   }
   gust0() { if (this.wf.dry) this.wf.dry.started = false; }
@@ -122,7 +123,10 @@ export class Flight {
       const cmd = this.ap.update(m, DT, wheels.some(n => n !== "nose"));
       if (this.apOn) { u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, cmd.brake); if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
     }
-    const T = thrust(inp.throttle, V, isa(-x[2]).rho);
+    // a jet engine takes seconds to follow the lever, longest from idle
+    const lag = this.design?.spool; this.power = lag ? this.power + (inp.throttle - this.power) * DT / (lag * (1 - 0.7 * this.power)) : inp.throttle;
+    this.airbrake += Math.max(-DT / 1.5, Math.min(DT / 1.5, (this.airbrakeOut ? 1 : 0) - this.airbrake));
+    const T = thrust(this.power, V, isa(-x[2]).rho);
     if (u) this.assist.reset();
     else if (!this.assisted) u = this.assist.direct(inp, V);
     else {
@@ -130,7 +134,7 @@ export class Flight {
         Fmain: this.contacts.reduce((s, k) => s + (k.name === "nose" ? 0 : k.Fn), 0) });
       inp.trim += (u.de - inp.trim) * Math.min(1, DT / 2);                 // the trim follows, so switching to Direct does not jump
     }
-    const c = this.c = { ...u, brake: this.park ? 1 : brake, park: this.park, thrust: T, flap: this.flap };
+    const c = this.c = { ...u, brake: this.park ? 1 : brake, park: this.park, thrust: T, flap: this.flap, airbrake: this.airbrake };
     this.on.sample?.(c);
     this.x = rk4Wind(x, c, env, DT, ws.W, ws.rate);
     this.t += DT;

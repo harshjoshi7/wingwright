@@ -76,8 +76,14 @@ export class Assist {
       de = nose ? deRest : this.pitch(x, a, qS, -3 * D2R, m, Fmain);
     } else {
       let rate = pull * Math.min(L.PITCH, 1.5 * G0 / Math.max(V, 15));
-      const over = -m.hdot - 1.5 - 0.35 * m.hw;                                                                          // sinking too fast for the height left (last 12 m)
-      if (!main && m.hw < 12 && over > 0) rate = Math.max(rate, Math.min(L.PITCH, 1.8 * over / Math.max(V, 15)));
+      // near the ground: raise the nose if it sinks too fast for the height left, and with the power off keep a pull from
+      // turning into a climb. A jet's path follows its nose later, so it gets more height and a longer look ahead.
+      const fast = Math.min(1.5, Math.max(1, V / 45)), sink = -m.hdot - 2 * (fast - 1) * (-(a.F[2] / ac.m) * cth - G0);
+      if (!main && m.hw < 12 * fast) {
+        const over = sink - 1.5 - 0.35 / fast * m.hw, spare = sink - 0.35 - 0.12 * m.hw;
+        if (over > 0) rate = Math.max(rate, Math.min(L.PITCH, 1.8 * over / Math.max(V, 15)));
+        if (inp.throttle < 0.1) rate = Math.min(rate, Math.max(-0.5 * L.PITCH, 1.8 * spare / Math.max(V, 15)));
+      }
       if (main) this.th = clamp(Math.min(this.th + Math.max(rate, 0) * dt, m.theta + 4 * D2R), 0, Math.min(this.tail ?? 1, aHi) - 1 * D2R);   // rotation: short of the tail touching
       else this.th = clamp(this.th + rate * dt, L.TH[0], m.hw < 2 ? Math.min(L.TH[1], (this.tail ?? 1) - 1 * D2R) : L.TH[1]);   // low down: the tail must clear the ground
       const lift = main ? 0 : (1 / Math.max(0.6, Math.cos(this.phi)) - 1) * (ac.W / (qS * ac.CLa));                   // the extra angle of attack a level turn needs

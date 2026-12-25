@@ -12,6 +12,7 @@ const { WindField } = await import("../../../fly/js/turbulence.js");
 export { DT, AIRPORTS };
 export const D2R = Math.PI / 180, KT = 0.514444;
 export const designs = JSON.parse(readFileSync(new URL("./designs.json", import.meta.url), "utf8"));
+designs.c101 = JSON.parse(readFileSync(new URL("../../../fly/aircraft/c101.json", import.meta.url), "utf8"));
 const wrap = a => a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
 const RATE = 1 / 60;                                        // screen refresh
 

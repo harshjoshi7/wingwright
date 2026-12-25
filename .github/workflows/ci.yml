@@ -22,6 +22,14 @@ jobs:
         run: node tests/flysim.js
       - name: Hangar jobs
         run: node tests/missions.js
+      - name: Wing sections and flow around them
+        run: node tests/airfoil.js && node tests/flow2d.js
+      - name: Air loads on the whole aircraft
+        run: node tests/lattice.js
+      - name: Wing structure
+        run: node tests/structure.js
+      - name: C-101 data file is what its script writes
+        run: node tools/c101.js && git diff --exit-code fly/aircraft/c101.json
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -47,3 +55,5 @@ jobs:
         run: node tests/js/check_model.mjs
       - name: Wingwright designs flown headless
         run: node tests/js/check_design.mjs
+      - name: Take-offs, landings and failures on every aircraft
+        run: node tests/js/check_flying.mjs

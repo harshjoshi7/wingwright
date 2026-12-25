@@ -1219,12 +1219,21 @@ import { createScene } from './scene3d.js?v=20261225a';
       download(`${id}.linearized.aero_prop.yaml`, out.text, 'application/x-yaml');
       toast(`Saved ${id}.linearized.aero_prop.yaml. Put it in OpenFLIGHT's hangar folder ${id}; the file's header says how to fly it.`);
     }
-    // Fly this design: the link target is filled in at the moment of the click, from the current results
+    // Fly this design: the link target is filled in at the moment of the click, from the current results. The panel model and
+    // the finite-element wing take most of a second, so they start when the pointer or the focus reaches the button.
+    let flown = { key: null, out: null };
+    function analysed() {
+      const key = JSON.stringify(current); if (flown.key === key) return flown.out;
+      let out = null; try { out = window.WWAnalysis.forFlight(current, lastRes); } catch (e) { console.warn('Flying on the handbook estimate only:', e); }
+      flown = { key, out }; return out;
+    }
+    const warm = () => setTimeout(() => { if (lastRes && lastRes.dyn) analysed(); }, 0);
+    $('btn-fly').addEventListener('pointerenter', warm); $('btn-fly').addEventListener('focus', warm);
     $('btn-fly').addEventListener('click', (e) => {
       const r = lastRes;
       if (!r || !r.dyn) { e.preventDefault(); toast('This design cannot fly level at its cruise speed and altitude, so there is nothing to fly yet. Check the flags under Checks.'); return; }
       const modded = Object.keys(diff(current, baseline)).length > 0;
-      try { $('btn-fly').href = window.WWFlySim.link(window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), c172: PRESETS.trainer4 })); }
+      try { $('btn-fly').href = window.WWFlySim.link(window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), c172: PRESETS.trainer4, analysis: analysed() })); }
       catch (err) { e.preventDefault(); toast('Could not prepare the design for flight: ' + err.message); }
     });
     async function copyLink() {

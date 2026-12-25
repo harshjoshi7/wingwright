@@ -57,7 +57,7 @@ export class Hud {
     g.fillStyle = INK; g.font = font(r * 0.24, true); g.fillText(str, 0, y + 1);
   }
   speed(g, r, s) {
-    const max = this.vMax, at = v => 20 + 320 * Math.max(0, Math.min(max * 1.02, v)) / max, big = max > 260 ? 50 : 40, small = max > 260 ? 10 : 10;
+    const max = this.vMax, at = v => 20 + 320 * Math.max(0, Math.min(max * 1.02, v)) / max, big = max > 400 ? 100 : max > 260 ? 50 : 40, small = max > 400 ? 20 : 10;
     for (let v = 0; v <= max; v += small) this.tick(g, r, at(v), v % big === 0 ? 0.14 : v % (big / 2) === 0 ? 0.1 : 0.06, v % big === 0 ? 2.5 : 1.3);
     for (let v = 0; v <= max; v += big) this.text(g, r, at(v), 0.67, String(v), r * 0.2);
     for (const [v, c] of s.speedBugs || []) this.bug(g, r, at(v), c);

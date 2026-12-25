@@ -13,6 +13,7 @@ let pass = 0, fails = 0;
 const say = (ok, name, detail = "") => { ok ? pass++ : fails++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
 const within = (name, got, ref, tol, unit) => say(Math.abs(got - ref) <= tol * Math.abs(ref), name, `flown ${got === undefined ? "none" : got.toFixed(2)} ${unit}, Wingwright ${ref.toFixed(2)} (${((got / ref - 1) * 100).toFixed(1)} %, tolerance ${tol * 100} %)`);
 const designs = JSON.parse(fs.readFileSync(new URL("./designs.json", import.meta.url), "utf8"));
+designs.c101 = JSON.parse(fs.readFileSync(new URL("../../../fly/aircraft/c101.json", import.meta.url), "utf8"));
 const encode = d => "#design=" + Buffer.from(JSON.stringify(d)).toString("base64url");
 
 /** Fly from state x for T s. law(m, x, t) -> {de, da, dr, throttle, brake}; stop(x, contacts, t) ends early. */
@@ -103,7 +104,7 @@ const { aloft } = await import("./pilot.mjs");
     say(!lift(key, down + 0.2).broken && !!lift(key, down - 0.2).broken, `${key}: breaks downwards at ${down.toFixed(1)} g`, w.where[1]);
     say(up >= 1.5 * w.limit[0] * 0.95 && down <= 1.5 * w.limit[1] * 0.95, `${key}: carries 1.5 times the limit load`, `limit ${w.limit.map(v => v.toFixed(1)).join(" / ")} g`);
   }
-  const s = aloft("trainer4", 1500, 1.5, {}); let t = 0; const f = lift("trainer4", 6); while (!f.crashed && t < 120) { f.step(s.inp); t += DT; }
+  const s = aloft("trainer4", 1500, 1.5, {}); let t = 0; const f = lift("trainer4", setupDesign(structuredClone(designs.trainer4)).strength.breaks[0] + 0.3); while (!f.crashed && t < 120) { f.step(s.inp); t += DT; }
   say(f.crashed && f.broken && Math.abs(f.x[6]) < 20, "after losing a wing it falls and the flight ends", `${t.toFixed(0)} s later`);
   const g = lift("motorglider", 1, 1.1 * setupDesign(structuredClone(designs.motorglider)).strength.vf * Math.sqrt(1.225 / isa(1500 + f.strip.hA).rho)); for (t = 0; !g.broken && t < 5; t += DT) { const x = g.x; g.step(s.inp); g.x.splice(3, 3, ...x.slice(3, 6)); }
   say(g.broken?.flutter && t > 0.5, "flutter takes the wing above its flutter speed, after a warning", `${t.toFixed(1)} s`);
