@@ -59,3 +59,9 @@
 .tight .lab-table :is(th, td) { padding: 2.5px 0; }
 @media (max-width: 900px), (max-height: 620px) { .lab-ck { left: 10px; right: 10px; top: auto; bottom: 224px; transform: none; width: auto; min-width: 0; padding: 6px 8px 4px; } .lab.charts .lab-ck { display: none; } }
 .air-tip { min-width: 190px; pointer-events: none !important; } .air-tip li { justify-content: space-between; }
+.lab-ck .see { display: grid; grid-template-columns: repeat(4, 1fr); } .lab-ck .see[hidden] { display: none; } .lab-ck .see button { padding: 0 4px; min-height: 34px; font-size: 14px; line-height: 1.15; }
+.wing-top { margin-bottom: 8px; table-layout: fixed; width: 100%; } .wing-top th { width: 35%; } .wing-top td:nth-child(2) { width: 24%; padding-right: 9px; } .wing-top td:last-child { white-space: normal; font-weight: 400; text-align: left; line-height: 1.2; } .wing-top .now, .air-tip .now { font-weight: 700; } .wing-top :is(th, td) { font-size: 12.5px; }
+.lab-side .wing-scale { background: #fff; margin-bottom: 10px; align-items: center; } .wing-scale span { padding: 0 10px 0 12px; font-weight: 600; font-size: 13.5px; } .wing-scale button { flex: 1; }
+.wing-peak { position: absolute; left: 0; top: 0; z-index: 0; width: 0; height: 0; pointer-events: none; font-size: 13.5px; color: #fff; } .wing-peak[hidden] { display: none; }
+.wing-peak::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--deep); } .wing-peak::after { content: ''; position: absolute; left: -1px; top: -40px; width: 2px; height: 34px; background: var(--deep); }
+.wing-peak p { position: absolute; left: -1px; bottom: 38px; white-space: nowrap; background: var(--deep); padding: 4px 9px 5px; line-height: 1.25; } .wing-peak b { display: block; font-weight: 600; }

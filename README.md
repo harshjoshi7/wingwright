@@ -72,9 +72,9 @@ Colours show the pressure on wing, tailplane and fin, and arrows show the lift a
 
 ### Wing structure
 
-![The wing under 5.2 g, coloured by how much of its strength each part uses](docs/lab-structure.jpg)
+![Equivalent stress in the wing at 3.8 g](docs/lab-structure.jpg)
 
-Set the skin, spars, ribs, strut and material, then pull. The colours show how much of its strength each part uses, and **Pull until it breaks** loads the wing until something gives way. **Size it** finds the lightest skin, webs and caps that carry one and a half times the largest load in service. The vibration view plays the wing's modes and shows the speed at which they flutter.
+Set the skin, spars, ribs, strut and material, then pull. **Contours** show the total deformation, equivalent (von Mises) stress and strain, spanwise stress and strain, shear stress, skin buckling and the strength used, on the skin or on the spars and stringers inside. A flag marks the highest value, a table lists the peak of every quantity, and pointing at a part reads all of them there. **Pull until it breaks** loads the wing until something gives way. **Size it** finds the lightest skin, webs and caps that carry one and a half times the largest load in service. The vibration view plays the wing's modes, with contours that show which parts swing and which stay still, and gives the speed at which they flutter.
 
 | Station | Method | Checked against |
 |---|---|---|
@@ -82,7 +82,7 @@ Set the skin, spars, ribs, strut and material, then pull. The colours show how m
 | Whole aircraft | Vortex lattice of wing, tailplane and fin with the airfoil curves on top for drag and stall, as in AVL and XFLR5. Fuselage by slender-body theory | Bertin and Smith's swept wing within 0.2 %. Eleven Cessna 172 derivatives from the UIUC flight-dynamics model: lift slope, elevator and pitch damping within 5 %, the others within 17 % |
 | Wing structure | Finite elements: 4-node panels for skin, webs and ribs, rods for caps, stringers and strut. Yield, stringer buckling, skin that wrinkles and passes its load on. Flutter by strip theory with unsteady lift | Beam theory within 3 %. Flutter of the Goland wing: 137.4 m/s against 137.2 |
 
-Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, and it covers the wing only. The wing structures of the four starting aircraft are sized by this program; they are not the makers' own.
+Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, and it covers the wing only. Contour values are carried from the middle of each panel to its corners; the strength check uses the middle. Where the skin has wrinkled, the stress shown is the mean across the panel. The wing structures of the four starting aircraft are sized by this program; they are not the makers' own.
 
 ## The simulator
 

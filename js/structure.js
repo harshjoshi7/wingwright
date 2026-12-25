@@ -234,6 +234,41 @@
     return { quad: q, rod: b, ultimate: best.k, yield: yk, wrinkle: wr, what: best.what, at: best.at, ok: best.k >= 1.5 && yk >= 1 };
   }
 
+  /**
+   * Smooth stress and strain for contour pictures. The panels are most exact in their middle, so the values there are
+   * carried to the corners in straight lines, along the span and round the section, and over the edges at the ends.
+   * Nothing is averaged across the strut fitting, where the stress jumps, nor shear across a spar. Webs bend with
+   * their caps. Returns four values per panel and two per rod: sx, sy, t [Pa]; ex, ey, g; share of the buckling stress of the skin b.
+   */
+  function nodal(M, r) {
+    const n = M.quads.length, { E, nu } = M.mat, G = E / (2 * (1 + nu)), KEY = ['sx', 'sy', 't', 'ex', 'ey', 'g', 'b'], out = { rod: new Float32Array(2 * M.rods.length) }, mid = {}; KEY.forEach((k) => { out[k] = new Float32Array(4 * n); mid[k] = new Float64Array(n); });
+    M.quads.forEach((q, i) => { const s = r.Q[i], e = s.eta, whole = !(e < 1); mid.sx[i] = s.sx; mid.sy[i] = s.sy; mid.t[i] = s.t; mid.ex[i] = whole ? (s.sx - nu * s.sy) / E : s.sx / (E * e); mid.ey[i] = whole ? (s.sy - nu * s.sx) / E : s.sy / E; mid.g[i] = s.t / (whole ? G : G * Math.max(e, 0.35)); mid.b[i] = s.wr > 0 && s.wr < Infinity ? 1 / s.wr : 0; });
+    /** Values at both ends of each cell of a row from those in the middle: v(i), widths w(i), cut(i) true where cell i starts afresh. */
+    const ends = (len, v, w, cut) => {
+      const a = new Float64Array(2 * len);
+      for (let i = 0; i < len; i++) for (const d of [-1, 1]) { const j = i + d, k = i - d, open = j < 0 || j >= len || cut(d < 0 ? i : j), back = k < 0 || k >= len || cut(d < 0 ? k : i); a[2 * i + (d > 0 ? 1 : 0)] = !open ? (v(i) * w(j) + v(j) * w(i)) / (w(i) + w(j)) : back ? v(i) : v(i) + (v(i) - v(k)) * w(i) / (w(i) + w(k)); }
+      return a;
+    };
+    const nb = M.nb, js = M.strut ? M.strut.st : -1, along = (i) => i === js, dy = (i) => M.ys[i + 1] - M.ys[i], row = M.per + 1, S = M.per - 1, spar = [M.m - 1 - M.front, M.m + 1 + M.front];
+    // skin: S strips round the section in every bay, then the two webs (see mesh)
+    const wide = []; for (let k = 0; k < S; k++) { const a = M.nodes[k], b = M.nodes[k + 1]; wide.push(Math.hypot(a[0] - b[0], a[2] - b[2])); }
+    KEY.forEach((key) => {
+      const v = mid[key], o = out[key], cut = key === 't' || key === 'g' ? (k) => k === spar[0] || k === spar[1] : () => false, A = new Float64Array(2 * nb * S);
+      for (let k = 0; k < S; k++) { const a = ends(nb, (i) => v[i * row + k], dy, along); for (let i = 0; i < nb; i++) { A[2 * (i * S + k)] = a[2 * i]; A[2 * (i * S + k) + 1] = a[2 * i + 1]; } }
+      for (let i = 0; i < nb; i++) for (let e = 0; e < 2; e++) { const a = ends(S, (k) => A[2 * (i * S + k) + e], (k) => wide[k], cut); for (let k = 0; k < S; k++) { const q = 4 * (i * row + k); o[q + (e ? 1 : 0)] = a[2 * k]; o[q + (e ? 2 : 3)] = a[2 * k + 1]; } }
+      for (let q = nb * row * 4; q < 4 * n; q++) o[q] = v[q >> 2];
+    });
+    const R = M.rods.length / nb; for (let j = 0; j < R; j++) { const a = ends(nb, (i) => r.B[i * R + j], dy, along); for (let i = 0; i < nb; i++) for (let e = 0; e < 2; e++) out.rod[2 * (i * R + j) + e] = a[2 * i + e]; }
+    for (let w = 0; w < 2; w++) {
+      const web = (i) => i * row + S + w, cap = (i, low) => r.B[i * R + 2 * w + low];
+      KEY.forEach((key) => { const h = key === 'sx' ? 0.5 : key === 'ex' ? 0.5 / E : 0; for (let low = 0; low < 2; low++) { const a = ends(nb, (i) => mid[key][web(i)] + (low ? -h : h) * (cap(i, 0) - cap(i, 1)), dy, along); for (let i = 0; i < nb; i++) { const q = 4 * web(i); out[key][q + (low ? 0 : 3)] = a[2 * i]; out[key][q + (low ? 1 : 2)] = a[2 * i + 1]; } } });
+    }
+    for (let q = 0; q < 4 * n; q++) if (out.b[q] < 0) out.b[q] = 0;
+    return out;
+  }
+  /** One number for a state of stress (von Mises), and for the strain that belongs to it: stress over E while the metal is elastic. */
+  const equal = { stress: (x, y, t) => Math.sqrt(Math.max(0, x * x + y * y - x * y + 3 * t * t)), strain(x, y, g, nu) { const z = -nu / (1 - nu) * (x + y); return Math.sqrt(((x - y) ** 2 + (y - z) ** 2 + (z - x) ** 2) / 2 + 0.75 * g * g) / (1 + nu); } };
+
   /** Bending (quarter chord) and twist at every rib from the displacements. */
   function shape(M, u) {
     return M.ys.map((y, i) => {
@@ -350,7 +385,7 @@
     const out = []; lat.panels.forEach((p, i) => { const s = lat.strips[p.strip]; if (s.name === 'wing' && s.y > 0) out.push({ x: p.mx, y: s.y, F: q * r.dcp[i] * p.dx * s.w * s.n0[2] }); }); return out;
   }
 
-  const API = { MATERIALS, DEFAULTS, FS, RS, mesh, panel, assemble, cholesky, back, masses, solve, reserves, shape, modes, flutter, ofAircraft, fuelOf, airLoad, column, wrinkle };
+  const API = { MATERIALS, DEFAULTS, FS, RS, mesh, panel, assemble, cholesky, back, masses, solve, reserves, nodal, equal, shape, modes, flutter, ofAircraft, fuelOf, airLoad, column, wrinkle };
   root.WWStructure = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);
