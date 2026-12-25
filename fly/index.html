@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Navion 6-DOF flight simulator</title>
+<meta name="description" content="Fly a six-degree-of-freedom Navion over real terrain in the browser, by hand or on autopilot with an ILS autoland.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Navion 6-DOF flight simulator">
+<meta property="og:description" content="Fly a six-degree-of-freedom Navion over real terrain in the browser, by hand or on autopilot with an ILS autoland.">
+<meta property="og:url" content="https://harshjoshi7.github.io/aircraft-6dof-sim/">
+<meta property="og:image" content="https://harshjoshi7.github.io/aircraft-6dof-sim/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<meta name="theme-color" content="#061a38">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<div id="out">
+  <div id="view"></div>
+  <p id="no3d" role="status" hidden>This browser cannot show the scenery because WebGL is off. The aircraft still flies: use the instruments below.</p>
+  <div id="attrib">Imagery © Esri, Maxar, Earthstar Geographics, Terrain: AWS Terrain Tiles (SRTM, GMTED, NED, ETOPO1 and others), Runways: OurAirports (public domain)</div>
+  <canvas id="hud"></canvas>
+</div>
+<div id="board">
+  <div id="instr">
+    <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
+    <div id="counters"></div>
+    <div id="strip">
+      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" title="Start on the runway (R)">On the runway</button><button id="btnApproach" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button></div>
+      <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" title="Autopilot on or off (Z)">Autopilot</button><button id="btnCam" title="Next camera (C)">View</button><button id="btnMore">Settings</button></div>
+    </div>
+  </div>
+  <div id="touch" role="group" aria-label="Touch flight controls">
+    <div id="tThrottle"><i></i><span>Throttle</span><b>0 %</b></div>
+    <div id="tMid">
+      <div id="tRudder"><i></i><span>Rudder</span></div>
+      <button type="button" data-hold="BracketRight" title="Trim nose down (hold)">Trim &darr;</button>
+      <button type="button" data-hold="BracketLeft" title="Trim nose up (hold)">Trim &uarr;</button>
+      <button type="button" data-hold="KeyB" title="Wheel brakes (hold)">Brake</button>
+      <button type="button" data-press="KeyP" title="Pause or continue">Pause</button>
+    </div>
+    <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
+  </div>
+</div>
+<div id="score" role="status" hidden>
+  <p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
+  <div><button id="scoreAgain">Land again</button><button id="scoreNext">Next airport</button><button id="scoreClose">Close</button></div>
+</div>
+<div id="menu">
+  <section id="mFly"><h1>Take the Navion up</h1>
+    <div class="line"><p>It flies on published stability data for the real aircraft, over real terrain. Go now, or scroll to choose where and when.</p><button class="go" data-start="air">Fly now</button></div></section>
+  <section id="mPlace"><div class="line"><h2>Where to?</h2><p id="mNote" role="status"></p></div><div class="tiles" id="mTiles" role="group" aria-label="Airport"></div></section>
+  <section id="mSky"><h2>Set the sky</h2>
+    <div id="dayline"><label for="clock">Local solar time<output id="clockOut" for="clock"></output></label><input id="clock" type="range" min="4" max="21" step="0.05"></div>
+    <div class="air" role="group" aria-label="Weather"><button data-air="0.05,0,0">Calm and clear</button><button data-air="0.35,6,0.3333">Light breeze</button><button data-air="0.7,14,0.6666">Bumpy</button><button data-air="1,22,1">Rough</button></div></section>
+  <section id="mStart"><h2>Your aircraft is ready</h2>
+    <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b>Take off</b><span>Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button></div>
+    <p id="mKeys"></p></section>
+</div>
+<aside id="panel" class="collapsed" aria-label="Settings">
+  <header>
+    <h1><span id="acName">Navion 6-DOF flight simulator</span><small id="acSub">A validated stability-derivative model, flown in real time</small></h1>
+    <button id="panelToggle" >Close</button>
+  </header>
+  <div class="design-only">
+    <h2>Flight tests</h2>
+    <table id="testCard"><thead><tr><th></th><th>Wingwright</th><th>You</th></tr></thead><tbody id="cardRows"></tbody></table>
+    <div class="note">Roll: from rest to lift-off. Stall: close the throttle and raise the nose slowly. Climb and top speed: full throttle, wings level, held for 10 s. Use calm air (wind and turbulence at zero). Flaps up. Predictions are for this airport's elevation until you fly the test, then for the height you flew it at.</div>
+    <div class="note">Both columns use Wingwright's aerodynamic estimates, so a match means the design flies as calculated, not that a real one would.</div>
+    <div class="row" style="margin-top:8px"><a class="b" id="editLink" href="https://harshjoshi7.github.io/wingwright/">Edit in Wingwright</a><a class="b" href="./">Fly the Navion</a></div>
+  </div>
+  <div class="note navion-only">To fly your own aircraft, design it in <a data-wingwright href="https://harshjoshi7.github.io/wingwright/">Wingwright</a> and press Fly this design.</div>
+  <label for="airport">Airport</label>
+  <select id="airport" aria-label="Airport"></select>
+  <div class="note" id="apnote"></div>
+  <label for="end">Runway</label>
+  <select id="end" aria-label="Runway end"></select>
+  <h2>Autopilot</h2>
+  <div class="row ap">
+    <button class="b" id="apFD" title="Flight director cues">Flight director</button>
+  </div>
+  <div class="row ap" style="margin-top:6px">
+    <button class="b" id="apHDG" title="Heading select">Heading</button>
+    <button class="b" id="apALT" title="Altitude hold">Altitude</button>
+    <button class="b" id="apSPD" title="Autothrottle speed hold">Speed</button>
+  </div>
+  <div class="apsel">
+    <div><label for="selHdg">Heading, °</label><input id="selHdg" type="number" min="0" max="359" step="5"></div>
+    <div><label for="selAlt">Altitude, ft</label><input id="selAlt" type="number" step="100"></div>
+    <div><label for="selSpd">Speed, kt</label><input id="selSpd" type="number" min="55" max="140" step="5"></div>
+  </div>
+  <div class="note" id="apnote2">Press 3 mile final, then Fly the ILS: the autopilot flies the approach, the flare, the touchdown and the rollout. Moving the stick past a third of its travel switches it off.</div>
+  <h2>View</h2>
+  <div class="row">
+    <button class="b" data-cam="cockpit">Cockpit</button><button class="b" data-cam="chase">Behind</button>
+    <button class="b" data-cam="tower">Tower</button><button class="b" data-cam="orbit">Orbit</button>
+  </div>
+  <label for="time">Local solar time <span id="timeLbl"></span></label>
+  <input type="range" id="time" min="4" max="21" step="0.05" value="10.5" aria-label="Local solar time">
+  <label for="clouds">Cloud cover <span id="cloudLbl"></span></label>
+  <input type="range" id="clouds" min="0" max="1" step="0.05" value="0.35" aria-label="Cloud cover">
+  <label for="wdir">Wind at 20 ft: direction, then speed <span id="windLbl"></span></label>
+  <input type="range" id="wdir" min="0" max="355" step="5" value="80" aria-label="Wind direction">
+  <input type="range" id="wspd" min="0" max="30" step="1" value="6" aria-label="Wind speed">
+  <label for="turb">Turbulence <span id="turbLbl"></span></label>
+  <input type="range" id="turb" min="0" max="1" step="0.3333" value="0.3333" aria-label="Turbulence">
+  <div class="row" style="margin-top:12px">
+    <button class="b" id="btnHelp">How to fly</button>
+    <button class="b" id="btnCsv">Save the flight as CSV</button>
+  </div>
+  <div class="note"><a href="replay.html">Validation replays</a> of the Python model's manoeuvres. <span id="tiles"></span></div>
+</aside>
+<div id="help" role="dialog" aria-label="Controls">
+  <div class="card">
+    <h2 id="helpTitle">Flying the Navion</h2>
+    <table>
+      <tr class="touch-only"><td>Touch</td><td>Amber stick: drag down to raise the nose, up to lower it, sideways to roll. It centres when you let go. Slide the throttle on the left and the rudder in its strip. Hold Brake or Trim</td></tr>
+      <tr><td><kbd>S</kbd> / <kbd>↓</kbd> &nbsp; <kbd>W</kbd> / <kbd>↑</kbd></td><td>Pull back (nose up) / push (nose down)</td></tr>
+      <tr><td><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></td><td>Roll left / right (ailerons)</td></tr>
+      <tr><td><kbd>Z</kbd></td><td>Autopilot on/off (holds attitude; heading, altitude and speed are in the settings). Moving the stick more than a third of its travel disconnects it</td></tr>
+      <tr><td>Autopilot settings</td><td>The flight director shows magenta bars on the horizon. Heading, altitude and speed start at the current values and can be typed in</td></tr>
+      <tr><td>Fly the ILS</td><td>Localiser and 3° glideslope to the selected runway at <span class="navion-only">70 kt</span><span class="design-only">1.3 × stall speed</span>, automatic flare below 40 ft, decrab, touchdown, rollout with centreline steering and braking</td></tr>
+      <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>Rudder left / right (also nose-wheel steering on the ground)</td></tr>
+      <tr><td><kbd>+</kbd> <kbd>−</kbd> or <kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Throttle up / down</td></tr>
+      <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Elevator trim nose up / nose down</td></tr>
+      <tr><td><kbd>B</kbd> / <kbd>Space</kbd></td><td>Wheel brakes (hold)</td></tr>
+      <tr><td><kbd>G</kbd></td><td>Landing gear up / down (airborne only)</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
+      <tr><td><kbd>C</kbd> · drag</td><td>Cycle camera · drag to look around (chase and cockpit)</td></tr>
+      <tr><td><kbd>R</kbd> · <kbd>Y</kbd> · <kbd>P</kbd> · <kbd>V</kbd></td><td>Reset on runway · 3 nm final · pause · hide the instrument panel</td></tr>
+      <tr><td>Gamepad</td><td>Left stick: pitch/roll · right stick: rudder (x), throttle (y) · LT: brakes · A: camera</td></tr>
+    </table>
+    <p class="note design-only">Take-off: full throttle, keep straight with rudder, pull back at the speed shown when you reset. The amber mark on the airspeed dial is your design's stall speed; past it the wing stalls: push the nose down and add power. Final approach: about 1.3 × stall speed, PAPI two white / two red, flare and close the throttle. There are no flaps, so landings are faster and longer than Wingwright's full-flap figures.</p>
+    <p class="note navion-only">Take-off: full throttle, keep straight with rudder, rotate gently at about 55 kt. The amber mark on the airspeed dial shows where the angle of attack reaches 12°, the upper limit of the linear aerodynamic model (it has no stall). Landing: about 70 kt on final, PAPI two white / two red, flare and close the throttle. Touchdowns are graded by sink rate.</p>
+    <p class="note">Click anywhere to close.</p>
+  </div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
