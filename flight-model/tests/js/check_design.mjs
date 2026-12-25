@@ -25,7 +25,7 @@ function fly(x, T, law, { env = null, ft = null, stop = null } = {}) {
     if (env) contacts = gearForces(x, c, env).contacts;
     if (ft && t >= next - 1e-9) {
       const a = aero(x, c, 0, env); next += 0.05;
-      ft.sample({ t, V: m.V, h: m.h, rho, phi: m.phi, alpha: a.diag.alpha, alphaStall: AC.alphaStall, nz: -a.F[2] / AC.W, throttle: u.throttle, wheels: contacts.length, N: x[0], E: x[1], groundSpeed: Math.hypot(m.vN, m.vE) });
+      ft.sample({ t, V: m.V, h: m.h, rho, phi: m.phi, alpha: a.diag.alpha, alphaStall: AC.alphaStall, nz: -a.F[2] / AC.W, throttle: u.throttle, wheels: contacts.length, N: x[0], E: x[1], groundSpeed: Math.hypot(m.vN, m.vE), helix: Math.abs(m.p) * AC.b / (2 * m.V), full: Math.abs(c.da) >= 0.999 * LIMITS.da * D2R });
     }
     x = rk4(x, c, env, DT);
     if (!x.every(Number.isFinite)) return { x, contacts, t, nan: true };
@@ -63,6 +63,12 @@ for (const [key, d] of Object.entries(designs).filter(([k]) => !only.length || o
   // recovery: stick to trim, full throttle
   r = fly(r.x, 40, m => ({ ...lat(m), throttle: 0.7, de: t0.de }));
   say(!r.nan && Math.atan2(r.x[5], r.x[3]) < AC.alphaStall, "recovers from the stall with the stick released", `alpha ${(Math.atan2(r.x[5], r.x[3]) / D2R).toFixed(1)} deg after 40 s`);
+
+  // full aileron from level flight at 1500 m for 1.5 s: the roll rate the control-surface sizes promise
+  ft = new FlightTest(s.predict);
+  const tr2 = trimLevel(s.predict.vmax[0] * 0.8, 1500);
+  fly(tr2.x, 1.5, () => ({ de: tr2.de, da: -LIMITS.da * D2R, dr: 0, throttle: 0.7 }), { ft });
+  if (s.predict.helix) within("roll rate, full aileron", ft.done.helix.got, ft.done.helix.ref, 0.12, "pb/2V");
 
   // climb at Vy, full throttle, from 500 m; then level at 1000 m to top speed on the scaled autopilot
   ft = new FlightTest(s.predict);

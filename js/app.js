@@ -74,10 +74,18 @@ import { createScene } from './scene3d.js?v=20261225a';
     { title: 'Trim and dynamics', open: false, help: 'Inputs used only by trim and dynamic stability. Radii of gyration are Roskam\'s non-dimensional values (default: from published Cessna 172 inertias).', fields: [
       { k: 'dihedralDeg', label: 'Wing dihedral', unit: '°', min: -5, max: 12, step: 0.1 },
       { k: 'tailIncDeg', label: 'Tailplane incidence', unit: '°', min: -8, max: 4, step: 0.1 },
-      { k: 'elevChord', label: 'Elevator chord / tailplane chord', unit: '', min: 0.15, max: 0.6, step: 0.01 },
       { k: 'rgx', label: 'Radius of gyration R_x (roll)', unit: '', min: 0.1, max: 0.5, step: 0.001 },
       { k: 'rgy', label: 'Radius of gyration R_y (pitch)', unit: '', min: 0.1, max: 0.6, step: 0.001 },
       { k: 'rgz', label: 'Radius of gyration R_z (yaw)', unit: '', min: 0.1, max: 0.6, step: 0.001 },
+    ] },
+    { title: 'Control surfaces', open: false, help: 'Sizes of the ailerons, elevator and rudder and how far they move. The flaps end where the ailerons begin. Beyond about 20° a real surface loses grip, which this linear model leaves out.', fields: [
+      { k: 'ailChord', label: 'Aileron chord / wing chord', unit: '', min: 0.1, max: 0.4, step: 0.01 },
+      { k: 'ailIn', label: 'Aileron inner end / half span', unit: '', min: 0.2, max: 0.85, step: 0.01 },
+      { k: 'ailMax', label: 'Aileron travel', unit: '°', min: 5, max: 30, step: 1 },
+      { k: 'elevChord', label: 'Elevator chord / tailplane chord', unit: '', min: 0.15, max: 0.6, step: 0.01 },
+      { k: 'elevMax', label: 'Elevator travel, up', unit: '°', min: 10, max: 35, step: 1 },
+      { k: 'rudChord', label: 'Rudder chord / fin chord', unit: '', min: 0.15, max: 0.6, step: 0.01 },
+      { k: 'rudMax', label: 'Rudder travel', unit: '°', min: 8, max: 35, step: 1 },
     ] },
     { title: 'Airfield', open: false, help: 'Short-field take-off and landing at maximum mass, ISA day, paved dry runway, no wind.', fields: [
       { k: 'fieldElev', label: 'Field pressure altitude (ISA)', unit: 'm', min: 0, max: 3000, step: 10, alt: (v) => Math.round(v / FT).toLocaleString() + ' ft' },
@@ -347,6 +355,12 @@ import { createScene } from './scene3d.js?v=20261225a';
     { l: 'Elevator angle to trim (trailing edge down +)', u: '°', f: (r) => r.cruise.elevDeg, d: 1, b: 0 },
     { l: 'Trim drag (tail induced drag)', u: '% of drag', f: (r) => 100 * r.cruise.CDtrim / r.cruise.CD, d: 2, b: -1 },
     { l: 'Stick-fixed elevator gradient dδe/dV', u: '°/kt', f: (r) => elevSlope(r), d: 3, b: 0, alt: (v) => (v > 0 ? 'stable: more nose-down with speed' : 'unstable gradient') },
+    { g: 'Control surfaces', gf: () => 'sea level, take-off mass; approach at 1.3 V_s' },
+    { l: 'Roll rate at cruise, full aileron', u: '°/s', f: (r) => r.ctl.rate / W.DEG, d: 0, b: 1, alt: (v, r) => 'pb/2V = ' + r.ctl.helix.toFixed(3) },
+    { l: '30° bank to 30° the other way, approach', u: 's', f: (r) => r.ctl.t60, d: 1, b: -1, alt: () => 'CS 23.157: 4 s or less' },
+    { l: 'Elevator to hold the stall, CG at the forward limit', u: '° up', f: (r) => r.ctl.pull, d: 1, b: -1, alt: (v, r) => 'of ' + r.ctl.c.elevMax + '°' },
+    { l: 'Static margin, stick let go', u: '% MAC', f: (r) => r.ctl.free * 100, d: 1, b: 0, sm: true, alt: () => 'plain elevator, no balance' },
+    { l: 'Crosswind held in a sideslip at touchdown', u: 'kt', f: (r) => r.ctl.wind / KT, d: 0, b: 1, alt: (v, r) => (r.ctl.beta > 24.9 * W.DEG ? 'or more; ' : '') + 'CS 23.233: ' + (r.ctl.windMin / KT).toFixed(0) },
     { g: 'Dynamic stability at cruise', gf: () => 'controls fixed; Level 1 = MIL-F-8785C, Class I, cruise' },
     { l: 'Short period: natural frequency', u: 'rad/s', f: (r) => dv(r, 'sp', 'wn'), d: 2, b: 0 },
     { l: 'Short period: damping ratio', f: (r) => dv(r, 'sp', 'zeta'), d: 3, b: 0, alt: (v, r) => lvl(r, 'sp') },
@@ -1214,7 +1228,7 @@ import { createScene } from './scene3d.js?v=20261225a';
       const modded = Object.keys(diff(current, baseline)).length > 0;
       const id = ('WW_' + presetKey + (modded ? '_MOD' : '')).toUpperCase();
       let out;
-      try { out = window.WWOpenFlight.toYaml(W, current, r, { id, title: PRESETS[presetKey].name + (modded ? ' (modified in Wingwright)' : ''), link: location.href, c172: PRESETS.trainer4 }); }
+      try { out = window.WWOpenFlight.toYaml(W, current, r, { id, title: PRESETS[presetKey].name + (modded ? ' (modified in Wingwright)' : ''), link: location.href }); }
       catch (e) { toast('Export failed: ' + e.message); return; }
       download(`${id}.linearized.aero_prop.yaml`, out.text, 'application/x-yaml');
       toast(`Saved ${id}.linearized.aero_prop.yaml. Put it in OpenFLIGHT's hangar folder ${id}; the file's header says how to fly it.`);
@@ -1235,7 +1249,7 @@ import { createScene } from './scene3d.js?v=20261225a';
       const r = lastRes;
       if (!r || !r.dyn) { e.preventDefault(); toast('This design cannot fly level at its cruise speed and altitude, so there is nothing to fly yet. Check the flags under Checks.'); return; }
       const modded = Object.keys(diff(current, baseline)).length > 0;
-      try { $('btn-fly').href = window.WWFlySim.link(window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), c172: PRESETS.trainer4, analysis: analysed() })); }
+      try { $('btn-fly').href = window.WWFlySim.link(window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), analysis: analysed() })); }
       catch (err) { e.preventDefault(); toast('Could not prepare the design for flight: ' + err.message); }
     });
     async function copyLink() {

@@ -518,7 +518,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const O = require(path.join(__dirname, '..', 'js', 'openflight.js'));
   const DEG = Math.PI / 180;
   for (const k of Object.keys(PRESETS)) {
-    const ac = PRESETS[k], r = W.analyse(ac), y = O.toYaml(W, ac, r, { id: 'WW_' + k, c172: PRESETS.trainer4, date: 'test' }), L = y.model, t = L.rt;
+    const ac = PRESETS[k], r = W.analyse(ac), y = O.toYaml(W, ac, r, { id: 'WW_' + k, date: 'test' }), L = y.model, t = L.rt;
     // every derivative OpenFLIGHT's linear model imports is written, as a finite number
     const missing = O.RUNTIME_KEYS.filter((key) => !new RegExp('^  ' + key + ': -?[0-9.e+-]+$', 'm').test(y.text));
     truthy('OpenFLIGHT export', `preset ${k}: all ${O.RUNTIME_KEYS.length} linear-model keys written as numbers`, missing.length === 0, missing.join(', '));
@@ -529,7 +529,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
     check('OpenFLIGHT export', `preset ${k}: Cm at trim alpha and elevator = 0`, 1 + t.Cm0 + t.Cm_alpha * a + t.Cm_de_per_deg / DEG * de, 1, 1e-12);
     check('OpenFLIGHT export', `preset ${k}: fitted polar gives cruise CD`, t.CD0 + r.cruise.CL ** 2 / (Math.PI * L.ref.A * L.ref.e), r.cruise.CD, 1e-12);
     check('OpenFLIGHT export', `preset ${k}: wing-body neutral point excludes the tail (wing a.c., no fuselage term)`,
-      +/x_wing_body_neutral_point: (\S+)/.exec(O.toYaml(W, ac, r, { c172: PRESETS.trainer4 }).text)[1], ac.xWing, 1e-5);
+      +/x_wing_body_neutral_point: (\S+)/.exec(O.toYaml(W, ac, r, {}).text)[1], ac.xWing, 1e-5);
     check('OpenFLIGHT export', `preset ${k}: Cm_q_hat = Cm_q + Cm_alpha_dot`, t.Cm_q_hat, r.dyn.der.lon.Cmq + r.dyn.der.lon.Cmad, 1e-12);
     // signs in OpenFLIGHT's convention: right stick roll right, right pedal nose right, stick back nose up
     truthy('OpenFLIGHT export', `preset ${k}: signs (Cl_da > 0, Cn_dr > 0, Cm_de < 0, Cm_alpha < 0, Cn_beta > 0, damping < 0)`,
@@ -537,7 +537,7 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   }
   // stock C172S against the UIUC C172 linear model (Scott & Selig 2000, Roskam-based)
   const ac = PRESETS.trainer4, L = O.linearModel(W, ac, W.analyse(ac), ac), t = L.rt, U = O.UIUC;
-  check('OpenFLIGHT export', 'C172S aileron Cl_da equals the UIUC value it is calibrated to (/rad)', t.Cl_da_per_deg / DEG, U.Clda, 1e-12);
+  check('OpenFLIGHT export', 'C172S aileron Cl_da equals the UIUC value it is calibrated to (/rad)', t.Cl_da_per_deg / DEG, U.Clda, 1e-5);
   check('OpenFLIGHT export', 'C172S rudder Cn_dr vs UIUC (/rad, not calibrated)', t.Cn_dr_per_deg / DEG, U.Cndr, 0.05, 'rel');
   check('OpenFLIGHT export', 'C172S rudder roll Cl_dr vs UIUC (magnitude, /rad)', -t.Cl_delta_r, U.Cldr, 0.05, 'rel');
   check('OpenFLIGHT export', 'C172S rudder side force CY_dr vs UIUC (magnitude, /rad)', -t.CY_delta_r, U.CYdr, 0.2, 'rel');

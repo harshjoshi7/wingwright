@@ -514,7 +514,7 @@
     });
     const stall = llt.stallOnset(ac.clmax);
     const CLmaxClean = stall.CLmax;
-    const CLmaxFlap = CLmaxClean + ac.flapDCLmax;
+    const CLmaxFlap = CLmaxClean + flapDCL(ac);
 
     // fuselage lift-carryover / span-efficiency factor (Kroo) and viscous drag-due-to-lift
     const sFus = 1 - 2 * Math.pow(ac.fusWidth / ac.span, 2);
@@ -543,7 +543,7 @@
     // l_t the a.c.-to-a.c. tail arm, so the wing carries CL_w = CL (1 - d/l_t) - c Cm_ac/l_t.
     const trim = {
       d: wb.to.x - xAc, lt: ac.hArm, cm: af.cmc4, cbar: geom.mac,
-      tau: elevatorTau(ac.elevChord == null ? 0.4 : ac.elevChord),
+      tau: elevatorTau(surfacesOf(ac).elevChord),
       it: (ac.tailIncDeg || 0) * DEG,
     };
     trim.wingCL = (CL) => CL * (1 - trim.d / trim.lt) - trim.cbar * trim.cm / trim.lt;
@@ -573,6 +573,63 @@
   }
 
   /** Steady level-flight point at altitude h, true airspeed V, weight W. */
+  /*
+   * Primary control surfaces. A design without these inputs has the sizes below: chords as a share of the surface they
+   * are hinged to, aileron ends as a share of the semi-span, travel in degrees (Cessna 172 travel, UIUC model).
+   * The flaps fill the wing inboard of the ailerons, so longer ailerons leave less flap.
+   */
+  const SURFACES = { ailChord: 0.26, ailIn: 0.54, ailOut: 0.95, elevChord: 0.4, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16 };
+  function surfacesOf(ac) { const o = {}; for (const k in SURFACES) o[k] = ac[k] == null ? SURFACES[k] : ac[k]; return o; }
+  /** Flapped wing area over that of the standard flap, which ends at 54 % of the semi-span. */
+  function flapShare(ac) {
+    const y0 = Math.min(0.5, ac.fusWidth / ac.span), F = (y) => y - (1 - ac.taper) * y * y / 2;
+    return Math.max(0, (F(surfacesOf(ac).ailIn) - F(y0)) / (F(SURFACES.ailIn) - F(y0)));
+  }
+  function flapDCL(ac) { return ac.flapDCLmax * flapShare(ac); }
+  /**
+   * Hinge moment of a plain flap of chord ratio E from thin-airfoil theory (Glauert), per rad and on the flap's own
+   * chord: a = dCh/dalpha, d = dCh/ddelta. Their ratio says how far a free surface trails with the wind.
+   */
+  const hinges = {};
+  function hingeMoment(E) {
+    const key = E.toFixed(4); if (hinges[key]) return hinges[key];
+    const th = Math.acos(2 * E - 1), xh = 1 - E, n = 400; let a = 0, d = 0;
+    for (let i = 0; i < n; i++) {
+      const t = th + (Math.PI - th) * (i + 0.5) / n, x = (1 - Math.cos(t)) / 2, w = (x - xh) * Math.sin(t) / 2 * (Math.PI - th) / n, cot = 1 / Math.tan(t / 2);
+      a += 4 * cot * w; d += (4 * (1 - th / Math.PI) * cot + 4 / Math.PI * Math.log(Math.abs(Math.sin((t + th) / 2) / Math.sin((t - th) / 2)))) * w;
+    }
+    return (hinges[key] = { a: -a / (E * E), d: -d / (E * E) });
+  }
+  /** Aileron power Cl_da per rad from strip theory, without the correction K_AIL. */
+  function stripClda(model) {
+    const ac = model.ac, c = surfacesOf(ac), b2 = ac.span / 2, I = (e) => { const y = e * b2; return model.geom.cr * (y * y / 2 + (ac.taper - 1) * y * y * y / (3 * b2)); };
+    return 2 * model.stab.aW * elevatorTau(c.ailChord) / (ac.area * ac.span) * (I(c.ailOut) - I(c.ailIn));
+  }
+  // makes strip theory give the 0.178 /rad of the UIUC Cessna 172 model on the C172S preset (tests/surfaces.js)
+  const K_AIL = 0.526032;
+  /**
+   * What the control surfaces can do, sea level, take-off mass. der = derivatives to use, from the panel model for
+   * example; without it those of stabilityDerivatives. env = envelopeAt(model, 0).
+   *   roll: steady roll rate at cruise, and the time from 30 deg one way to 30 deg the other at 1.3 V_s, flaps up (CS 23.157(c): 4 s);
+   *   pitch: elevator needed to hold the stall with the CG at its forward limits, out of the travel there is;
+   *   free: static margin with the stick let go, when a plain elevator without balance trails with the wind;
+   *   wind: crosswind that full rudder or full aileron can hold in a sideslip at touchdown, 1.15 V_s0 (CS 23.233: 0.2 V_s0).
+   */
+  function controlPower(model, env, inertia, der) {
+    const ac = model.ac, c = surfacesOf(ac), s = model.stab, g = model.geom, vSlow = 1.3 * env.vs, b = ac.span;
+    const lat = (der && der.lat) || stabilityDerivatives(model, levelPoint(model, 0, vSlow)).lat, Clda = K_AIL * stripClda(model), da = c.ailMax * DEG;
+    const helix = Clda * da / -lat.Clp, tau = 2 * vSlow * inertia.Ixx / (0.5 * RHO0 * vSlow * vSlow * ac.area * b * b * -lat.Clp), pSlow = helix * 2 * vSlow / b;
+    const t60 = bisect((t) => pSlow * (t - tau * (1 - Math.exp(-t / tau))) - 60 * DEG, 0, 60, 40);
+    // elevator at the stall, CG at the forward limits
+    const need = [ac.cgFwdLight, ac.cgFwdMtow].map((pct) => { const d = (pct / 100 - 0.25) * g.mac, t = model.trim; return -trimAt(model, (model.CLmaxClean + t.cbar * t.cm / t.lt) / (1 - d / t.lt), d).elev / DEG; });
+    const pull = Math.max(...need);
+    // stick free: the tail's lift slope shrinks by 1 - tau Ch_a / Ch_d
+    const h = hingeMoment(c.elevChord), F = 1 - model.trim.tau * h.a / h.d, k = s.etaT * (ac.hArea / ac.area) * (s.aT * F / s.aW) * (1 - s.downwash), free = s.SM - s.npShift + k / (1 + k) * ac.hArm / g.mac;
+    // steady sideslip near the runway
+    const av = helmbold(1.55 * ac.vHeight * ac.vHeight / ac.vArea, ac.a0), CYdr = s.etaT * (ac.vArea / ac.area) * av * elevatorTau(c.rudChord), Cndr = CYdr * ac.hArm / b, Cldr = CYdr * (0.36 * ac.fusWidth + 0.4 * ac.vHeight) / b;
+    const bRud = lat.Cnb > 0 ? Cndr * c.rudMax * DEG / lat.Cnb : Infinity, roll = Math.abs(lat.Clb) + Cldr * (lat.Cnb > 0 ? lat.Cnb / Cndr : 0), bAil = roll > 0 ? Clda * da / roll : Infinity, beta = Math.min(bRud, bAil, 25 * DEG), vTD = 1.15 * env.vs0;
+    return { c, Clda, Cndr, helix, rate: helix * 2 * ac.cruiseTAS / b, tau, t60, pull, pullSpare: c.elevMax - pull, free, fixed: s.SM, F, hinge: h, beta, byRudder: bRud <= bAil, wind: vTD * Math.sin(beta), windMin: 0.2 * env.vs0 };
+  }
   /** Flap-effectiveness factor dalpha/ddelta of a plain elevator: thin-airfoil theory times 0.85 for real-flow losses. */
   function elevatorTau(E) {
     const th = Math.acos(2 * Math.min(Math.max(E, 0.01), 0.99) - 1);
@@ -905,7 +962,7 @@
     const m = W / G0, atm = isa(h || 0), rho = atm.rho, S = ac.area, lapse = pistonLapse(atm.sigma);
     const hWing = ac.wingMount === 'low' ? 1.0 : 2.2; // wing height above the runway, m (assumption)
     const phi = groundEffect(hWing, ac.span);
-    const dCLflapTO = FIELD.toFlapShare * ac.flapDCLmax, dCLflapL = ac.flapDCLmax;
+    const dCLflapTO = FIELD.toFlapShare * flapDCL(ac), dCLflapL = flapDCL(ac), share = flapShare(ac);
     const cd0 = (V) => parasiteDrag(ac, model.geom, atm, Math.max(V, 5)).cd0;
     const cdi = (CL, c0) => model.llt.CDiFromCL(CL) / model.sFus + model.K_VISC * c0 * CL * CL;
     const clRoll0 = model.llt.CL(ac.incidenceDeg * DEG);
@@ -920,7 +977,7 @@
     const dV = 0.1;
     while (V < vLof) {
       const acc = (Vx) => {
-        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + flapCD0(FIELD.flapTO);
+        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + share * flapCD0(FIELD.flapTO);
         const D = q * S * (c0 + phi * cdi(clRollTO, c0)), L = q * S * clRollTO;
         return (thrust(Vx) - D - FIELD.muRoll * Math.max(0, W - L)) / m;
       };
@@ -932,7 +989,7 @@
     const sRot = FIELD.rotateTime * vLof;
     const vTR = 1.15 * vsTO;
     const R = vTR * vTR / (0.2 * G0);
-    const c0TR = cd0(vTR) + flapCD0(FIELD.flapTO);
+    const c0TR = cd0(vTR) + share * flapCD0(FIELD.flapTO);
     const clTR = 2 * W / (rho * vTR * vTR * S);
     const DTR = 0.5 * rho * vTR * vTR * S * (c0TR + cdi(clTR, c0TR));
     const sinG = (thrust(vTR) - DTR) / W;
@@ -951,7 +1008,7 @@
       const CLmaxL = model.trim.airplaneCL(model.CLmaxClean + dCLflapL);
       const vs0 = Math.sqrt(2 * W / (rho * S * CLmaxL));
       const vApp = 1.3 * vs0, vF = 1.23 * vs0, vTD = 1.15 * vs0;
-      const c0A = cd0(vApp) + flapCD0(FIELD.flapLand);
+      const c0A = cd0(vApp) + share * flapCD0(FIELD.flapLand);
       const clA = 2 * W / (rho * vApp * vApp * S);
       const gam = Math.atan((c0A + cdi(clA, c0A)) / clA); // power-off glide
       const Rf = vF * vF / (0.2 * G0), hF = Rf * (1 - Math.cos(gam));
@@ -960,7 +1017,7 @@
       const clRollL = clRoll0 + dCLflapL;
       let sB = 0, Vb = vTD;
       const dec = (Vx) => {
-        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + flapCD0(FIELD.flapLand);
+        const q = 0.5 * rho * Vx * Vx, c0 = cd0(Vx) + share * flapCD0(FIELD.flapLand);
         const D = q * S * (c0 + phi * cdi(clRollL, c0)), L = q * S * clRollL;
         return (D + FIELD.muBrake * Math.max(0, W - L)) / m;
       };
@@ -1193,6 +1250,7 @@
     const field = fieldPerformance(model, ac.fieldElev || 0);
     let dyn = null;
     try { if (!cruise.stalled) dyn = dynamicModes(model, ac.altitude, ac.cruiseTAS); } catch (e) { dyn = null; }
+    const Ixx = model.mass * Math.pow(ac.span * ac.rgx / 2, 2), ctl = controlPower(model, envSL, { Ixx });
     const warnings = [];
     if (model.stab.SM < 0) warnings.push({ level: 'bad', text: 'Statically unstable: CG is aft of the neutral point.' });
     else if (model.stab.SM < 0.05) warnings.push({ level: 'warn', text: 'Static margin below 5 % MAC: very light pitch stability.' });
@@ -1220,14 +1278,18 @@
       if (dyn.sp.re > 0 || dyn.ph.re > 0 || dyn.dr.re > 0) warnings.push({ level: 'bad', text: 'Dynamically unstable oscillatory mode at cruise (' + [dyn.sp.re > 0 && 'short period', dyn.ph.re > 0 && 'phugoid', dyn.dr.re > 0 && 'Dutch roll'].filter(Boolean).join(', ') + ').' });
       else if (lv.length) warnings.push({ level: 'warn', text: 'Outside MIL-F-8785C Level 1 (Class I, cruise): ' + lv.join(', ') + '.' });
     }
-    return { model, cruise, envSL, envCr, ceil, range, vn, field, dyn, warnings };
+    if (ctl.pullSpare < 0) warnings.push({ level: 'warn', text: `Elevator too small: holding the stall with the CG at the forward limit takes ${ctl.pull.toFixed(0)}° up and there are ${ctl.c.elevMax}°.` });
+    if (ctl.t60 > 4) warnings.push({ level: 'warn', text: `Slow in roll: ${ctl.t60.toFixed(1)} s from 30° of bank to 30° the other way on approach, CS-23 allows 4 s. Use bigger ailerons.` });
+    if (ctl.wind < ctl.windMin) warnings.push({ level: 'warn', text: `Rudder and ailerons hold only ${(ctl.wind / 0.514444).toFixed(0)} kt of crosswind at touchdown, CS-23 asks for ${(ctl.windMin / 0.514444).toFixed(0)} kt.` });
+    if (model.stab.SM > 0 && ctl.free < 0) warnings.push({ level: 'warn', text: 'Unstable with the stick let go: a plain elevator this large trails with the wind. Make it smaller or move the CG forward.' });
+    return { model, cruise, envSL, envCr, ceil, range, vn, field, dyn, ctl, warnings };
   }
 
   const API = {
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
     isa, parseNaca, parseFoil, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
-    goldenMin, bisect, wingMass, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
+    goldenMin, bisect, wingMass, weightBalance, buildModel, trimAt, elevatorTau, SURFACES, surfacesOf, flapShare, flapDCL, hingeMoment, stripClda, K_AIL, controlPower, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,
     bemtPoint, propTables, propOperate, propActivityFactor, PROP_SECTION,
     vnDiagram, fieldPerformance, FIELD, flapCD0, groundEffect,

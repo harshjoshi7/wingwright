@@ -27,7 +27,7 @@ jobs:
       - name: Air loads on the whole aircraft
         run: node tests/lattice.js
       - name: Wing structure
-        run: node tests/structure.js
+        run: node tests/structure.js && node tests/surfaces.js
       - name: C-101 data file is what its script writes
         run: node tools/c101.js && git diff --exit-code fly/aircraft/c101.json
   flight-model:

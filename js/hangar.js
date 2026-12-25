@@ -17,20 +17,20 @@ if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then
 
 function start() {
   const view = App.scene, world = createWorld(view), smoke = createSmoke(view), body = document.body, stageEl = $('stage');
-  let job = null, begin = null, verdict = null, runNow = null, smokeOn = false, drag = null, shownWorld = '';
+  let job = null, begin = null, verdict = null, runNow = null, smokeOn = false, ctlOn = false, drag = null, shownWorld = '';
   let won = store.get('ww-jobs', {});            // { jobId: { medal, value, design } }
 
   // ---------------------------------------------------------------- jobs
   const free = () => !job;
   function openJob(id, design) {
-    job = J.JOBS.find((j) => j.id === id) || null; stopSmoke();
+    job = J.JOBS.find((j) => j.id === id) || null; stopSmoke(); stopControls();
     if (job) {
       begin = J.startOf(job, P); App.load(job.preset, begin, design ? Object.assign({}, begin, design) : begin);
     }
     store.set('ww-job', job ? job.id : null); drawTag(true); drawDials(); refresh(); lookAt('iso'); closeBoard();
   }
   function openFree(key) {
-    job = null; stopSmoke(); store.set('ww-job', null);
+    job = null; stopSmoke(); stopControls(); store.set('ww-job', null);
     if (key) { const s = Object.assign({}, P[key]); delete s.name; delete s.note; App.load(key, s); }
     begin = App.baseline; drawTag(true); drawDials(); refresh(); lookAt('iso'); closeBoard();
   }
@@ -57,6 +57,7 @@ function start() {
   }
   function drawTag(fresh) {
     const el = $('tag'), r = App.result; if (!r) return;
+    if (ctlOn) { drawControls(el, r); return; }
     if (fresh) $('hint').textContent = job ? job.hint : 'Take hold of a white handle and pull. The dashed line shows where you started.';
     if (free()) {
       verdict = null; const bad = r.warnings.filter((w) => w.level === 'bad');
@@ -79,6 +80,20 @@ function start() {
     $('run').textContent = 'Run the test'; $('run').disabled = g || !v.inBudget;
     $('run').title = g ? 'Fix the fault on the tag first' : v.inBudget ? '' : 'Too many workshop hours: undo some changes';
 
+  }
+
+  /** The tag while the control surfaces are being sized: what they can do, and the change from the start. */
+  const CTL_READ = [
+    ['Rolls at cruise, full aileron', '°/s', (r) => r.ctl.rate / D2R, 0], ['From 30° left to 30° right', 's', (r) => r.ctl.t60, 1], ['Elevator needed at the stall', '° up', (r) => r.ctl.pull, 0],
+    ['Stability, stick held', '% chord', (r) => r.ctl.fixed * 100, 1], ['Stability, stick let go', '% chord', (r) => r.ctl.free * 100, 1], ['Crosswind it can hold', 'kt', (r) => r.ctl.wind / KT, 0],
+  ];
+  let ctlFrom = {};
+  function drawControls(el, r) {
+    const bad = r.warnings.filter((w) => /^(Elevator too small|Slow in roll|Rudder and ailerons|Unstable with|Statically unstable)/.test(w.text))[0], k0 = JSON.stringify(begin); if (k0 !== ctlFrom.key) ctlFrom = { key: k0, r: window.WW.analyse(begin) }; const w0 = ctlFrom.r;
+    el.className = 'tag-card' + (bad ? ' grounded' : '');
+    $('tag-body').innerHTML = `<h2>Control surfaces</h2><p class="t-place">${P[App.presetKey].name.replace(/\s*\(.*\)/, '')}</p>` + (bad ? `<p class="t-fault">${bad.text}</p>` : '<p class="t-brief">Pull a hinge line or an aileron end. The surface moves to its stops while you hold it.</p>') +
+      `<dl class="t-read">${CTL_READ.map(([l, u, f, d]) => { const v = f(r), df = v - f(w0), step = 0.5 * Math.pow(10, -d); return `<div><dt>${l}</dt><dd>${nf(v, d)} <small>${u}</small>${Math.abs(df) >= step ? `<i>${df > 0 ? '+' : '−'}${nf(Math.abs(df), d)}</i>` : ''}</dd></div>`; }).join('')}</dl>`;
+    $('run').textContent = 'Done'; $('run').disabled = false; $('run').title = '';
   }
 
   // --------------------------------------------------------------- job board
@@ -110,14 +125,14 @@ function start() {
   const DIAL = {
     massFuel: { l: 'Fuel', u: 'kg', s: 1, d: 0 }, propPitch: { l: 'Propeller pitch', u: 'in', s: 0.0254, d: 0, step: 0.0127 }, washoutDeg: { l: 'Wing twist at the tip', u: '°', s: 1, d: 1 },
     taper: { l: 'Tip chord / root chord', u: '', s: 1, d: 2 }, cruiseTAS: { l: 'Cruise speed', u: 'kt', s: KT, d: 0, step: KT }, altitude: { l: 'Cruise height', u: 'ft', s: FT, d: 0, step: 100 * FT },
-    mtow: { l: 'Maximum mass', u: 'kg', s: 1, d: 0, step: 5 }, powerSL: { l: 'Engine power', u: 'kW', s: 1000, d: 0, step: 1000 },
+    mtow: { l: 'Maximum mass', u: 'kg', s: 1, d: 0, step: 5 }, ailMax: { l: 'Aileron travel', u: '°', s: 1, d: 0, step: 1 }, elevMax: { l: 'Elevator travel, up', u: '°', s: 1, d: 0, step: 1 }, rudMax: { l: 'Rudder travel', u: '°', s: 1, d: 0, step: 1 }, powerSL: { l: 'Engine power', u: 'kW', s: 1000, d: 0, step: 1000 },
   };
   function range(k) {
     const b = begin[k], big = job && job.id === 'atlantic';
-    return { massFuel: [Math.min(b, begin.massReserve), big ? 800 : begin.fuelCap], propPitch: [0.8 * b, 1.4 * b], washoutDeg: [-6, 2], taper: [0.25, 1], cruiseTAS: [Math.min(b, 34), b * 1.35], altitude: [0, 7000], mtow: [b * 0.9, 2300], powerSL: [b * 0.6, b * 1.8] }[k];
+    return { massFuel: [Math.min(b, begin.massReserve), big ? 800 : begin.fuelCap], propPitch: [0.8 * b, 1.4 * b], washoutDeg: [-6, 2], taper: [0.25, 1], cruiseTAS: [Math.min(b, 34), b * 1.35], altitude: [0, 7000], mtow: [b * 0.9, 2300], powerSL: [b * 0.6, b * 1.8], ailMax: [5, 30], elevMax: [10, 35], rudMax: [8, 35] }[k];
   }
   function drawDials() {
-    const list = [...(job ? job.dials : ['massFuel', 'powerSL', 'propPitch', 'washoutDeg', 'cruiseTAS', 'altitude']), 'taper'];
+    const list = ctlOn ? ['ailMax', 'elevMax', 'rudMax'] : [...(job ? job.dials : ['massFuel', 'powerSL', 'propPitch', 'washoutDeg', 'cruiseTAS', 'altitude']), 'taper'];
     $('dials').innerHTML = list.map((k) => { const q = DIAL[k], [a, b] = range(k); return `<li><label for="d-${k}">${q.l}</label><output id="o-${k}"></output><input type="range" id="d-${k}" data-k="${k}" min="${a}" max="${b}" step="${q.step || (b - a) / 200}"></li>`; }).join('');
     syncDials();
   }
@@ -142,6 +157,11 @@ function start() {
     { id: 'tail', l: 'Tail size', at: (a, L) => [-a.hSpan / 2, L.tailY, L.zTail], axis: [-1, 0, 0], pull: (s, d) => { const b = clamp(s.hSpan + 2 * d, 1.6, 6.5); return { hSpan: b, hArea: s.hArea * b / s.hSpan }; }, say: (a) => `Tailplane ${nf(a.hArea, 2)} m²` },
     { id: 'arm', l: 'Tail length', at: (a, L) => [0, L.shape.yc(0.97), a.fusLength + 0.25], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 2.4 - s.hArm, 3); return { hArm: s.hArm + d, fusLength: s.fusLength + d }; }, say: (a) => `Tail arm ${nf(a.hArm, 2)} m` },
     { id: 'fin', l: 'Fin height', at: (a, L) => [0, L.finBase + a.vHeight, L.finTE - L.cv + a.vHeight * 0.7 + 0.25 * L.cv], axis: [0, 1, 0], pull: (s, d) => { const h = clamp(s.vHeight + d, 0.7, 3); return { vHeight: h, vArea: s.vArea * h / s.vHeight }; }, say: (a) => `Fin ${nf(a.vArea, 2)} m²` },
+    // control surfaces, shown on their own
+    { id: 'ailIn', ctl: 'ail', l: 'Aileron length', at: (a, L) => { const e = a.ailIn, c = L.geom.cr * (1 - (1 - a.taper) * e); return [-e * a.span / 2, wingY(a, L, e) + 0.05, a.xWing + 0.62 * c]; }, axis: [1, 0, 0], pull: (s, d) => ({ ailIn: clamp(s.ailIn - 2 * d / s.span, 0.2, 0.85) }), say: (a) => `Ailerons over the outer ${nf((0.95 - a.ailIn) * a.span / 2, 2)} m` },
+    { id: 'ailC', ctl: 'ail', l: 'Aileron chord', at: (a, L) => { const e = (a.ailIn + 0.95) / 2, c = L.geom.cr * (1 - (1 - a.taper) * e); return [e * a.span / 2, wingY(a, L, e) + 0.05, a.xWing + (0.75 - a.ailChord) * c]; }, axis: [0, 0, -1], pull: (s, d, L) => ({ ailChord: clamp(s.ailChord + d / (L.geom.cr * (1 - (1 - s.taper) * (s.ailIn + 0.95) / 2)), 0.1, 0.4) }), say: (a) => `Aileron chord ${nf(a.ailChord * 100)} % of the wing` },
+    { id: 'elevC', ctl: 'elev', l: 'Elevator chord', at: (a, L) => [-0.24 * a.hSpan, L.tailY + 0.04, L.zTail + (-0.25 + 0.072 + (1 - a.elevChord) * 0.832) * L.crh], axis: [0, 0, -1], pull: (s, d, L) => ({ elevChord: clamp(s.elevChord + d / (0.832 * L.crh), 0.15, 0.6) }), say: (a) => `Elevator ${nf(a.elevChord * 100)} % of the tailplane` },
+    { id: 'rudC', ctl: 'rud', l: 'Rudder chord', at: (a, L) => [0, L.finBase + 0.6 * a.vHeight, L.finTE - L.cv + 0.42 * a.vHeight + (1 - a.rudChord) * 0.73 * L.cv], axis: [0, 0, -1], pull: (s, d, L) => ({ rudChord: clamp(s.rudChord + d / (0.73 * L.cv), 0.15, 0.6) }), say: (a) => `Rudder ${nf(a.rudChord * 100)} % of the fin` },
     { id: 'prop', l: 'Propeller diameter', at: (a, L) => [0, a.propDiam / 2, 0.1], axis: [0, 1, 0], pull: (s, d) => ({ propDiam: clamp(s.propDiam + 2 * d, 1.2, 2.6) }), say: (a) => `Propeller ${nf(a.propDiam, 2)} m` },
   ];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -154,6 +174,7 @@ function start() {
     const show = !runNow && !smokeOn && body.classList.contains('hangar') && view.craft; $('grips').hidden = !show; if (!show) return;
     const a = App.current, L = view.craft.Lo, seen = [];
     HANDLES.forEach((h, i) => {
+      if (!!h.ctl !== ctlOn) { hEls[i].style.visibility = 'hidden'; return; }
       const p = h.at(a, L), s = project(p, v3), q = project([p[0] + h.axis[0] * 0.5, p[1] + h.axis[1] * 0.5, p[2] + h.axis[2] * 0.5], v4), dx = q[0] - s[0], dy = q[1] - s[1], len = Math.hypot(dx, dy), el = hEls[i];
       const held = drag && drag.el === el, clash = !held && seen.some((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) < 40), vis = held || (s[2] < 1 && len > 4 && !clash);
       el.style.visibility = vis ? 'visible' : 'hidden'; if (vis) seen.push(s);      // hidden when it points straight at the eye or sits on another grip
@@ -172,7 +193,7 @@ function start() {
   });
   function say(el, h) { el.lastChild.textContent = h.say(App.current); }
   function effect(h) {
-    return { span: 'A longer span cuts drag at low speed, but the wing gets heavier.', span2: 'A longer span cuts drag at low speed, but the wing gets heavier.', chord: 'More wing area lowers the stall speed and adds skin friction.', move: 'Moving the wing shifts the balance: watch for a red tag.', tail: 'A bigger tailplane steadies the nose and adds drag.', arm: 'A longer tail arm steadies the nose with less tail area.', fin: 'The fin keeps the nose pointing into the wind.', prop: 'A bigger propeller pulls harder from a standstill, if the engine can turn it.' }[h.id];
+    return { span: 'A longer span cuts drag at low speed, but the wing gets heavier.', span2: 'A longer span cuts drag at low speed, but the wing gets heavier.', chord: 'More wing area lowers the stall speed and adds skin friction.', move: 'Moving the wing shifts the balance: watch for a red tag.', tail: 'A bigger tailplane steadies the nose and adds drag.', arm: 'A longer tail arm steadies the nose with less tail area.', fin: 'The fin keeps the nose pointing into the wind.', ailIn: 'Longer ailerons roll faster and leave less wing for the flaps.', ailC: 'A deeper aileron rolls faster.', elevC: 'A bigger elevator has more reach. Let go of the stick and it trails with the wind, so the aircraft is less steady.', rudC: 'A bigger rudder holds more crosswind.', prop: 'A bigger propeller pulls harder from a standstill, if the engine can turn it.' }[h.id];
   }
 
   // ------------------------------------------------------------------ smoke
@@ -184,14 +205,25 @@ function start() {
     const st = App.result.model.stall;
     $('smoke-read').innerHTML = s.stalled ? `<b class="bad">${nf(s.stalled * 100)} % of the wing has stalled.</b> It let go first ${nf(st.eta * 100)} % of the way out to the tip.` : `<b>Lift coefficient ${nf(s.CL, 2)}.</b> The wing starts to stall at ${nf(st.alpha / D2R, 1)}°.`;
   }
-  $('btn-smoke').addEventListener('click', () => { if (runNow) return; if (smokeOn) { stopSmoke(); lookAt('iso'); return; } smokeOn = true; world.dim(true); body.classList.add('smoking'); $('btn-smoke').setAttribute('aria-pressed', 'true'); $('alpha').value = Math.min(8, App.result.model.stall.alpha / D2R - 2).toFixed(1); drawSmoke(); lookAt('smoke'); });
+  $('btn-smoke').addEventListener('click', () => { if (runNow) return; stopControls(); if (smokeOn) { stopSmoke(); lookAt('iso'); return; } smokeOn = true; world.dim(true); body.classList.add('smoking'); $('btn-smoke').setAttribute('aria-pressed', 'true'); $('alpha').value = Math.min(8, App.result.model.stall.alpha / D2R - 2).toFixed(1); drawSmoke(); lookAt('smoke'); });
   $('alpha').addEventListener('input', () => queue(drawSmoke));
+
+  // ------------------------------------------------------- control surfaces
+  let ctlT = 0;
+  function stopControls() { if (!ctlOn) return; ctlOn = false; body.classList.remove('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'false'); drawTag(true); drawDials(); if (view.craft) Object.values(view.craft.movers).forEach((m) => m.userData.turn(0)); App.render(); }
+  $('btn-ctl').addEventListener('click', () => { if (runNow) return; if (ctlOn) { stopControls(); lookAt('iso'); return; } stopSmoke(); ctlOn = true; ctlT = performance.now(); body.classList.add('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'true'); drawTag(true); drawDials(); $('hint').textContent = 'The flaps end where the ailerons begin. A bigger surface does more and takes workshop hours.'; lookAt('ctl'); });
+  /** Moves the surface in hand to its stops and back; on opening each one shows itself once. */
+  function wave(now) {
+    const c = view.craft, a = App.current, q = PAINT[store.get('ww-paint', 0)] || PAINT[0], dialK = document.activeElement && document.activeElement.matches('#dials input:active') ? document.activeElement.dataset.k : '';
+    const hand = drag ? drag.h.ctl : { ailMax: 'ail', elevMax: 'elev', rudMax: 'rud' }[dialK], t = (now - ctlT) / 1000, show = ['ail', 'elev', 'rud'][Math.floor(t / 1.8)], s = (k) => (hand === k ? (calm ? 1 : Math.sin(now / 420)) : !hand && !calm && show === k ? Math.sin((t % 1.8) / 1.8 * 2 * Math.PI) : 0) * D2R;
+    const m = c.movers, d = { ailR: s('ail') * a.ailMax, ailL: -s('ail') * a.ailMax, elevL: -s('elev') * a.elevMax, elevR: -s('elev') * a.elevMax, rud: s('rud') * a.rudMax }; Object.keys(d).forEach((k) => { m[k].material.color.set(q[1]); m[k].userData.turn(d[k]); });
+  }
 
   // ----------------------------------------------------------------- camera
   let cam = null;
   function shot(name) {
     const a = App.current, S = Math.max(a.span, a.fusLength * 1.25), asp = view.camera.aspect, wide = asp > 1.15, k = wide ? 1 : 0.88 / Math.min(1, asp * 1.15), c = new THREE.Vector3(0, 0.3, 0.45 * a.fusLength);
-    const at = { iso: [-0.62, 0.30, -0.98, 1.22], top: [-0.001, 1, 0.02, 1.35], side: [-1, 0.1, 0.02, 1.1], front: [0.03, 0.14, -1, 1.25], smoke: [-0.62, 0.34, 0.95, 1.25] }[name], d = new THREE.Vector3(at[0], at[1], at[2]).normalize().multiplyScalar(at[3] * S * k), pos = c.clone().add(d);
+    const at = { iso: [-0.62, 0.30, -0.98, 1.22], top: [-0.001, 1, 0.02, 1.35], side: [-1, 0.1, 0.02, 1.1], front: [0.03, 0.14, -1, 1.25], smoke: [-0.62, 0.34, 0.95, 1.25], ctl: [-0.5, 0.62, 0.95, 1.18] }[name], d = new THREE.Vector3(at[0], at[1], at[2]).normalize().multiplyScalar(at[3] * S * k), pos = c.clone().add(d);
     if (name !== 'top') { pos.x = clamp(pos.x, -16.5, 16.5); } pos.z = Math.min(pos.z, 17.5); pos.y = Math.max(view.craft ? view.craft.Lo.groundY + 0.6 : 0, pos.y);
     view.camera.near = 0.5; view.camera.far = 9000; view.camera.fov = wide ? 38 : 56; view.camera.updateProjectionMatrix(); return { pos, tgt: c };
   }
@@ -214,7 +246,7 @@ function start() {
     return (x) => (x <= x0 ? 0 : x < x1 ? hT * ((x - x0) / t.transition) ** 2 : hT + (x - x1) * g);
   }
   function startRun() {
-    if (runNow || !App.result) return; stopSmoke(); closeBoard();
+    if (runNow || !App.result) return; if (ctlOn) { stopControls(); lookAt('iso'); return; } stopSmoke(); closeBoard();
     const r = App.result, a = App.current, spec = job ? job.run : { kind: 'field', scene: 'farm', strip: Math.max(300, Math.ceil(r.field.takeoff.total / 50 + 1) * 50) };
     const v = job ? J.judge(job, a, r, begin) : null, gy = view.craft.Lo.groundY;
     view.setOption('markers', false); view.setOption('ghost', false); view.controls.enabled = false;
@@ -331,7 +363,7 @@ function start() {
   }
   let benchDrawn = false;
   function leave() {
-    stopSmoke(); closeBoard(); body.classList.remove('hangar', 'marks'); shownWorld = ''; world.bench(); view.setPropRate(0.35);
+    stopSmoke(); stopControls(); closeBoard(); body.classList.remove('hangar', 'marks'); shownWorld = ''; world.bench(); view.setPropRate(0.35);
     view.camera.near = 0.1; view.camera.far = 500; view.camera.fov = 35; view.controls.minDistance = 4; view.controls.maxDistance = 80; view.controls.enablePan = true; view.controls.maxPolarAngle = Math.PI * 0.495; view.camera.clearViewOffset(); view.camera.updateProjectionMatrix();
     view.setOption('paint', null); view.setOption('paint2', null); view.setOption('markers', $('opt-markers').checked); view.setOption('ghost', $('opt-ghost').checked);
     const on = document.querySelector('[data-lift].on'); view.setOption('liftMode', on ? on.dataset.lift : 'cruise'); view.setStage(true);
@@ -339,7 +371,7 @@ function start() {
   }
   // the test lab (lab.js) is drawn over the hangar and shares its camera and light
   let lab = false; const tellLab = (on) => { lab = on; offset(); body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
-  function mode(m) { if (runNow) return; if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') leave(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
+  function mode(m) { if (runNow) return; stopControls(); if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') leave(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => mode(b.dataset.mode)));
 
   let last = 0, gy = 0;
@@ -348,7 +380,7 @@ function start() {
     else if (body.classList.contains('hangar')) {
       if (cam) { const t = Math.min(1, (now - cam.t) / 900), e = ease(t); view.camera.position.lerpVectors(cam.p0, cam.p1, e); view.controls.target.lerpVectors(cam.q0, cam.q1, e); if (t >= 1) cam = null; }
       const c = view.camera.position, f = view.craft && view.craft.Lo.groundY; c.set(clamp(c.x, -17, 17), clamp(c.y, f + 0.35, f + world.headroom(c.x, c.z)), clamp(c.z, -30, 18)); view.camera.lookAt(view.controls.target);
-      if (f !== gy && shownWorld === 'hangar') { gy = f; world.hangar(f); } world.follow(view.rig.position); placeGrips();
+      if (f !== gy && shownWorld === 'hangar') { gy = f; world.hangar(f); } world.follow(view.rig.position); if (ctlOn) wave(now); placeGrips();
     }
     if (smokeOn && !calm) smoke.tick(now); last = now;
   });

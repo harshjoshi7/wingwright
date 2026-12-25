@@ -273,6 +273,7 @@ node tests/airfoil.js
 node tests/flow2d.js
 node tests/lattice.js
 node tests/structure.js
+node tests/surfaces.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_crash.mjs

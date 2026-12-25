@@ -9,7 +9,8 @@
  * fuelCap: usable tank capacity (C172S 53 US gal at 6 lb/gal, POH Section 1; other presets assume the listed fuel is full tanks).
  * Dynamics: dihedralDeg (C172S 1 deg 44 min, from J. McIver's 2003 C172 assessment citing 1956 prototype data; others illustrative); tailIncDeg is assumed,
  * set so that the elevator is near zero at the preset cruise (not a published value); elevChord is
- * the elevator chord / tailplane chord (assumed 0.4); rgx, rgy, rgz are Roskam's non-dimensional
+ * the elevator chord / tailplane chord (assumed 0.4); the other control surfaces: ailChord and rudChord likewise (assumed), ailIn the inner
+ * end of the ailerons as a share of the semi-span (assumed), elevMax, ailMax, rudMax their travel (UIUC C172 model); rgx, rgy, rgz are Roskam's non-dimensional
  * radii of gyration, I_xx = m (b R_x/2)^2, I_yy = m (L R_y/2)^2, I_zz = m ((b+L)/2 R_z/2)^2,
  * derived from the Cessna 172 inertias 948/1346/1967 slug ft^2 at 2,300 lb (UIUC C172 model)
  * and applied to every preset.
@@ -41,7 +42,8 @@
       // less, straight line to 41.0 in at 2,550 lb; aft 47.3 in at all weights.
       mtow: 1156.7, cgFwdLight: 15.55, massFwdBreak: 884.5, cgFwdMtow: 25.8, cgAft: 36.56,
       powerSL: 134000, propDiam: 1.93, propPitch: 1.524, propRpm: 2700, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 274,
-      dihedralDeg: 1.73, tailIncDeg: -1.8, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
+      dihedralDeg: 1.73, tailIncDeg: -1.8, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
+      rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 184, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
@@ -59,7 +61,8 @@
       massBag: 10, xBag: 2.95, massFuel: 67, xFuel: 2.45, fuelCap: 67, massReserve: 15,
       mtow: 737, cgFwdLight: 15, massFwdBreak: 590, cgFwdMtow: 22, cgAft: 36,
       powerSL: 82000, propDiam: 1.75, propPitch: 1.37, propRpm: 2550, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
-      dihedralDeg: 1.0, tailIncDeg: -2.0, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
+      dihedralDeg: 1.0, tailIncDeg: -2.0, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
+      rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2000, cruiseTAS: 52, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 60, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
@@ -77,7 +80,8 @@
       massBag: 10, xBag: 2.75, massFuel: 58, xFuel: 2.5, fuelCap: 58, massReserve: 12,
       mtow: 808, cgFwdLight: 18, massFwdBreak: 650, cgFwdMtow: 25, cgAft: 40,
       powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 265,
-      dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
+      dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
+      rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
       stMat: 'carbon', stSkin: 0.5, stWeb: 0.57, stCap: 3724, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
@@ -95,7 +99,8 @@
       massBag: 30, xBag: 3.9, massFuel: 210, xFuel: 2.85, fuelCap: 210, massReserve: 35,
       mtow: 1610, cgFwdLight: 14, massFwdBreak: 1290, cgFwdMtow: 22, cgAft: 36,
       powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
-      dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
+      dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
+      rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 875, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },

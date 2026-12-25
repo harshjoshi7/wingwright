@@ -14,7 +14,7 @@ export function predicted(p, key, h) {
 export class FlightTest {
   constructor(predict) { this.p = predict; this.done = {}; this.restart(); }
   restart() { this.win = []; this.roll = null; this.wasStalled = false; this.air = 0; }   // new flight, results kept
-  /** One 20 Hz sample: {t, V, h, rho, phi, alpha, alphaStall, nz, throttle, wheels, N, E, groundSpeed}. */
+  /** One 20 Hz sample: {t, V, h, rho, phi, alpha, alphaStall, nz, throttle, wheels, N, E, groundSpeed, helix, full}; helix = p b / 2V, full = aileron at its stop. */
   sample(s) {
     const e = V => V * Math.sqrt(s.rho / 1.225);
     // take-off roll: from rest to the last wheel leaving the ground, counted once airborne for 1 s
@@ -30,6 +30,8 @@ export class FlightTest {
     const stalled = s.alpha >= s.alphaStall;
     if (stalled && !this.wasStalled && s.nz > 0.7 && s.nz < 1.4 && this.air > 3) this.done.stall = { got: e(s.V) / Math.sqrt(s.nz), ref: this.p.vsEAS };
     this.wasStalled = stalled;
+    // roll: fastest rate while the aileron is at its stop, as a rate at 100 kt so that speed does not matter
+    if (this.p.helix && s.full && !stalled && (!this.done.helix || s.helix > this.done.helix.got)) this.done.helix = { got: s.helix, ref: this.p.helix };
     // steady full-throttle window: climb from the energy height (height + V^2/2g), top speed when level
     if (s.throttle < 0.98 || Math.abs(s.phi) > 15 * D2R || stalled) { this.win = []; return; }
     this.win.push(s);

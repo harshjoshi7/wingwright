@@ -64,6 +64,8 @@ export function check(d) {
   if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 15000]) || !rising(p.h)) bad("predict");
   if (!listOrNull(p.roc, p.h.length, [-50, 50]) || !listOrNull(p.vy, p.h.length, [5, 340]) || !listOrNull(p.vmax, p.h.length, [5, 340]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
+  if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
+  if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
   if (d.struct && !(d.struct.vf === null || ok(d.struct.vf, [5, 1000]))) bad("struct.vf");
   if (d.limits && !["de", "da", "dr"].every(k => ok(d.limits[k], [5, 45]))) bad("limits");

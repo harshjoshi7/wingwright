@@ -23,30 +23,12 @@
   'use strict';
 
   const DEG = Math.PI / 180;
-  // Control-surface assumptions (Wingwright models the elevator only).
-  const AIL_ETA = [0.54, 0.95];      // aileron span, fraction of semi-span (as drawn in the 3D view)
-  const AIL_CHORD = 0.25;             // aileron chord / wing chord (assumed)
-  const RUD_CHORD = 0.4;              // rudder chord / fin chord (assumed)
   // Reference: UIUC Cessna 172 linear model (J. Scott and M. Selig, 2000, values attributed to Roskam),
   // de3mirror.flightgear.org/fgdata/fgdata_2020_3/Aircraft-uiuc/models/cessna172/linear.html
-  // Deflection limits, deg (elevator 28/23, aileron 20/15, rudder 16/16), used for every preset;
+  // Deflection limits, deg: a design without its own has elevator 28/23, aileron 20/15, rudder 16/16; the smaller way keeps its share.
   // OpenFLIGHT uses max(|lo|, |hi|) symmetrically. Cl_da magnitude 0.178 /rad calibrates the aileron.
-  const LIMITS = { elevator: [-28, 23], aileron: [-20, 15], rudder: [-16, 16] };
+  const limitsOf = (c) => ({ elevator: [-c.elevMax, +(c.elevMax * 23 / 28).toFixed(1)], aileron: [-c.ailMax, +(c.ailMax * 0.75).toFixed(1)], rudder: [-c.rudMax, c.rudMax] });
   const UIUC = { Clda: 0.178, Cndr: 0.0657, Cldr: 0.0147, CYdr: 0.187, Cmde: -1.28, CLde: 0.43 };
-  // aileron strip theory, Cl_da = 2 aW tau / (S b) * integral of c(y) y dy over the aileron span
-  function stripClda(W, ac, model) {
-    const s = model.stab, g = model.geom, semi = ac.span / 2, lam = ac.taper, cr = g.cr;
-    const I = (y) => cr * (y * y / 2 + (lam - 1) * y * y * y / (3 * semi));
-    return 2 * s.aW * W.elevatorTau(AIL_CHORD) / (ac.area * ac.span) * (I(AIL_ETA[1] * semi) - I(AIL_ETA[0] * semi));
-  }
-  let kAilCache = null;
-  /** Factor that makes strip theory reproduce the UIUC C172 value on the stock C172S preset. */
-  function aileronFactor(W, c172) {
-    if (!c172) return 1;
-    if (!kAilCache || kAilCache.ref !== c172) kAilCache = { ref: c172, k: UIUC.Clda / stripClda(W, c172, W.buildModel(c172)) };
-    return kAilCache.k;
-  }
-
   // the names OpenFLIGHT's linear model reads from runtime_model (from its loader's import list)
   const RUNTIME_KEYS = ['CL_0', 'CL_alpha', 'CL_q_hat', 'CL_delta_e', 'CD0', 'Cm0', 'Cm_alpha', 'Cm_q_hat', 'Cm_de_per_deg',
     'CY_beta', 'CY_delta_r', 'Cl_beta', 'Cl_p_hat', 'Cl_r', 'Cl_da_per_deg', 'Cl_delta_r',
@@ -54,7 +36,7 @@
     'stall_speed_sea_level_m_s', 'recommended_initial_velocity_m_s'];
 
   /** Linear model of the design at its cruise point. W = physics API, r = W.analyse(ac). */
-  function linearModel(W, ac, r, c172) {
+  function linearModel(W, ac, r) {
     const m = r.model, s = m.stab, g = m.geom, cr = r.cruise;
     if (!r.dyn) throw new Error('no dynamic-stability result: the cruise point is not flyable');
     const lon = r.dyn.der.lon, lat = r.dyn.der.lat;
@@ -70,10 +52,10 @@
     const e = cr.CL * cr.CL / (Math.PI * A * (cr.CD - cr.cd0));
 
     // aileron: strip theory, calibrated so the stock C172S gives the UIUC value
-    const kAil = aileronFactor(W, c172), ClStrip = stripClda(W, ac, m), Clda = kAil * ClStrip;
+    const size = W.surfacesOf(ac), kAil = W.K_AIL, ClStrip = W.stripClda(m), Clda = kAil * ClStrip;
     // rudder: fin lift slope (Wingwright's Helmbold value) times flap effectiveness, at eta_t q.
     // Positive dr = right pedal = nose right (OpenFLIGHT convention): the fin is pushed to the left.
-    const tauR = W.elevatorTau(RUD_CHORD), etaV = s.etaT;
+    const tauR = W.elevatorTau(size.rudChord), etaV = s.etaT;
     const av = W.stabilityDerivatives(m, r.dyn.pt).av;                     // fin lift slope (Helmbold), /rad
     const CYdr = -etaV * (ac.vArea / S) * av * tauR;
     const lv = ac.hArm, zv = 0.3 * 1.2 * ac.fusWidth + 0.4 * ac.vHeight;   // same fin arm and height as the derivatives
@@ -108,7 +90,7 @@
 
   /** YAML text of an OpenFLIGHT linear aircraft model. id: folder/file name token. */
   function toYaml(W, ac, r, opts) {
-    const o = opts || {}, L = linearModel(W, ac, r, o.c172), m = r.model, g = m.geom, R = L.ref, rt = L.rt;
+    const o = opts || {}, L = linearModel(W, ac, r), m = r.model, g = m.geom, R = L.ref, rt = L.rt, size = W.surfacesOf(ac), lim = limitsOf(size);
     const id = o.id || 'WINGWRIGHT', title = o.title || 'Wingwright design';
     const zW = (ac.wingMount === 'low' ? -0.35 : 0.55) * ac.fusWidth, zT = 0.25 * ac.fusWidth;
     const crh = 2 * ac.hArea / (ac.hSpan * 1.6), cth = 0.6 * crh;
@@ -160,9 +142,9 @@
       `  alpha_deg: [${num(rt.alpha_stall_negative)}, ${num(rt.alpha_stall_positive)}]`,
       '  beta_deg: [-20, 20]',
       '  controls_deg:',
-      `    da: [${LIMITS.aileron.join(', ')}]`,
-      `    de: [${LIMITS.elevator.join(', ')}]`,
-      `    dr: [${LIMITS.rudder.join(', ')}]`,
+      `    da: [${lim.aileron.join(', ')}]`,
+      `    de: [${lim.elevator.join(', ')}]`,
+      `    dr: [${lim.rudder.join(', ')}]`,
       '',
       'configurations:',
       '  - id: clean',
@@ -196,11 +178,11 @@
       `    - {name: fuselage_main, diameter_m: ${num(1.2 * ac.fusWidth)}, length_m: ${num(ac.fusLength)}, nose_position_m: ${xyz(0, 0, 0)}}`,
       '  lifting_surfaces:',
       ...surface('main_wing', 'wing', ac.area, ac.span, ac.taper, g.cr, ac.xWing - 0.25 * g.cr, zW, ac.dihedralDeg || 0, ac.incidenceDeg, nearestNaca(W, ac), false,
-        { name: 'main_wing_aileron', type: 'aileron', chord_fraction: AIL_CHORD, eta_start: AIL_ETA[0], eta_end: AIL_ETA[1] }, ac.washoutDeg),
+        { name: 'main_wing_aileron', type: 'aileron', chord_fraction: size.ailChord, eta_start: size.ailIn, eta_end: size.ailOut }, ac.washoutDeg),
       ...surface('HTP', 'horizontal_stabilizer', ac.hArea, ac.hSpan, cth / crh, crh, xT - 0.25 * crh, zT, 0, ac.tailIncDeg || 0, '0009', false,
-        { name: 'HTP_elevator', type: 'elevator', chord_fraction: ac.elevChord, eta_start: 0.05, eta_end: 1 }, 0),
+        { name: 'HTP_elevator', type: 'elevator', chord_fraction: size.elevChord, eta_start: 0.05, eta_end: 1 }, 0),
       ...surface('VTP', 'vertical_stabilizer', ac.vArea, ac.vHeight, ctv / cv, cv, xT - 0.1 * cv, zT, 0, 0, '0009', true,
-        { name: 'VTP_rudder', type: 'rudder', chord_fraction: RUD_CHORD, eta_start: 0.05, eta_end: 1 }, 0),
+        { name: 'VTP_rudder', type: 'rudder', chord_fraction: size.rudChord, eta_start: 0.05, eta_end: 1 }, 0),
       '  propeller:',
       `    diameter_m: ${num(ac.propDiam)}`,
       `    position_m: ${xyz(0.05, 0, 0)}`,
@@ -222,9 +204,9 @@
       'actuators:',
       '  surface_rate_limit_deg_s: {HTP_elevator: 60, VTP_rudder: 60, main_wing_aileron: 60}',
       '  position_limit_deg:',
-      `    HTP_elevator: [${LIMITS.elevator.join(', ')}]`,
-      `    VTP_rudder: [${LIMITS.rudder.join(', ')}]`,
-      `    main_wing_aileron: [${LIMITS.aileron.join(', ')}]`,
+      `    HTP_elevator: [${lim.elevator.join(', ')}]`,
+      `    VTP_rudder: [${lim.rudder.join(', ')}]`,
+      `    main_wing_aileron: [${lim.aileron.join(', ')}]`,
       '',
       'quality:',
       '  missing_term_policy: zero',
@@ -233,8 +215,8 @@
       `    - "Cm_q_hat includes Cm_alpha_dot (${num(L.folded.Cmq)} + ${num(L.folded.Cmad)}) and CL_q_hat includes CL_alpha_dot: OpenFLIGHT's linear model has no alpha-dot terms."`,
       `    - "Thrust is constant: ${num(L.thrust)} N, the full-throttle value at V_y (${num(L.vy)} m/s) at sea level. OpenFLIGHT's linear thrust does not fall with speed or altitude, so top speed and ceiling will be too high."`,
       `    - "Drag polar CD0 + CL^2/(pi AR e) fitted through the Wingwright cruise point (e = ${num(R.e)} includes trim and viscous drag-due-to-lift)."`,
-      `    - "Aileron: strip theory over ${AIL_ETA[0]}-${AIL_ETA[1]} of the semi-span, chord ratio ${AIL_CHORD} (assumed), times ${num(L.kAil)} so the stock C172S matches the UIUC C172 model (0.178 /rad). Adverse aileron yaw (Cn_delta_a) is not modelled: 0."`,
-      `    - "Rudder: chord ratio ${RUD_CHORD} (assumed), Helmbold fin lift slope, flap effectiveness as for the elevator. Not calibrated; on the stock C172S it is within 2 % of the UIUC Cn_dr."`,
+      `    - "Aileron: strip theory over ${size.ailIn}-${size.ailOut} of the semi-span, chord ratio ${size.ailChord}, times ${num(L.kAil)} so the stock C172S matches the UIUC C172 model (0.178 /rad). Adverse aileron yaw (Cn_delta_a) is not modelled: 0."`,
+      `    - "Rudder: chord ratio ${size.rudChord}, Helmbold fin lift slope, flap effectiveness as for the elevator. Not calibrated; on the stock C172S it is within 2 % of the UIUC Cn_dr."`,
       '    - "Deflection limits (elevator 28, aileron 20, rudder 16 deg) are the UIUC C172 model values, used for every preset."',
       '    - "Flaps are not modelled in the simulator file: clean configuration only."',
       '',
@@ -279,7 +261,7 @@
     ];
   }
 
-  const API = { linearModel, toYaml, stripClda, RUNTIME_KEYS, LIMITS, UIUC, AIL_ETA, AIL_CHORD, RUD_CHORD };
+  const API = { linearModel, toYaml, RUNTIME_KEYS, limitsOf, UIUC };
   root.WWOpenFlight = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

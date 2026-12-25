@@ -33,13 +33,33 @@ function wingLoop(a, n) {
   return foil ? window.WWAirfoil.coords(foil.k, n).slice(0, -1) : nacaLoop(a.naca, n);
 }
 
-/** Lofted lifting surface through stations; vertical=true builds a fin. */
+/**
+ * Outline cut at the hinge, for the part of a wing that carries a control surface (points behind the hinge gather on it),
+ * and the outline of that control surface with its rounded nose, in the same number of points as `loop`.
+ */
+function cutAt(loop, xh) {
+  const n = loop.length / 2, sides = { 1: loop.slice(0, n + 1), '-1': [loop[0]].concat(loop.slice(n).reverse()) };    // trailing to leading edge, upper and lower
+  const surf = (u, side) => { const list = sides[side]; let i = 0; while (i < list.length - 2 && list[i + 1][0] > u) i++; const p = list[i], q = list[i + 1], f = (p[0] - u) / Math.max(1e-9, p[0] - q[0]); return p[1] + f * (q[1] - p[1]); };
+  const top = surf(xh, 1), bot = surf(xh, -1), mid = (top + bot) / 2, r = (top - bot) / 2, flap = [], N = 10, K = 5;
+  for (let i = 0; i <= N; i++) { const u = 1 - (1 - xh) * i / N; flap.push([u, surf(u, 1)]); }
+  for (let i = 1; i < K; i++) { const t = Math.PI * i / K; flap.push([xh - r * Math.sin(t), mid + r * Math.cos(t)]); }
+  for (let i = N; i >= 1; i--) { const u = 1 - (1 - xh) * i / N; flap.push([u, surf(u, -1)]); }
+  return { box: loop.map(([u, v], i) => (u > xh ? [xh, i <= n ? top : bot] : [u, v])), flap, mid, xh };
+}
+/** Stations of a whole wing from its centre to both tips; between e0 and e1 of the half span it is cut out for a control surface. */
+function cutLoft(at, loop, cut, e0, e1, n) {
+  const half = [], seg = (a, b, k, l) => { for (let i = 0; i <= k; i++) half.push([a + (b - a) * i / k, l]); };
+  if (e0 > 0) seg(0, e0, n[0], loop); seg(e0, e1, n[1], cut.box); if (e1 < 1) seg(e1, 1, n[2], loop);
+  return half.slice(1).reverse().map(([e, l]) => [-e, l]).concat(half).map(([e, l]) => Object.assign(at(e), { loop: l }));
+}
+
+/** Lofted lifting surface through stations; vertical=true builds a fin. A station may bring its own outline (st.loop). */
 function liftingSurface(loop, stations, vertical, colors) {
   const P = loop.length, pos = [], col = [], idx = [];
   stations.forEach((st, i) => {
     const c = st.chord, th = st.twist || 0, zq = st.zLE + 0.25 * c;
     const ccol = colors ? colors[i] : null;
-    loop.forEach(([u, v]) => {
+    (st.loop || loop).forEach(([u, v]) => {
       const uq = (u - 0.25) * c, vv = v * c;
       if (vertical) pos.push(vv, st.h + st.s, zq + uq);
       else pos.push(st.s, st.h - uq * Math.sin(th) + vv * Math.cos(th), zq + uq * Math.cos(th) + vv * Math.sin(th));
@@ -302,16 +322,12 @@ function buildAircraft(a, res, opts) {
     const eta = Math.abs(2 * s / a.span), c = chordAt(eta);
     return { s, chord: c, zLE: a.xWing - 0.25 * geom.cr, h: Lo.wingY + Math.abs(s) * Math.tan(dihedral), twist: (a.incidenceDeg + a.washoutDeg * eta) * D2R, eta };
   };
-  for (let k = 0; k <= NS; k++) {
-    const st = station(-a.span / 2 + a.span * k / NS);
-    // straight trailing edge inboard like the 172: keep the LE line, chord from the inputs
-    st.zLE = a.xWing - 0.25 * st.chord;
-    wingStations.push(st);
-    colors.push(ramp(llt.sectionCl(alpha, Math.min(st.eta, 0.98)) / a.clmax));
-  }
+  const size = WW.surfacesOf(a), b2 = a.span / 2, wLoop = wingLoop(a, 40), wCut = cutAt(wLoop, 1 - size.ailChord), tone = (e) => ramp(llt.sectionCl(alpha, Math.min(Math.abs(e), 0.98)) / a.clmax);
+  const wingAt = (e) => { const st = station(e * b2); st.zLE = a.xWing - 0.25 * st.chord; return st; };     // straight quarter-chord line
+  cutLoft(wingAt, wLoop, wCut, size.ailIn, size.ailOut, [12, 9, 3]).forEach((st) => { wingStations.push(st); colors.push(tone(st.eta)); });
   const lift = opts.liftMode !== 'off';
-  const wingParts = [add(new THREE.Mesh(liftingSurface(wingLoop(a, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat))];
-  // flap / aileron hinge lines on the upper surface
+  const wingParts = [add(new THREE.Mesh(liftingSurface(wLoop, wingStations, false, lift ? colors : null), lift ? liftMat : surfMat))];
+  // flap hinge lines on the upper surface
   const af = WW.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 }, foil = WW.parseFoil(a.foil);
   const upper = (u) => {
     if (foil) return window.WWAirfoil.surface(foil.k, u, 1);
@@ -324,34 +340,41 @@ function buildAircraft(a, res, opts) {
     return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), zq + uq * Math.cos(th) + vv * Math.sin(th));
   };
   const hingeMat = new THREE.LineBasicMaterial({ color: 0x1b1f24, transparent: true, opacity: 0.55 });
-  const b2 = a.span / 2, sRoot = S.hwZ(a.xWing) * 0.92, sFlap = 0.54 * b2, sAil = 0.95 * b2;
+  /**
+   * A control surface between two shares of the span that turns about its hinge; turn(rad), trailing edge down (to
+   * starboard on the fin) is positive.
+   */
+  const movers = {};
+  const mover = (name, at, e0, e1, cut, o) => {
+    const list = []; for (let k = 0; k <= 8; k++) list.push(at(e0 + (e1 - e0) * k / 8));
+    const g = liftingSurface(cut.flap, list, o.vertical, o.colors && list.map((st) => tone(st.eta)));
+    const hinge = (st) => { const c = st.chord, uq = (cut.xh - 0.25) * c, vv = cut.mid * c, th = st.twist || 0, zq = st.zLE + 0.25 * c; return o.vertical ? new THREE.Vector3(vv, st.h + st.s, zq + uq) : new THREE.Vector3(st.s, st.h - uq * Math.sin(th) + vv * Math.cos(th), zq + uq * Math.cos(th) + vv * Math.sin(th)); };
+    const p = hinge(list[0]), axis = hinge(list[8]).sub(p).normalize(); g.translate(-p.x, -p.y, -p.z);
+    const m = add(new THREE.Mesh(g, (o.colors ? liftMat : surfMat).clone())); m.position.copy(p); m.userData.turn = (d) => m.quaternion.setFromAxisAngle(axis, o.vertical ? -d : d); movers[name] = m; return m;
+  };
+  const gap = 0.012 / b2, sRoot = S.hwZ(a.xWing) * 0.92;
+  wingParts.push(mover('ailL', wingAt, -size.ailOut + gap, -size.ailIn - gap, wCut, { colors: lift }), mover('ailR', wingAt, size.ailIn + gap, size.ailOut - gap, wCut, { colors: lift }));
   [1, -1].forEach((sd) => {
-    const segs = [];
-    for (let k = 0; k <= 20; k++) segs.push(onWing(sd * (sRoot + (sAil - sRoot) * k / 20), 0.74));
+    const segs = []; for (let k = 0; k <= 12; k++) segs.push(onWing(sd * (sRoot + (size.ailIn * b2 - sRoot) * k / 12), 0.74));
     const l1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(segs), hingeMat); grp.add(l1); wingParts.push(l1);
-    const cut = [];
-    for (let k = 0; k <= 6; k++) cut.push(onWing(sd * sFlap, 0.74 + 0.26 * k / 6));
-    const l2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cut), hingeMat); grp.add(l2); wingParts.push(l2);
   });
 
-  // tailplane (symmetric section, rounded-off tips)
-  const tcode = '00' + String(Math.round(a.hTc * 100)).padStart(2, '0');
-  const hst = [];
-  for (let k = 0; k <= 16; k++) {
-    const s = -a.hSpan / 2 + a.hSpan * k / 16, eta = Math.abs(2 * s / a.hSpan);
-    const c = Lo.crh * (1 - 0.35 * eta) * (eta > 0.85 ? Math.sqrt(Math.max(0.15, 1 - Math.pow((eta - 0.85) / 0.15, 2))) : 1);
-    hst.push({ s, chord: c, zLE: Lo.zTail - 0.25 * Lo.crh + 0.3 * Lo.crh * eta * 0.5, h: Lo.tailY, twist: 0 });
-  }
-  add(new THREE.Mesh(liftingSurface(nacaLoop(tcode, 20), hst, false), surfMat));
+  // tailplane (symmetric section, rounded-off tips); the elevator ends where the rounding starts
+  const tLoop = nacaLoop('00' + String(Math.round(a.hTc * 100)).padStart(2, '0'), 20), tCut = cutAt(tLoop, 1 - size.elevChord), hst = [];
+  const tailAt = (e) => {
+    const eta = Math.abs(e), c = Lo.crh * (1 - 0.35 * eta) * (eta > 0.85 ? Math.sqrt(Math.max(0.15, 1 - Math.pow((eta - 0.85) / 0.15, 2))) : 1);
+    return { s: e * a.hSpan / 2, chord: c, zLE: Lo.zTail - 0.25 * Lo.crh + 0.3 * Lo.crh * eta * 0.5, h: Lo.tailY, twist: 0 };
+  };
+  for (let k = -8; k <= 8; k++) hst.push(tailAt(k / 8));
+  add(new THREE.Mesh(liftingSurface(tLoop, cutLoft(tailAt, tLoop, tCut, 0, 0.85, [0, 6, 6]), false), surfMat));
+  mover('elevL', tailAt, -0.845, -0.02, tCut, {}); mover('elevR', tailAt, 0.02, 0.845, tCut, {});
 
   // fin (swept leading edge) with dorsal fillet
-  const vcode = '00' + String(Math.round(a.vTc * 100)).padStart(2, '0');
-  const vst = [], sweep = Math.tan(35 * D2R);
-  for (let k = 0; k <= 10; k++) {
-    const s = a.vHeight * k / 10, c = Lo.cv * (1 - 0.45 * k / 10);
-    vst.push({ s, chord: c, zLE: Lo.finTE - Lo.cv + s * sweep, h: Lo.finBase });
-  }
-  add(new THREE.Mesh(liftingSurface(nacaLoop(vcode, 20), vst, true), surfMat));
+  const vLoop = nacaLoop('00' + String(Math.round(a.vTc * 100)).padStart(2, '0'), 20), vCut = cutAt(vLoop, 1 - size.rudChord), vst = [], sweep = Math.tan(35 * D2R);
+  const finAt = (e) => ({ s: e * a.vHeight, chord: Lo.cv * (1 - 0.45 * e), zLE: Lo.finTE - Lo.cv + e * a.vHeight * sweep, h: Lo.finBase });
+  for (let k = 0; k <= 10; k++) vst.push(finAt(k / 10));
+  add(new THREE.Mesh(liftingSurface(vCut.box, vst, true), surfMat));
+  mover('rud', finAt, 0, 1, vCut, { vertical: true });
   const finLE = Lo.finTE - Lo.cv, zD = finLE - 1.3 * sz;
   const dorsal = new THREE.Shape();
   dorsal.moveTo(zD, S.topZ(zD) - 0.03);
@@ -367,9 +390,8 @@ function buildAircraft(a, res, opts) {
     const s = a.vHeight * (0.62 + 0.12 * k / 4), c = Lo.cv * (1 - 0.45 * s / a.vHeight);
     finBand.push({ s, chord: c * 1.004, zLE: Lo.finTE - Lo.cv + s * sweep - 0.002, h: Lo.finBase });
   }
-  const fb = liftingSurface(nacaLoop('0010', 16), finBand, true);
-  fb.scale(1.25, 1, 1);
-  grp.add(new THREE.Mesh(fb, std(opts.paint || COL.mod, 0.4, 0.1)));
+  const bandMat = std(opts.paint || COL.mod, 0.4, 0.1), bCut = cutAt(nacaLoop('0010', 16), 1 - size.rudChord), band = (loop) => liftingSurface(loop, finBand, true).scale(1.25, 1, 1), at = movers.rud.position;
+  grp.add(new THREE.Mesh(band(bCut.box), bandMat)); movers.rud.add(new THREE.Mesh(band(bCut.flap).translate(-at.x, -at.y, -at.z), bandMat));
 
   // landing gear: spring-steel mains with wheel fairings, nose oleo
   if (a.gearDA > 0.02) {
@@ -410,7 +432,7 @@ function buildAircraft(a, res, opts) {
     tail(s, u, side, off) { const st = between(hst, s); return new THREE.Vector3(s, st.h + side * (symmetric(a.hTc)(u) * st.chord + off), st.zLE + u * st.chord); },
     fin(s, u, side, off) { const st = between(vst, s); return new THREE.Vector3(side * (symmetric(a.vTc)(u) * st.chord + off), Lo.finBase + s, st.zLE + u * st.chord); },
   };
-  return { grp, Lo, prop, wingParts, skin };
+  return { grp, Lo, prop, wingParts, skin, movers, size };
 }
 
 /** Dashed outline of the baseline aircraft (planform, tail, fin, fuselage plan and side). */

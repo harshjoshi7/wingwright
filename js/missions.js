@@ -17,6 +17,7 @@
   const HOURS = {
     span: 9, area: 8, taper: 60, washoutDeg: 5, xWing: 70, hArea: 12, hSpan: 6, hArm: 25,
     vArea: 14, vHeight: 6, propDiam: 40, propPitch: 25,
+    ailChord: 60, ailIn: 40, elevChord: 40, rudChord: 30, elevMax: 0.3, ailMax: 0.3, rudMax: 0.3,
   };
   const HOURS_PER_KG_TANK = 0.06, HOURS_SECTION = 25, HOURS_STRUCTURE = 15;      // from the test lab: another wing section, another wing structure
   const STRUCTURE = ['stMat', 'stSkin', 'stWeb', 'stCap', 'stStr', 'stStrA', 'stRib', 'stStrut'];

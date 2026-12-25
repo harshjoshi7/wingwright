@@ -127,7 +127,7 @@ export function buildNavion() {
 // A Wingwright design drawn from its own dimensions (design.js setup). Same axes and moving parts as
 // buildNavion; body shape and gear legs are generic, sized to the design's fuselage and wheel positions.
 export function buildDesign(s) {
-  const root = new THREE.Group(), parts = {}, g = s.geom, rx = g.w / 2;
+  const root = new THREE.Group(), parts = {}, g = s.geom, rx = g.w / 2, [ailIn, ailOut, ailC, elevC, rudC] = g.surf || [0.54, 0.95, 0.26, 0.4, 0.4];
   const mesh = (geo, mat, parent = root) => { const m = new THREE.Mesh(geo, mat); parent.add(m); return m; };
   const at = f => g.xNose - f * g.L;                                // body x at a fraction of the length
   // fuselage: a high-wing cabin carries the wing on its roof; a low-wing one has a bubble canopy
@@ -158,8 +158,8 @@ export function buildDesign(s) {
     const w = new THREE.Group(); w.position.set(g.xWing + 0.25 * cr, 0, g.zWing); w.rotation.set(-side * dih, g.inc * Math.PI / 180, 0);
     const p = mesh(airfoilPanel(semi, cr, ct, 0.12, 0.12, 0.25 * dc, 8), PAINT, w); if (side < 0) p.scale.y = -1;
     const tip = mesh(new THREE.BoxGeometry(0.75 * ct, 0.05, 0.1 * ct), RED, w); tip.position.set(-0.25 * dc - 0.45 * ct, side * semi, 0);
-    parts[side > 0 ? "ailR" : "ailL"] = flap(w, side, semi, cr, ct, 0.25 * dc, 0.54, 0.95, 0.25, TRIM, 0.035 * cr);
-    root.add(w); parts.wings.push({ side, group: w, semi, panel: p.geometry.attributes.position, flat: p.geometry.attributes.position.array.slice(), ride: [[tip, 1], [parts[side > 0 ? "ailR" : "ailL"].parent, 0.56]], now: 0 });
+    parts[side > 0 ? "ailR" : "ailL"] = flap(w, side, semi, cr, ct, 0.25 * dc, ailIn, ailOut, ailC, TRIM, 0.035 * cr);
+    root.add(w); parts.wings.push({ side, group: w, semi, panel: p.geometry.attributes.position, flat: p.geometry.attributes.position.array.slice(), ride: [[tip, 1], [parts[side > 0 ? "ailR" : "ailL"].parent, ((ailIn + ailOut) / 2) ** 2]], now: 0 });
     if (g.struts) {
       const a = new THREE.Vector3(g.xWing - 0.1, side * rx * 0.95, 0.4 * g.w), b = new THREE.Vector3(g.xWing, side * 0.47 * semi, g.zWing - 0.47 * semi * Math.tan(dih));
       const st = mesh(new THREE.CylinderGeometry(0.035, 0.035, a.distanceTo(b), 8), PAINT); parts.wings[parts.wings.length - 1].strut = st;
@@ -169,12 +169,12 @@ export function buildDesign(s) {
   // tailplane, elevator, fin and rudder
   const ch = 2 * g.hArea / (g.hSpan * 1.6), ht = new THREE.Group(); ht.position.set(g.xTail + 0.25 * ch, 0, -0.15 * g.w);
   for (const side of [1, -1]) { const p = mesh(airfoilPanel(g.hSpan / 2, ch, 0.6 * ch, 0.09, 0.09, 0.2 * ch), PAINT, ht); if (side < 0) p.scale.y = -1; }
-  const elev = new THREE.Group(); elev.position.x = -0.62 * ch;
-  mesh(new THREE.BoxGeometry(0.32 * ch, 0.96 * g.hSpan, 0.035), TRIM, elev).position.x = -0.16 * ch; ht.add(elev); root.add(ht); parts.elev = elev;
+  const elev = new THREE.Group(); elev.position.x = -(1.02 - 1.0 * elevC) * ch;
+  mesh(new THREE.BoxGeometry(0.8 * elevC * ch, 0.96 * g.hSpan, 0.035), TRIM, elev).position.x = -0.4 * elevC * ch; ht.add(elev); root.add(ht); parts.elev = elev;
   const cv = 2 * g.vArea / (g.vHeight * 1.55), sweep = 0.5 * g.vHeight, zFin = -0.12 * g.w;
   const fin = mesh(airfoilPanel(g.vHeight, cv, 0.55 * cv, 0.09, 0.09, sweep), PAINT); fin.rotation.x = -Math.PI / 2; fin.position.set(at(0.995) + cv, 0, zFin);
-  const rudAxis = new THREE.Group(); rudAxis.position.set(at(0.995) + 0.35 * cv, 0, zFin); rudAxis.rotation.y = Math.atan((sweep - 0.29 * cv) / g.vHeight);
-  const rud = new THREE.Group(); mesh(new THREE.BoxGeometry(0.35 * cv, 0.035, g.vHeight), RED, rud).position.set(-0.17 * cv, 0, -g.vHeight / 2); rudAxis.add(rud); root.add(rudAxis); parts.rud = rud;
+  const rudAxis = new THREE.Group(); rudAxis.position.set(at(0.995) + 0.875 * rudC * cv, 0, zFin); rudAxis.rotation.y = Math.atan((sweep - 0.29 * cv) / g.vHeight);
+  const rud = new THREE.Group(); mesh(new THREE.BoxGeometry(0.875 * rudC * cv, 0.035, g.vHeight), RED, rud).position.set(-0.43 * rudC * cv, 0, -g.vHeight / 2); rudAxis.add(rud); root.add(rudAxis); parts.rud = rud;
   // tricycle gear on the physics contact points
   const gear = new THREE.Group(); parts.legs = []; parts.legZ = GEAR.points[0].r[2] - 0.75;
   for (const { r: [x, y, z] } of GEAR.points) {

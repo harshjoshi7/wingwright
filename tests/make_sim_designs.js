@@ -8,5 +8,5 @@ cases.push(['c172_long_wing', { ...P.trainer4, span: 14, area: 18 }]);
 cases.push(['c172_low_power', { ...P.trainer4, powerSL: 95000 }]);
 cases.push(['tourer_small_tail', { ...P.tourer, hArea: 2.2, vArea: 1.1 }]);
 const out = {};
-for (const [key, ac] of cases) { const r = W.analyse(ac); out[key] = F.record(W, ac, r, { c172: P.trainer4, name: ac.name, analysis: X.forFlight(ac, r) }); }
+for (const [key, ac] of cases) { const r = W.analyse(ac); out[key] = F.record(W, ac, r, { name: ac.name, analysis: X.forFlight(ac, r) }); }
 console.log('{\n' + Object.entries(out).map(([k, d]) => JSON.stringify(k) + ': ' + JSON.stringify(d)).join(',\n') + '\n}');

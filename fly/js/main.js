@@ -349,11 +349,12 @@ function record(c) {
 function sampleTest(c) {
   const a = aero(S.x, c, 0, S.env), m = apM();
   flightTest.sample({ t: S.t, V: a.diag.V, h: m.h, rho: a.diag.rho, phi: m.phi, alpha: a.diag.alpha, alphaStall: AC.alphaStall, nz: -a.F[2] / AC.W,
-    throttle: input.throttle, wheels: S.contacts.length, N: m.N, E: m.E, groundSpeed: Math.hypot(m.vN, m.vE) });
+    throttle: input.throttle, wheels: S.contacts.length, N: m.N, E: m.E, groundSpeed: Math.hypot(m.vN, m.vE), helix: Math.abs(S.x[6]) * AC.b / (2 * a.diag.V), full: Math.abs(c.da) > 0.98 * design.lim.da });
 }
 function drawTestCard() {
   const p = flightTest.p, n = v => v.toFixed(0), at = k => predicted(p, k, S.strip.hA), rows = [   // before a test: predictions at this airport
     ["toRoll", "Take-off roll", at("toRoll"), v => `${n(v)} m`], ["stall", "Stall speed (EAS)", p.vsEAS, v => `${n(v / KT)} kt`],
+    ["helix", "Roll rate at 100 kt", p.helix ?? null, v => `${n(v * 2 * 100 * KT / AC.b / D2R)}°/s`],
     ["climb", "Best climb", at("roc"), v => `${n(v * 196.85)} ft/min`], ["vmax", "Top speed, level", at("vmax"), v => `${n(v / KT)} kt`]];
   $("cardRows").innerHTML = rows.map(([k, name, ref, f]) => {
     const d = flightTest.done[k], r = d ? d.ref : ref;

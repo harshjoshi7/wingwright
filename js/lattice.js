@@ -19,7 +19,7 @@
   const D2R = Math.PI / 180, PI4 = 1 / (4 * Math.PI);
   const ETA_T = 0.9;            // dynamic pressure at the tail / free stream, as in physics.js
   const GAIN = 0.85;            // controls turn the flow less than an ideal hinge does (also physics.js, elevatorTau)
-  const FLAP = { hinge: 0.74, inner: 0.54, outer: 0.95 };     // as drawn in the 3D view: flap to 54 %, aileron to 95 % semi-span
+  const SURFACES = { ailChord: 0.26, ailIn: 0.54, ailOut: 0.95, elevChord: 0.4, rudChord: 0.4 };      // sizes of a design without its own, as in physics.js
 
   // --------------------------------------------------------------- geometry
   /** Camber-line slope dz/dx of a Kulfan airfoil. */
@@ -43,12 +43,12 @@
     // the fin reaches down to the tailplane through the tail cone, which acts as an end plate
     const crv = 2 * ac.vArea / (ac.vHeight * 1.55), z0 = 0.15 * d, h = ac.vHeight, ext = 0.2 * d;
     const fin = (eta) => { const z = z0 + eta * (h + ext), s = Math.max(0, (z - z0 - ext) / h), c = crv * (1 - 0.45 * s); return { x: xT + 0.25 * crv - 0.5 * c, y: 0, z, c, twist: 0 }; };
-    const E = 1 - (ac.elevChord == null ? 0.4 : ac.elevChord);
+    const size = (k) => (ac[k] == null ? SURFACES[k] : ac[k]), hinge = 1 - size('ailChord'), inner = size('ailIn'), outer = size('ailOut'), E = 1 - size('elevChord');
     return [
       { name: 'wing', at: wing, lo: -1, hi: 1, ns: o.ns || 32, nc: o.nc || 6, slope: o.slope || (() => 0),
-        controls: { da: { hinge: FLAP.hinge, gain: (e) => (Math.abs(e) > FLAP.inner && Math.abs(e) < FLAP.outer ? -Math.sign(e) : 0) }, df: { hinge: FLAP.hinge, gain: (e) => (Math.abs(e) < FLAP.inner && Math.abs(e) * b2 > w / 2 ? 1 : 0) } } },
+        controls: { da: { hinge, gain: (e) => (Math.abs(e) > inner && Math.abs(e) < outer ? -Math.sign(e) : 0) }, df: { hinge: 1 - SURFACES.ailChord, gain: (e) => (Math.abs(e) < inner && Math.abs(e) * b2 > w / 2 ? 1 : 0) } } },
       { name: 'tail', q: ETA_T, at: tail, lo: -1, hi: 1, ns: o.nsTail || 12, nc: 4, slope: () => 0, controls: { de: { hinge: E, gain: () => 1 } } },
-      { name: 'fin', q: ETA_T, at: fin, lo: 0, hi: 1, ns: o.nsFin || 7, nc: 4, slope: () => 0, controls: { dr: { hinge: 0.6, gain: (e) => (e * (h + ext) > ext ? 1 : 0) } } },
+      { name: 'fin', q: ETA_T, at: fin, lo: 0, hi: 1, ns: o.nsFin || 7, nc: 4, slope: () => 0, controls: { dr: { hinge: 1 - size('rudChord'), gain: (e) => (e * (h + ext) > ext ? 1 : 0) } } },
     ];
   }
 
@@ -283,7 +283,7 @@
     return (i, a) => { const m = mine[i], p = read(m.A, a), q = read(m.B, a), f = m.f; return { cl: p.cl + f * (q.cl - p.cl), cd: p.cd + f * (q.cd - p.cd), cm: p.cm + f * (q.cm - p.cm), alphaL0: m.A.alphaL0 + f * (m.B.alphaL0 - m.A.alphaL0), aStall: m.A.aStall + f * (m.B.aStall - m.A.aStall), stalled: a > m.A.aStall + f * (m.B.aStall - m.A.aStall) }; };
   }
 
-  const API = { surfacesOf, create, ofAircraft, derivatives, trim, sections, camberSlope, fuselage, FLAP };
+  const API = { surfacesOf, create, ofAircraft, derivatives, trim, sections, camberSlope, fuselage };
   root.WWLattice = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

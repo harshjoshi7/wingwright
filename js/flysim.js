@@ -30,14 +30,14 @@
     return [my - b * mx, b];
   }
 
-  /** Aircraft record. W = physics API, ac = design, r = W.analyse(ac), c172 = stock C172S preset. */
+  /** Aircraft record. W = physics API, ac = design, r = W.analyse(ac). */
   function record(W, ac, r, opts) {
-    const o = opts || {}, L = OF.linearModel(W, ac, r, o.c172), m = r.model, rt = L.rt, DEG = Math.PI / 180;
+    const o = opts || {}, L = OF.linearModel(W, ac, r), m = r.model, rt = L.rt, DEG = Math.PI / 180;
     const X = o.analysis, I = r.dyn.inertia, lon = Object.assign({}, r.dyn.der.lon, X && X.lon), lat = Object.assign({}, r.dyn.der.lat, X && X.lat);
     // the cruise trim (angle of attack, elevator) stays the bench's, whichever derivatives are used
     const { alphaB, de: deTrim, CL: CLtrim } = L.trim, CL0 = CLtrim - lon.CLa * alphaB - lon.CLde * deTrim, Cm0 = -lon.Cma * alphaB - lon.Cmde * deTrim;
     const Clda = -rt.Cl_da_per_deg / DEG, rud = X ? X.controls : { CYdr: -rt.CY_delta_r, Cldr: -rt.Cl_delta_r, Cndr: -rt.Cn_dr_per_deg / DEG, yawPerRoll: 0 };
-    const dyn = X ? W.dynamicModes(m, ac.altitude, ac.cruiseTAS, X) : r.dyn;
+    const dyn = X ? W.dynamicModes(m, ac.altitude, ac.cruiseTAS, X) : r.dyn, size = W.surfacesOf(ac);
 
     const cl2 = [], cd = [], vLo = 1.1 * r.envSL.vs, vHi = Number.isFinite(r.envSL.vmax) ? r.envSL.vmax : 2.5 * r.envSL.vs;
     for (let i = 0; i <= 20; i++) { const p = W.levelPoint(m, 0, vLo + (vHi - vLo) * i / 20); cl2.push(p.CL * p.CL); cd.push(p.CD); }
@@ -63,18 +63,19 @@
         Cnb: lat.Cnb, Cnp: lat.Cnp, Cnr: lat.Cnr, Cnda: Clda * rud.yawPerRoll, Cndr: rud.Cndr,
       },
       CLmax: m.CLmaxTrim,
-      flaps: { dCL: m.trim.airplaneCL(m.CLmaxClean + ac.flapDCLmax) - m.CLmaxTrim, cdTO: W.flapCD0(W.FIELD.flapTO), cdL: W.flapCD0(W.FIELD.flapLand) },
+      flaps: { dCL: m.trim.airplaneCL(m.CLmaxFlap) - m.CLmaxTrim, cdTO: W.flapShare(ac) * W.flapCD0(W.FIELD.flapTO), cdL: W.flapShare(ac) * W.flapCD0(W.FIELD.flapLand) },
+      limits: { de: size.elevMax, da: size.ailMax, dr: size.rudMax },
       thrust: { h: H_GRID, V: V_GRID, T: thrust },
       gear: { nose: [x - 0.95 * ac.fusLength / 8.28, zGear], main: [x - xMain, 1.27 * sw, zGear], retract: ac.gearDA <= 0.02 },
       geom: {
         xNose: x, L: ac.fusLength, w: ac.fusWidth, high: ac.wingMount !== 'low', struts: !!ac.struts, xWing: x - ac.xWing, taper: ac.taper,
         dihedral: ac.dihedralDeg || 0, inc: ac.incidenceDeg, xTail: x - ac.xWing - ac.hArm, hArea: ac.hArea, hSpan: ac.hSpan,
-        vArea: ac.vArea, vHeight: ac.vHeight, propD: ac.propDiam,
+        vArea: ac.vArea, vHeight: ac.vHeight, propD: ac.propDiam, surf: [size.ailIn, size.ailOut, size.ailChord, size.elevChord, size.rudChord],
       },
       predict: {
         h: H_GRID, roc: env.map((e) => e.rocMax), vy: env.map((e) => e.vy), vmax: env.map((e) => (Number.isFinite(e.vmax) ? e.vmax : null)),
         vsEAS: r.envSL.vsEAS, toRoll: to.map((t) => (t.possible ? t.groundRoll : null)), vLof: to[0].vLof,
-        phugoid: dyn.ph.period, dutch: dyn.dr.period,
+        phugoid: dyn.ph.period, dutch: dyn.dr.period, helix: Clda * size.ailMax * DEG / lat.Clp,
       },
     };
     if (X) d.struct = X.struct;
