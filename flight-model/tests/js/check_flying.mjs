@@ -2,8 +2,8 @@
 // through the page's own flight code (fly/js/flight.js), in calm air, wind from every side and turbulence, plus abuse:
 // random keys, a dead engine, full keys held down.
 //   node tests/js/check_flying.mjs [--seeds N] [aircraft ...]     (default: one seed, all aircraft; exit code 1 on failure)
-import { setup, fly, pilots, designs, DT, AIRPORTS, D2R, KT } from "./pilot.mjs";
-import { AC, stallAngle, trimLevel, isa } from "../../../fly/js/physics.js";
+import { setup, aloft, fly, pilots, designs, DT, AIRPORTS, D2R, KT } from "./pilot.mjs";
+import { stallAngle, isa } from "../../../fly/js/physics.js";
 import { seededRandom } from "../../../fly/js/aplogic.js";
 
 const args = process.argv.slice(2), at = args.indexOf("--seeds"), seeds = at >= 0 ? +args.splice(at, 2)[1] : 1;
@@ -15,22 +15,14 @@ const LIGHT = [{}, { from: 0, kt: 6, turb: 1 / 3 }, { from: 90, kt: 6, turb: 1 /
 const ROUGH = [{ from: 90, kt: 14, turb: 2 / 3 }, { from: -60, kt: 14, turb: 2 / 3 }, { from: 20, kt: 20, turb: 2 / 3 }];
 const label = w => (w.kt ? `${w.kt} kt from ${w.from}°, ${["still air", "light", "moderate"][Math.round(w.turb * 3)]}` : "calm");
 
-/** At height h above the runway, trimmed level at k times the stall speed. */
-function aloft(name, h, k, opt) {
-  const s = setup(name, opt), f = s.f; f.startOnApproach(s.inp);
-  f.flap = f.flapLever = 0;
-  const H = f.strip.hA + h, V = k * f.vStall(0) * Math.sqrt(1.225 / isa(H).rho), t = trimLevel(V, H, f.course());
-  f.x = t.x.slice(); f.x[0] = f.strip.A.N; f.x[1] = f.strip.A.E; f.x[2] = -H; f.restart(s.inp); s.inp.trim = f.deRest = t.de; s.thrust = t.thrust; return s;
-}
-
 for (const name of names) {
   console.log(`\n--- ${name === "navion" ? "Navion" : designs[name].name}`);
   const tally = { off: 0, land: 0, n: 0, wide: 0, sink: 0, notes: [] }, rough = { off: 0, land: 0, n: 0, notes: [] };
   let stalled = -99, bankMax = 0;
-  for (const [set, T] of [[LIGHT, tally], [ROUGH, rough]]) for (const w of set) for (let seed = 1; seed <= seeds; seed++) {
+  for (const [set, T] of [[LIGHT, tally], [ROUGH, rough]]) for (const w of set) for (let seed = 1; seed <= (set === ROUGH ? 3 * seeds : seeds); seed++) {
     const airport = seed % 2 ? 0 : 1, wind = { ...w, seed }; T.n++;
     const a = setup(name, { wind, airport }); a.f.startOnRunway(a.inp);
-    fly(a, 160, pilots.takeoff(a.f), o => o.h > 120);
+    fly(a, 200, pilots.takeoff(a.f), o => o.h > 120);
     const up = !a.f.crashed && a.o.h > 120 && a.log.wide < a.f.strip.W / 2; T.off += up; T.wide = Math.max(T.wide || 0, a.log.wide);
     if (!up) T.notes.push(`take-off, ${label(w)}: ${why(a) || `${a.log.wide.toFixed(0)} m from the centreline, height ${a.o.h.toFixed(0)} m`}`);
     if (up) { fly(a, 45, pilots.turn(seed % 2 ? 1 : -1, 90), o => Math.abs(o.psi) > 80 && Math.abs(o.phi) < 6); if (T === tally) { bankMax = Math.max(bankMax, a.log.phi); stalled = Math.max(stalled, a.log.alpha - (stallAngle(0) ?? 14 * D2R) / D2R); } }
@@ -44,7 +36,7 @@ for (const name of names) {
   say(tally.land === tally.n, "landing, light winds", `${tally.land} of ${tally.n}, hardest ${tally.sink} ft/min`);
   tally.notes.forEach(n => console.log("      " + n));
   say(bankMax < 45 && stalled < 0, "climb and 90° turn stay away from the stall", `bank up to ${bankMax.toFixed(0)}°, ${(-stalled).toFixed(1)}° below the stall angle`);
-  say(rough.off >= 0.9 * rough.n && rough.land >= 0.5 * rough.n, "14 to 20 kt with moderate turbulence", `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
+  say(rough.off >= 0.9 * rough.n && rough.land >= 0.6 * rough.n, "14 to 20 kt with moderate turbulence", `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
   rough.notes.forEach(n => console.log("      " + n));
 
   // random keys for a minute, high up, in moderate turbulence

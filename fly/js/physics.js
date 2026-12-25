@@ -143,7 +143,8 @@ export const maxLift = (f = 0) => (AC.CLmax ?? AC.CL0 + AC.CLa * 12 * Math.PI / 
 export const stallAngle = (f = 0) => (AC.alphaStall === undefined ? undefined : AC.alphaStall + flapEffect(AC, f).dAlpha);
 
 // ---- aerodynamics, as AircraftModel.aero. ctrl: {de, da, dr, thrust} (rad, N), optional flap 0..1. wind: NED [m/s]
-// env.induced: ground-effect factor on the induced drag (flight.js), 1 when absent.
+// env.induced: ground-effect factor on the induced drag (flight.js), 1 when absent. env.lost: the wing that has
+// broken off, +1 right, -1 left. Half the lift goes with it, and the other half, at 42 % of the semi-span, rolls the aircraft.
 export function aero(x, ctrl, adot, env) {
   const ac = AC;
   let u = x[3], v = x[4], w = x[5];
@@ -169,9 +170,11 @@ export function aero(x, ctrl, adot, env) {
     CL = (1 - st) * CL + st * CL_PLATE * Math.sin(2 * alpha);
     CD = (1 - st) * CD + st * (ac.CDp + fl.CD + CD_PLATE * Math.sin(alpha) ** 2);
   }
+  const lost = (env && env.lost) || 0, whole = CL;
+  if (lost) { CL *= 0.5; CD = 0.5 * CD + 0.05; }
   const Cm = ac.Cm0 + fl.Cm + ac.Cma * alpha + ac.Cmq * qh + ac.Cmadot * adh + ac.Cmde * de;
   const CY = ac.CYb * beta + ac.CYp * ph + ac.CYr * rh + ac.CYdr * dr;
-  const Cl = ac.Clb * beta + ac.Clp * (1 - 0.8 * st) * ph + ac.Clr * rh + ac.Clda * da + ac.Cldr * dr;
+  const Cl = ac.Clb * beta + ac.Clp * (1 - 0.8 * st) * ph + ac.Clr * rh + ac.Clda * da * (lost ? 0.5 : 1) + ac.Cldr * dr + lost * 0.5 * whole * 0.21;
   const Cn = ac.Cnb * beta + ac.Cnp * ph + ac.Cnr * rh + ac.Cnda * da + ac.Cndr * dr;
   const qS = qbar * ac.S;
   const L = qS * CL, D = qS * CD, Y = qS * CY;

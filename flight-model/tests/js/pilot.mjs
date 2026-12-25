@@ -27,6 +27,14 @@ export function setup(name, { airport = 0, end = 0, wind = {}, assisted = true }
   return out;
 }
 
+/** At height h above the runway, trimmed level at k times the stall speed. */
+export function aloft(name, h, k, opt) {
+  const s = setup(name, opt), f = s.f; f.startOnApproach(s.inp);
+  f.flap = f.flapLever = 0;
+  const H = f.strip.hA + h, V = k * f.vStall(0) * Math.sqrt(1.225 / isa(H).rho), t = trimLevel(V, H, f.course());
+  f.x = t.x.slice(); f.x[0] = f.strip.A.N; f.x[1] = f.strip.A.E; f.x[2] = -H; f.restart(s.inp); s.inp.trim = f.deRest = t.de; s.thrust = t.thrust; return s;
+}
+
 /** Fly for up to T seconds. look(o) runs four times a second and returns the keys to press, each held until the next look or
  *  tapped for a given time ([key, seconds]); stop(o) ends the flight. */
 export function fly(s, T, look, stop = () => false) {
@@ -48,7 +56,7 @@ export function fly(s, T, look, stop = () => false) {
   }
   return s;
 }
-import { isa, dcm } from "../../../fly/js/physics.js";
+import { isa, dcm, trimLevel } from "../../../fly/js/physics.js";
 const rho = f => isa(-f.x[2]).rho;
 function air(f, w) { const C = dcm(f.x), x = f.x; w = w || [0, 0, 0]; return [0, 1, 2].map(i => x[3 + i] - C[3 * i] * w[0] - C[3 * i + 1] * w[1] - C[3 * i + 2] * w[2]); }
 const alphaOf = (f, w) => { const a = air(f, w); return Math.atan2(a[2], a[0]) / D2R; }, betaOf = (f, w) => { const a = air(f, w); return Math.asin(a[1] / Math.hypot(...a)) / D2R; };

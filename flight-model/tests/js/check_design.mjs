@@ -91,6 +91,25 @@ for (const [key, d] of Object.entries(designs).filter(([k]) => !only.length || o
   }
 }
 
+// the wing breaks where the structural analysis says, and not before
+console.log("\n--- strength of the wing");
+const { aloft } = await import("./pilot.mjs");
+{
+  /** One step at load factor n (or, for the flutter test, at speed V). */
+  const lift = (name, n, V) => { const s = aloft(name, 1500, 1.5, { assisted: false }), f = s.f, rho = isa(1500 + f.strip.hA).rho; V ??= Math.sqrt(2 * Math.abs(n) * AC.W / (rho * AC.S * 0.7 * AC.CLmax)); const q = 0.5 * rho * V * V, al = (n * AC.W / (q * AC.S) - AC.CL0) / AC.CLa; f.x.splice(0, 13, f.x[0], f.x[1], f.x[2], V * Math.cos(al), 0, V * Math.sin(al), 0, 0, 0, ...quatFromEuler(0, al, 0)); f.step(s.inp); return f; };
+  for (const key of ["trainer4", "motorglider", "tourer"]) {
+    const w = setupDesign(structuredClone(designs[key])).strength, [up, down] = w.breaks;
+    say(!lift(key, up - 0.2).broken && !!lift(key, up + 0.2).broken, `${key}: breaks upwards at ${up.toFixed(1)} g`, w.where[0]);
+    say(!lift(key, down + 0.2).broken && !!lift(key, down - 0.2).broken, `${key}: breaks downwards at ${down.toFixed(1)} g`, w.where[1]);
+    say(up >= 1.5 * w.limit[0] * 0.95 && down <= 1.5 * w.limit[1] * 0.95, `${key}: carries 1.5 times the limit load`, `limit ${w.limit.map(v => v.toFixed(1)).join(" / ")} g`);
+  }
+  const s = aloft("trainer4", 1500, 1.5, {}); let t = 0; const f = lift("trainer4", 6); while (!f.crashed && t < 120) { f.step(s.inp); t += DT; }
+  say(f.crashed && f.broken && Math.abs(f.x[6]) < 20, "after losing a wing it falls and the flight ends", `${t.toFixed(0)} s later`);
+  const g = lift("motorglider", 1, 1.1 * setupDesign(structuredClone(designs.motorglider)).strength.vf * Math.sqrt(1.225 / isa(1500 + f.strip.hA).rho)); for (t = 0; !g.broken && t < 5; t += DT) { const x = g.x; g.step(s.inp); g.x.splice(3, 3, ...x.slice(3, 6)); }
+  say(g.broken?.flutter && t > 0.5, "flutter takes the wing above its flutter speed, after a warning", `${t.toFixed(1)} s`);
+  const n = aloft("navion", 1500, 1.5, {}); fly(n.f.x, 0.01, () => ({ de: 0, da: 0, dr: 0, throttle: 0 })); say(!n.f.design && !n.f.broken, "the Navion has no strength data and cannot break");
+}
+
 // the Navion comes back unchanged
 setAircraft(null);
 say(AC === NAVION && GEAR.points[0].r[0] === 1.9 && LIMITS.de === 25 && LIMITS.dr === 25, "Navion restored after flying a design");

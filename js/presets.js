@@ -13,6 +13,8 @@
  * radii of gyration, I_xx = m (b R_x/2)^2, I_yy = m (L R_y/2)^2, I_zz = m ((b+L)/2 R_z/2)^2,
  * derived from the Cessna 172 inertias 948/1346/1967 slug ft^2 at 2,300 lb (UIUC C172 model)
  * and applied to every preset.
+ * st*: wing structure for js/structure.js (material, skin and web thickness mm, front spar cap mm2, stringers a side and their
+ * mm2, rib spacing m, strut mm2). Not published values: found by analysis.js size(), the lightest that carries the CS-23 loads.
  */
 (function (root) {
   'use strict';
@@ -41,6 +43,7 @@
       powerSL: 134000, propDiam: 1.93, propPitch: 1.524, propRpm: 2700, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 274,
       dihedralDeg: 1.73, tailIncDeg: -1.8, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 135, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
     trainer2: {
       name: 'Two-seat high-wing trainer (C152-class)',
@@ -58,6 +61,7 @@
       powerSL: 82000, propDiam: 1.75, propPitch: 1.37, propRpm: 2550, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       dihedralDeg: 1.0, tailIncDeg: -2.0, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2000, cruiseTAS: 52, fieldElev: 0,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 60, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
     motorglider: {
       name: 'Touring motor-glider (illustrative)',
@@ -75,6 +79,7 @@
       powerSL: 73500, propDiam: 1.7, propPitch: 1.6, propRpm: 2400, propType: 'fixed', propBlades: 2, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 265,
       dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
+      stMat: 'carbon', stSkin: 0.5, stWeb: 0.6, stCap: 3700, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
     tourer: {
       name: 'Fast retractable tourer (illustrative)',
@@ -92,6 +97,7 @@
       powerSL: 224000, propDiam: 2.03, propPitch: 2.03, propRpm: 2700, propCruiseRpm: 2400, propType: 'cs', propBlades: 3, propC75: 0.0768, propAlphaL0Deg: -4.29, bsfc: 280,
       dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 820, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
     },
   };
   // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).

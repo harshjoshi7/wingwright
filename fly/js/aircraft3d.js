@@ -11,7 +11,7 @@ const DARK = new THREE.MeshStandardMaterial({ color: 0x222428, metalness: 0.4, r
 const GLASS = new THREE.MeshStandardMaterial({ color: 0x9fb8c8, metalness: 0.9, roughness: 0.08, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
 const TYRE = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
 
-function airfoilPanel(span, cRoot, cTip, tRoot, tTip, sweepLE = 0) {
+function airfoilPanel(span, cRoot, cTip, tRoot, tTip, sweepLE = 0, bays = 1) {
   // wing panel along +y from y=0 to y=span; chord along -x from the leading edge at x=0
   const shape = (c, t) => {
     const pts = [];
@@ -29,11 +29,10 @@ function airfoilPanel(span, cRoot, cTip, tRoot, tTip, sweepLE = 0) {
     for (let i = pts.length - 2; i > 0; i--) out.push([-pts[i][0] - dx, y, pts[i][1]]);
     return out;
   };
-  const R = ring(r, 0, 0), T = ring(tp, span, sweepLE);
-  [...R, ...T].forEach(p => pos.push(...p));
-  const n = R.length;
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; idx.push(i, j, n + i, j, n + j, n + i); }   // outward normals
-  for (let i = 1; i < n - 1; i++) { idx.push(0, i, i + 1); idx.push(n, n + i + 1, n + i); }
+  const R = ring(r, 0, 0), T = ring(tp, span, sweepLE), n = R.length;
+  for (let k = 0; k <= bays; k++) R.forEach((p, i) => p.forEach((v, c) => pos.push(v + (T[i][c] - v) * k / bays)));
+  for (let k = 0; k < bays; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = k * n; idx.push(a + i, a + j, a + n + i, a + j, a + n + j, a + n + i); }   // outward normals
+  for (let i = 1; i < n - 1; i++) { idx.push(0, i, i + 1); const a = bays * n; idx.push(a, a + i + 1, a + i); }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   return g;
@@ -146,6 +145,7 @@ export function buildDesign(s) {
   const disc = mesh(new THREE.CircleGeometry(R, 40), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }), prop);
   disc.rotation.y = Math.PI / 2; root.add(prop); parts.prop = prop; parts.disc = disc;
   // wing: straight quarter-chord line, as in Wingwright
+  parts.wings = [];
   const semi = g.b / 2, cr = 2 * g.S / (g.b * (1 + g.taper)), ct = cr * g.taper, dih = g.dihedral * Math.PI / 180, dc = cr - ct;
   // a hinged flap box following the trailing edge between two span fractions; returns the hinge group
   const flap = (parent, side, span, c0, c1, sweepLE, e0, e1, frac, mat, thick) => {
@@ -156,13 +156,13 @@ export function buildDesign(s) {
   };
   for (const side of [1, -1]) {
     const w = new THREE.Group(); w.position.set(g.xWing + 0.25 * cr, 0, g.zWing); w.rotation.set(-side * dih, g.inc * Math.PI / 180, 0);
-    const p = mesh(airfoilPanel(semi, cr, ct, 0.12, 0.12, 0.25 * dc), PAINT, w); if (side < 0) p.scale.y = -1;
+    const p = mesh(airfoilPanel(semi, cr, ct, 0.12, 0.12, 0.25 * dc, 8), PAINT, w); if (side < 0) p.scale.y = -1;
     const tip = mesh(new THREE.BoxGeometry(0.75 * ct, 0.05, 0.1 * ct), RED, w); tip.position.set(-0.25 * dc - 0.45 * ct, side * semi, 0);
     parts[side > 0 ? "ailR" : "ailL"] = flap(w, side, semi, cr, ct, 0.25 * dc, 0.54, 0.95, 0.25, TRIM, 0.035 * cr);
-    root.add(w);
+    root.add(w); parts.wings.push({ side, group: w, semi, panel: p.geometry.attributes.position, flat: p.geometry.attributes.position.array.slice(), ride: [[tip, 1], [parts[side > 0 ? "ailR" : "ailL"].parent, 0.56]], now: 0 });
     if (g.struts) {
       const a = new THREE.Vector3(g.xWing - 0.1, side * rx * 0.95, 0.4 * g.w), b = new THREE.Vector3(g.xWing, side * 0.47 * semi, g.zWing - 0.47 * semi * Math.tan(dih));
-      const st = mesh(new THREE.CylinderGeometry(0.035, 0.035, a.distanceTo(b), 8), PAINT);
+      const st = mesh(new THREE.CylinderGeometry(0.035, 0.035, a.distanceTo(b), 8), PAINT); parts.wings[parts.wings.length - 1].strut = st;
       st.position.copy(a).add(b).multiplyScalar(0.5); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
     }
   }
@@ -194,6 +194,17 @@ export function buildDesign(s) {
   root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   root.userData.parts = parts;
   return root;
+}
+
+/** Bend the wings of a design so that their tips stand tip metres above the drawn shape; lost = side of a wing that has gone. */
+export function bendWings(obj, tip, lost) {
+  for (const w of obj.userData.parts.wings || []) {
+    w.group.visible = lost !== w.side; if (w.strut) w.strut.visible = w.group.visible;
+    if (Math.abs(tip - w.now) < 0.003) continue;
+    w.now = tip; const at = f => -tip * f * f * (1.5 - 0.5 * f), a = w.panel.array;                     // a cantilever's shape; up is -z
+    for (let i = 0; i < a.length; i += 3) a[i + 2] = w.flat[i + 2] + at(w.flat[i + 1] / w.semi);
+    w.panel.needsUpdate = true; for (const [o, f] of w.ride) o.position.z = at(f);
+  }
 }
 
 // deflect control surfaces [rad], spin the propeller, compress struts

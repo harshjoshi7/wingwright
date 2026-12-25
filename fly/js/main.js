@@ -8,7 +8,7 @@ import { Runway } from "./runway.js";
 import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
-import { buildNavion, buildDesign, animateNavion } from "./aircraft3d.js";
+import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./sound.js";
@@ -77,7 +77,7 @@ if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.p
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
-const S = Object.assign(new Flight(design, { crash, touchdown, stopped, tailwind, sample }), {
+const S = Object.assign(new Flight(design, { crash, touchdown, stopped, tailwind, broken, sample }), {
   place: null, frame: null, land: null, acc: 0, paused: false,
   cam: "chase", camModes: ["cockpit", "chase", "tower", "orbit"], look: [0, 0],
   wind: [0, 0, 0], turb: 0, message: null, msgUntil: 0, landing: null, off: 0,
@@ -108,7 +108,13 @@ function resetOnApproach() {
   S.startOnApproach(input);
   afterReset("3 mile final, runway " + rwyName(), "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
 }
+function resetOnWingTest() {
+  if (!design?.strength) return;
+  S.startWingTest(input); setAssist(false);
+  afterReset("Break the wing", `${hud.touch ? "Drag the stick all the way down" : "Hold Shift and S together"} for a full pull. The structure should give way at ${design.strength.breaks[0].toFixed(1)} g`);
+}
 function afterReset(msg, sub) {
+  if (S.debris) { scene.remove(S.debris.mesh); S.debris = null; }
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton();
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart();
@@ -124,6 +130,7 @@ $("airport").onchange = e => setAirport(+e.target.value);
 $("end").onchange = e => { S.end = +e.target.value; turnWind(); applyWind(); resetOnRunway(); };
 $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
+$("btnBreak").hidden = !design?.strength; $("btnBreak").onclick = () => { resetOnWingTest(); if (innerWidth < 1100) settings(false); };
 function applySky() {
   const hr = +$("time").value;
   $("timeLbl").textContent = `${String(Math.floor(hr)).padStart(2, "0")}:${String(Math.round(hr % 1 * 60)).padStart(2, "0")}`;
@@ -325,10 +332,19 @@ function drawTestCard() {
   $("cardRows").innerHTML = rows.map(([k, name, ref, f]) => {
     const d = flightTest.done[k], r = d ? d.ref : ref;
     return `<tr><td>${name}</td><td>${r === null ? "none" : f(r)}</td><td>${d ? `${f(d.got)}${d.ref ? ` <small>${d.got >= d.ref ? "+" : "−"}${Math.abs((d.got / d.ref - 1) * 100).toFixed(0)} %</small>` : ""}` : "–"}</td></tr>`;
-  }).join("");
+  }).join("") + (design.strength ? `<tr><td>Wing breaks at</td><td>${design.strength.breaks[0].toFixed(1)} g</td><td>${S.broken && !S.broken.flutter ? `${S.broken.load.toFixed(1)} g` : `<small>most so far</small> ${S.loadMax.toFixed(1)} g`}</td></tr>` : "");
 }
+// The wing gave way: it flies off on its own, the rest falls.
+function broken(b) {
+  apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
+  const w = plane.userData.parts.wings?.find(w => w.side === b.side);
+  if (w) { const mesh = w.group.clone(); w.group.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; S.debris = { mesh, v: new THREE.Vector3(v(1), -v(2) + 14, -v(0)), spin: new THREE.Vector3(2.5 * b.side, 1.2, 4) }; }
+  flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
+}
+function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
 function crash(why) {
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
+  if (S.broken) why = S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
   flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b");
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
@@ -464,7 +480,7 @@ function tune(dt) {
 function frame(now) {
   requestAnimationFrame(frame);
   const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
-  for (const ev of input.update(dtReal, S.x ? S.reach() : undefined, S.assisted)) {
+  for (const ev of input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
     if (menu.on) continue;
     if (ev === "camera") setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
     if (ev === "pause") S.paused = !S.paused;
@@ -506,6 +522,8 @@ function frame(now) {
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
   animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp);
+  if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
+  if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
   const inside = S.cam === "cockpit" && !menu.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside;
   const sh = Math.max(0, -S.x[2] - gh);
@@ -534,12 +552,13 @@ function frame(now) {
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;
   const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
-  const Vlim = tas(S.vStall(), -S.x[2]);
+  const Vlim = tas(S.vStall(), -S.x[2]), wing = design?.strength, vne = wing && tas(0.9 * Math.min(wing.vd, wing.vf || Infinity), -S.x[2]);
+  const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : a.diag.V > vne ? "Faster than this design is made for: slow down" : null;
   const shown = {
     inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : -S.x[2] - kg,
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,
-    slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_sel / KT, MAG]] : [])],
+    slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(wing ? [[vne / KT, "#ff4b3a"]] : []), ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_sel / KT, MAG]] : [])],
     altBugs: apG && S.ap.vert === "ALT" ? [[S.ap.h_sel / 0.3048, MAG]] : null,
     hdgBug: apG && (S.ap.lat === "HDG" || S.ap.lat === "LOC") ? (S.ap.lat === "LOC" ? S.ap.rwy.course : S.ap.psi_sel) : null,
     fma: apG ? { modes: S.ap.fma(), ap: S.apOn, fd: S.fdOn } : null,
@@ -547,7 +566,7 @@ function frame(now) {
     apDisc: performance.now() - S.apDiscAt < 4000 ? (performance.now() - S.apDiscAt) % 500 < 330 : false,
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),
     messageColor: msg && msg.color ? msg.color : "#061a38",
-    warning: S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
+    warning: strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   hud.draw(shown);
   sound.update({ throttle: input.throttle, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });

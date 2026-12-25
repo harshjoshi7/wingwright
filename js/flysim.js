@@ -8,8 +8,12 @@
  *   - a drag polar CD = CDp + K CL^2 fitted to level flight from 1.1 V_s to maximum speed;
  *   - full-throttle thrust against speed and altitude from the blade-element propeller;
  *   - the trimmed clean CL,max, the flaps' extra lift and drag, gear and outline geometry;
- *   - Wingwright's predictions, for the simulator's flight-test card.
- * Aileron and rudder effectiveness come from openflight.js (see there for how they are estimated).
+ *   - Wingwright's predictions, for the simulator's flight-test card;
+ *   - the strength of the wing: limit and breaking load factors, flutter speed, bending.
+ * The derivatives and the strength come from the panel model and the finite-element wing (analysis.js) when opts.analysis is
+ * given, otherwise the derivatives are the bench's handbook estimates and the wing cannot break. Lift at the cruise point,
+ * largest lift, drag and thrust are always the bench's, so that speeds match its datasheet. Aileron effectiveness is
+ * the calibrated strip estimate of openflight.js: panel models give ailerons too much.
  *
  * Runs in the browser (window.WWFlySim) and in Node (module.exports).
  */
@@ -29,7 +33,11 @@
   /** Aircraft record. W = physics API, ac = design, r = W.analyse(ac), c172 = stock C172S preset. */
   function record(W, ac, r, opts) {
     const o = opts || {}, L = OF.linearModel(W, ac, r, o.c172), m = r.model, rt = L.rt, DEG = Math.PI / 180;
-    const lon = r.dyn.der.lon, lat = r.dyn.der.lat, I = r.dyn.inertia;
+    const X = o.analysis, I = r.dyn.inertia, lon = Object.assign({}, r.dyn.der.lon, X && X.lon), lat = Object.assign({}, r.dyn.der.lat, X && X.lat);
+    // the cruise trim (angle of attack, elevator) stays the bench's, whichever derivatives are used
+    const { alphaB, de: deTrim, CL: CLtrim } = L.trim, CL0 = CLtrim - lon.CLa * alphaB - lon.CLde * deTrim, Cm0 = -lon.Cma * alphaB - lon.Cmde * deTrim;
+    const Clda = -rt.Cl_da_per_deg / DEG, rud = X ? X.controls : { CYdr: -rt.CY_delta_r, Cldr: -rt.Cl_delta_r, Cndr: -rt.Cn_dr_per_deg / DEG, yawPerRoll: 0 };
+    const dyn = X ? W.dynamicModes(m, ac.altitude, ac.cruiseTAS, X) : r.dyn;
 
     const cl2 = [], cd = [], vLo = 1.1 * r.envSL.vs, vHi = Number.isFinite(r.envSL.vmax) ? r.envSL.vmax : 2.5 * r.envSL.vs;
     for (let i = 0; i <= 20; i++) { const p = W.levelPoint(m, 0, vLo + (vHi - vLo) * i / 20); cl2.push(p.CL * p.CL); cd.push(p.CD); }
@@ -48,11 +56,11 @@
       v: 1, name: o.name || 'Wingwright design', link: o.link || '',
       m: m.mass, Ix: I.Ixx, Iy: I.Iyy, Iz: I.Izz, S: ac.area, b: ac.span, c: m.geom.mac,
       aero: {
-        CL0: rt.CL_0, CLa: lon.CLa, CLq: lon.CLq, CLadot: lon.CLad, CLde: lon.CLde, CDp, K,
-        Cm0: rt.Cm0, Cma: lon.Cma, Cmq: lon.Cmq, Cmadot: lon.Cmad, Cmde: lon.Cmde,
-        CYb: lat.CYb, CYp: lat.CYp, CYr: lat.CYr, CYdr: -rt.CY_delta_r,
-        Clb: lat.Clb, Clp: lat.Clp, Clr: lat.Clr, Clda: -rt.Cl_da_per_deg / DEG, Cldr: -rt.Cl_delta_r,
-        Cnb: lat.Cnb, Cnp: lat.Cnp, Cnr: lat.Cnr, Cnda: 0, Cndr: -rt.Cn_dr_per_deg / DEG,
+        CL0, CLa: lon.CLa, CLq: lon.CLq, CLadot: lon.CLad, CLde: lon.CLde, CDp, K,
+        Cm0, Cma: lon.Cma, Cmq: lon.Cmq, Cmadot: lon.Cmad, Cmde: lon.Cmde,
+        CYb: lat.CYb, CYp: lat.CYp, CYr: lat.CYr, CYdr: rud.CYdr,
+        Clb: lat.Clb, Clp: lat.Clp, Clr: lat.Clr, Clda, Cldr: rud.Cldr,
+        Cnb: lat.Cnb, Cnp: lat.Cnp, Cnr: lat.Cnr, Cnda: Clda * rud.yawPerRoll, Cndr: rud.Cndr,
       },
       CLmax: m.CLmaxTrim,
       flaps: { dCL: m.trim.airplaneCL(m.CLmaxClean + ac.flapDCLmax) - m.CLmaxTrim, cdTO: W.flapCD0(W.FIELD.flapTO), cdL: W.flapCD0(W.FIELD.flapLand) },
@@ -66,9 +74,10 @@
       predict: {
         h: H_GRID, roc: env.map((e) => e.rocMax), vy: env.map((e) => e.vy), vmax: env.map((e) => (Number.isFinite(e.vmax) ? e.vmax : null)),
         vsEAS: r.envSL.vsEAS, toRoll: to.map((t) => (t.possible ? t.groundRoll : null)), vLof: to[0].vLof,
-        phugoid: r.dyn.ph.period, dutch: r.dyn.dr.period,
+        phugoid: dyn.ph.period, dutch: dyn.dr.period,
       },
     };
+    if (X) d.struct = X.struct;
     return JSON.parse(JSON.stringify(d, (k, v) => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toPrecision(5) : null) : v)));
   }
 

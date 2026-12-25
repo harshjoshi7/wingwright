@@ -1,7 +1,7 @@
 // One flight, without a screen: the state, the wind, the pilot's control law or the autopilot, the wheels, and the
 // rules for a crash, a touchdown and the end of an autoland. The page (main.js) draws it; the headless flight
 // tests (flight-model/tests/js/check_flying.mjs) fly the same code.
-import { AC, GEAR, AIRFRAME_POINTS, TO_FLAP, maxLift, setAircraft, rk4Wind, gearForces, thrust, isa, dcm, quatFromEuler, trimLevel } from "./physics.js";
+import { AC, GEAR, AIRFRAME_POINTS, TO_FLAP, maxLift, setAircraft, rk4Wind, aero, gearForces, thrust, isa, dcm, quatFromEuler, trimLevel } from "./physics.js";
 import { Autopilot, measure } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
@@ -19,7 +19,7 @@ const STRUCK = ["The nose struck the ground", "The tail struck the ground: nose 
 export const FLAPS = [0, TO_FLAP, 1];
 
 export class Flight {
-  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, tailwind } callbacks. */
+  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, tailwind, broken } callbacks. */
   constructor(design = null, on = {}) {
     this.design = design; this.on = on; setAircraft(design);
     this.assisted = true; this.assist = new Assist();
@@ -62,6 +62,15 @@ export class Flight {
     inp.trim = tr.de; inp.throttle = Math.min(1, tr.thrust / thrust(1, V, isa(h).rho));
     this.restart(inp);
   }
+  /** High up in level flight, fast enough that a full pull reaches the load the wing breaks at. */
+  startWingTest(inp) {
+    const w = this.design.strength, h = this.strip.hA + 1800, hdg = this.course(), th = this.strip.threshold(this.end);
+    this.flapLever = this.flap = 0;
+    const V = tas(Math.min(0.95 * w.vd, w.vf ? 0.9 * w.vf : 999, this.vStall(0) * Math.sqrt(1.25 * w.breaks[0])), h), tr = trimLevel(V, h, hdg);
+    this.x = tr.x.slice(); this.x[0] = th.N; this.x[1] = th.E; this.x[2] = -h;
+    const most = thrust(1, V, isa(h).rho); inp.trim = tr.de; inp.throttle = most > tr.thrust ? tr.thrust / most : 1;             // faster than it flies level: full power
+    this.restart(inp);
+  }
   restart(inp) {
     inp.stick = [0, 0]; inp.pedal = 0;
     this.gust0(); this.lastAgl = NaN; this.assist.reset(); this.deRest = inp.trim;
@@ -70,6 +79,7 @@ export class Flight {
     this.airborneFor = Math.hypot(this.x[3], this.x[4], this.x[5]) > 20 ? 10 : 0;
     this.stopFor = 0; this.autolandDone = false; this.autolandResult = null; this.reversedFor = 0; this.reversedFlow = false;
     this.park = false; this.env.anchors = null; this.env.wind = null;
+    this.env.lost = 0; this.broken = null; this.load = 1; this.loadMax = 1; this.loadMin = 1; this.shake = 0; this.bend = [1, 0];
     this.c = { de: inp.trim, da: 0, dr: 0, brake: 0, thrust: 0 };
   }
   gust0() { if (this.wf.dry) this.wf.dry.started = false; }
@@ -125,9 +135,26 @@ export class Flight {
     this.x = rk4Wind(x, c, env, DT, ws.W, ws.rate);
     this.t += DT;
     if (!this.x.every(Number.isFinite)) return this.crash("Numerical failure");
+    if (this.design?.strength) this.checkWing(c, this.design.strength);
     this.checkGround(c);
     this.moveAnchors();
     if (!this.crashed) { this.checkStop(); this.checkTailwind(); }
+  }
+  // The wing of a Wingwright design is as strong as its structural analysis says: it breaks at that load, and above its
+  // flutter speed the vibration tears it off within about two seconds. Bending follows the load like a damped spring
+  // at the wing's lowest natural frequency (for display only).
+  checkWing(c, w) {
+    const a = aero(this.x, c, 0, this.env).diag, eas = a.V * Math.sqrt(a.rho / 1.225);
+    this.load = this.env.lost ? 0 : a.qbar * AC.S * a.CL / AC.W;
+    const [n, v] = this.bend, om = 2 * Math.PI * Math.min(w.hz, 12), dv = v + DT * (om * om * (this.load - n) - 0.16 * om * v); this.bend = [n + DT * dv, dv];
+    if (this.env.lost) return;
+    if (!this.contacts.length) { this.loadMax = Math.max(this.loadMax, this.load); this.loadMin = Math.min(this.loadMin, this.load); }
+    this.shake = w.vf && eas > w.vf ? Math.min(1, Math.max(this.shake, 0.02) * Math.exp(DT * 2)) : Math.max(0, this.shake - DT);
+    const up = this.load > w.breaks[0], down = this.load < w.breaks[1];
+    if (!up && !down && this.shake < 1) return;
+    this.env.lost = this.x[6] >= 0 ? 1 : -1;
+    this.broken = { side: this.env.lost, flutter: this.shake >= 1, load: this.load, eas, what: up || down ? w.where[up ? 0 : 1] : "" };
+    this.apOn = this.fdOn = this.ap.on = false; this.on.broken?.(this.broken);
   }
   // the runway below, if any: course flown and distance right of the centreline
   track() {

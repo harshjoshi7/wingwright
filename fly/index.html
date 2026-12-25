@@ -69,6 +69,7 @@
   <div class="design-only">
     <h2>Flight tests</h2>
     <table id="testCard"><thead><tr><th></th><th>Wingwright</th><th>You</th></tr></thead><tbody id="cardRows"></tbody></table>
+    <button id="btnBreak" hidden>Try to break the wing</button>
     <div class="note">Roll: from rest to lift-off. Stall: close the throttle and raise the nose slowly. Climb and top speed: full throttle, wings level, held for 10 s. Use calm air (wind and turbulence at zero). Flaps up. Predictions are for this airport's elevation until you fly the test, then for the height you flew it at.</div>
     <div class="note">Both columns use Wingwright's aerodynamic estimates, so a match means the design flies as calculated, not that a real one would.</div>
     <div class="row" style="margin-top:8px"><a class="b" id="editLink" href="../">Edit in Wingwright</a><a class="b" href="./">Fly the Navion</a></div>
@@ -125,6 +126,7 @@
       <tr><td><kbd>S</kbd> / <kbd>↓</kbd> &nbsp; <kbd>W</kbd> / <kbd>↑</kbd></td><td>Pull back (nose up) / push (nose down)</td></tr>
       <tr><td><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></td><td>Roll left / right (ailerons)</td></tr>
       <tr><td><kbd>T</kbd></td><td>Assist on/off. With it, the aircraft holds its attitude when you let go, stays below the stall angle, turns without skidding and keeps to the runway. Without it, the keys move the control surfaces directly</td></tr>
+      <tr><td>Hold <kbd>Shift</kbd></td><td>With Assist off: the keys move the controls all the way. Without it they stop at about 3.5 g</td></tr>
       <tr class="flaps-only"><td><kbd>F</kbd> / <kbd>Shift</kbd> <kbd>F</kbd></td><td>Flaps down / up one step (up, take-off, landing)</td></tr>
       <tr><td><kbd>Z</kbd></td><td>Autopilot on/off (holds attitude; heading, altitude and speed are in the settings). Moving the stick more than a third of its travel disconnects it</td></tr>
       <tr><td>Autopilot settings</td><td>The flight director shows magenta bars on the horizon. Heading, altitude and speed start at the current values and can be typed in</td></tr>
@@ -140,7 +142,7 @@
       <tr><td><kbd>R</kbd> · <kbd>Y</kbd> · <kbd>P</kbd> · <kbd>V</kbd></td><td>Reset on runway · 3 nm final · pause · hide the instrument panel</td></tr>
       <tr><td>Gamepad</td><td>Left stick: pitch/roll · right stick: rudder (x), throttle (y) · LT: brakes · A: camera</td></tr>
     </table>
-    <p class="note design-only">Take-off: full throttle, keep straight with rudder, pull back at the speed shown when you reset. The amber mark on the airspeed dial is your design's stall speed; past it the wing stalls: push the nose down and add power. Final approach: about 1.3 × stall speed, PAPI two white / two red, flare and close the throttle. If your design has flaps, use one step for take-off and all of them for landing: they lower the stall speed.</p>
+    <p class="note design-only">Take-off: full throttle, keep straight with rudder, pull back at the speed shown when you reset. The amber mark on the airspeed dial is your design's stall speed; past it the wing stalls: push the nose down and add power. The red mark is the fastest you should fly it. Final approach: about 1.3 × stall speed, PAPI two white / two red, flare and close the throttle. If your design has flaps, use one step for take-off and all of them for landing: they lower the stall speed.</p>
     <p class="note navion-only">Take-off: full throttle, keep straight with rudder, rotate gently at about 55 kt. The amber mark on the airspeed dial shows where the angle of attack reaches 12°, the upper limit of the linear aerodynamic model (it has no stall). Landing: about 70 kt on final, PAPI two white / two red, flare and close the throttle. Touchdowns are graded by sink rate.</p>
     <p class="note">Click anywhere to close.</p>
   </div>
