@@ -4,7 +4,7 @@
  * vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225g';
+import * as Ink from './contour.js?v=20261225h';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -242,9 +242,8 @@ export function createWing(ctx) {
   let calmDown = 0;
   /** After an edit: a quick answer while the ruler moves, the full one when it rests. */
   function changed() { if (!on || !App.result) return; build(); if (designKey() === key && res) { paint(); readout(); return; } analyse(true); key = ''; clearTimeout(calmDown); calmDown = setTimeout(() => { if (on) analyse(false).then(side); }, 160); }
-  /** Looks down on the near wing, clear of the panels at the sides and above. */
-  /** The near wing from tip to root with the cabin; the far wing may run out of the window. */
-  function camera(cut) { const far = -0.16 * App.current.span; ctx.frame({ from: [0.72, 0.8, -0.86], door: ctx.door(), part: (p) => (p.x < far ? p.clone().setX(far) : p) }, cut);
+  /** Looks down on the near wing from tip to root, with the cabin; the far wing may run out of the window, but not under the charts. */
+  function camera(cut) { const far = -0.16 * App.current.span, lab = ctx.tag.closest('.lab'); ctx.frame({ from: [0.72, 0.8, -0.86], door: ctx.door(), part: (p) => (p.x < far && !lab.classList.contains('charts') ? p.clone().setX(far) : p) }, cut);
   }
   return {
     open() { on = true; broken = pulling = null; key = ''; ctx.world.dim(true); ctx.view.setOption('liftMode', 'off'); controls(); camera(false); ctx.read.innerHTML = '<h2>Building the wing</h2>'; setTimeout(() => { if (on) analyse(false).then(side); }, 30); raf = requestAnimationFrame(tick); canvas().addEventListener('pointermove', point); canvas().addEventListener('pointerleave', point); },

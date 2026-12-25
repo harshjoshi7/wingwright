@@ -3,7 +3,7 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261225g';
+import * as Ink from './contour.js?v=20261225h';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {
@@ -265,7 +265,7 @@ export function createFoil(ctx) {
 
   function controls() {
     const pic = (w) => { const p = AF.coords(w, 26); return `<svg viewBox="-2 -16 104 28" aria-hidden="true"><path d="M${p.map((q) => `${(100 * q[0]).toFixed(1)} ${(-100 * q[1]).toFixed(1)}`).join('L')}Z"/></svg>`; };
-    ctx.tray.innerHTML = `<div class="foil-top"><div class="foil-lib" id="foil-lib" role="group" aria-label="Airfoils">${LIB.map((f) => `<button type="button" data-foil="${f.id}" title="${f.note}" aria-pressed="false">${pic(f.k)}<span>${f.name}</span></button>`).join('')}</div>
+    ctx.tray.innerHTML = `<div class="foil-top"><div class="foil-lib" id="foil-lib" role="group" aria-label="Airfoils">${LIB.map((f) => `<button type="button" data-foil="${f.id}" title="${f.note}" aria-pressed="false">${pic(f.k)}<span>${f.name.replace('Wortmann ', '')}</span></button>`).join('')}</div>
         <form class="foil-own" id="foil-own"><label for="foil-naca">NACA code</label><input id="foil-naca" inputmode="numeric" maxlength="4" placeholder="4415" autocomplete="off"><button type="submit">Load</button><button type="button" id="foil-file">Open .dat file</button><input type="file" id="foil-dat" accept=".dat,.txt,text/plain" hidden></form></div>
       <div class="lab-dials"><ul>${ctx.dial('foil-a', 'Angle of attack', -6, 21, 0.1)}${ctx.dial('foil-v', 'Airspeed', 30, 220, 1)}${ctx.dial('foil-h', 'Height', 0, H_TOP, 50)}${ctx.dial('foil-t', 'Thickness', 5, 25, 0.1)}${ctx.dial('foil-c', 'Camber', 0, 8, 0.1)}</ul>
         <div class="fix" role="group" aria-label="Show"><button type="button" data-view2="field">Contours</button><button type="button" data-view2="smoke">Smoke</button><button type="button" data-view2="pressure">Arrows</button></div>

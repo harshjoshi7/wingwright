@@ -5,6 +5,8 @@ const spheroid = (a, ni, nj) => B.create((i, j) => { const t = Math.PI * i / ni,
 const s = spheroid(1, 24, 24); let e = 0, r = s.solve(wind(s, [1, 0, 0])); s.panels.forEach((p, i) => { const x = p.c[0] / Math.hypot(...p.c); e = Math.max(e, Math.abs(r.speed[i] - 1.5 * Math.sqrt(1 - x * x))); });
 ok('Sphere: speed at every panel, largest error', e, 0, 0.01);
 ok('Sphere: pressure coefficient at the widest place', 1 - r.speed[12 * 24] ** 2, -1.25, 0.05); ok('Sphere: as much air goes in as comes out', s.panels.reduce((t, p, i) => t + p.A * r.sources[i], 0), 0, 1e-3);
+const off = [[0, 1.5, 0], [0, 0, 2], [-1.5, 0, 0]], air = s.at(off, new Float64Array(off.flatMap(() => [1, 0, 0])), r.sources);      // exact: 1 + 1 / 2r^3 beside it, 1 - 1 / r^3 ahead
+ok('Air beside the sphere, 1.5 radii out', air[0], 1 + 0.5 / 1.5 ** 3, 0.01); ok('Air above it, 2 radii out', air[3], 1 + 0.5 / 8, 0.01); ok('Air ahead of it, 1.5 radii out', air[6], 1 - 1 / 1.5 ** 3, 0.01);
 r = s.solve(wind(s, [0, 0, 1])); ok('Sphere: the same from below', Math.max(...r.speed), 1.5, 0.03);
 // prolate spheroid 6 : 1, Lamb's inertia factor k = 0.045 along and 0.918 across; peak speed 1 + k
 const q = spheroid(6, 30, 20); r = q.solve(wind(q, [1, 0, 0])); ok('Spheroid 6 : 1, along: peak speed', r.speed[15 * 20], 1.045, 0.01); r = q.solve(wind(q, [0, 0, 1])); ok('Spheroid 6 : 1, across: peak speed at the middle', Math.max(...r.speed.slice(15 * 20, 16 * 20)), 1.918 * Math.cos(Math.PI / 20), 0.01);

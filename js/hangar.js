@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261225g';
-import { createSmoke } from './smoke.js?v=20261225g';
-import { createFraming } from './framing.js?v=20261225g';
+import { createWorld } from './world.js?v=20261225h';
+import { createSmoke } from './smoke.js?v=20261225h';
+import { createFraming } from './framing.js?v=20261225h';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -109,7 +109,7 @@ function start() {
     green: sky('#d8e9c9') + '<path d="M0 100q60-22 110-8t110-8v46H0z" fill="#86a152"/><path d="M34 56q76-8 152-3l-1 4q-76-1-151 3z" fill="#fff"/><path d="M92 56q14-13 40-5l44 2 4-14h5l-2 20-49 3q-26 7-42-6z" fill="#fff"/><path d="M28 96c0-9 7-15 7-23 5 8 8 14 8 23a7.500 7.500 0 0 1-15 0z" fill="#c62f1d"/>',
     atlantic: sky('#22405f') + '<circle cx="176" cy="30" r="13" fill="#f3efd2"/><path d="M0 92h220v38H0z" fill="#23607f"/><path d="M18 78Q110 8 202 78" stroke="#fff" stroke-width="2.500" stroke-dasharray="6 6" fill="none"/><circle cx="18" cy="78" r="5" fill="#c5cd4d"/><path d="M190 92l8-34q3-14 4-20 1 6 4 20l8 34h-6q-6-12-12 0z" fill="#0f1c2a"/>' + plane(94, 47, 0, 0.9),
   };
-  Object.keys(ART).forEach((k) => { ART[k] = `<svg class="art" viewBox="0 0 220 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${ART[k]}</svg>`; });
+  Object.keys(ART).forEach((k) => { ART[k] = `<svg class="art" style="--up:${{ farm: .11, bush: .3, altiport: .16, rockies: .03, green: .25, atlantic: .12 }[k]}" viewBox="0 0 220 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${ART[k]}</svg>`; });
   const coin = (m) => `<span class="coin c${m}" role="img" aria-label="${J.MEDALS[m]}"></span>`;
   function drawBoard() {
     $('cards').innerHTML = J.JOBS.map((j) => { const w = won[j.id]; return `<li><button type="button" class="job" data-job="${j.id}">${ART[j.id]}<span class="hole"></span><span class="j-title">${j.title}</span><span class="j-place">${j.place}</span><span class="j-brief">${j.brief}</span><span class="j-foot">${w ? coin(w.medal) + `<span>${nf(w.value, j.score.d)} ${j.score.unit}</span>` : `<span>${P[j.preset].name.replace(/\s*\(.*\)/, '')}</span>`}</span></button></li>`; }).join('');

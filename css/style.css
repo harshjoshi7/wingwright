@@ -30,6 +30,8 @@
 html { background: var(--pane-2); color-scheme: light; scrollbar-color: #a4aa9b transparent; }
 body { margin: 0; color: var(--ink); font: 14px/1.4 var(--sans); font-stretch: 92%; background: var(--pane-2); }
 ::selection { background: #dbe26b; color: var(--ink); }
+/* an application, not an article: dragging turns the aircraft and never marks text. Numbers and notes can still be copied. */
+body { user-select: none; -webkit-user-select: none; } :is(.datasheet, .readout, .fine, .checks, .report, .foot, dialog p, input, textarea) { user-select: text; -webkit-user-select: text; }
 a { color: var(--mod); text-underline-offset: 2px; }
 button, select, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid #1d6fae; outline-offset: 2px; }
@@ -218,9 +220,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   position: sticky; top: var(--top); z-index: 10; display: flex; align-items: stretch; justify-content: space-between; gap: 8px;
   background: var(--pane-2); padding: 6px;
 }
-.tabs { display: flex; overflow-x: auto; scrollbar-width: none; }
-.tabs { gap: 2px; }
-.tabs [role=tab] { height: 36px; padding: 0 15px; border: 0; border-radius: 18px; background: transparent; cursor: pointer; white-space: nowrap; font-weight: 500; color: var(--ink); }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+.tabs [role=tab] { height: 36px; padding: 0 14px; border: 0; border-radius: 18px; background: transparent; cursor: pointer; white-space: nowrap; font-weight: 500; color: var(--ink); }
 .tabs [role=tab]:hover { background: #fff; }
 .tabs [role=tab][aria-selected=true] { background: var(--head); color: #fff; font-weight: 600; }
 .tabs [role=tab][data-changed]:not([data-changed=""])::after {
@@ -228,11 +229,12 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   border-radius: 8px; background: var(--primer); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 16px; text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.only { flex: none; height: 36px; background: none; }
+.only { width: max-content; margin: 8px 16px -6px auto; background: none; } .only[hidden] { display: none; }
 .tabpane { padding: 14px 16px 8px; }
 .pane-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .figs:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.figs.one { max-width: 640px; }
+.figs.one { max-width: 760px; } .figs:not(.one) > figure:first-child:nth-last-child(3) { grid-column: 1 / -1; }
+@container (max-width: 860px) { .tabs [role=tab] { padding: 0 9px; } .tabs [role=tab][data-changed]:not([data-changed=""])::after { margin-left: 4px; min-width: 16px; padding: 0 3px; } }
 @container (min-width: 1150px) {
   .pane-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
   .pane-grid .figs:not(.one) { grid-template-columns: 1fr; }
@@ -274,12 +276,16 @@ figcaption { padding: 9px 12px 0; font-weight: 600; color: var(--ink); }
 .tagv.consistency { color: var(--ink-2); background: var(--pane-2); }
 
 /* ---------------------------------------------------------------- charts */
-.chart { width: 100%; height: auto; display: block; }
-.chart .grid { stroke: #e2e5da; stroke-width: 1; }
-.chart .frame { fill: none; stroke: var(--line); stroke-width: 1; }
-.chart .tick { font: 12.5px var(--sans); font-variant-numeric: tabular-nums; fill: var(--ink-3); }
-.chart .axis-label { font: 13px var(--sans); fill: var(--ink-2); }
-.chart .note { font: 12.5px var(--sans); fill: var(--ink-2); }
+.figs figure, .wide-fig, .study > figure { padding: 12px 14px 8px; } .figs figcaption, .wide-fig figcaption, .study > figure figcaption { padding: 0 0 8px; }
+.chart { width: 100%; height: auto; display: block; cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.chart text { font: 500 13px var(--sans); font-variant-numeric: tabular-nums; } .chart tspan.sub { font-size: 10px; }
+.chart .grid { stroke: #e8ebe1; stroke-width: 1; }
+.chart .frame { fill: none; stroke: #8f978a; stroke-width: 1; }
+.chart .tick { fill: var(--ink-3); }
+.chart .axis-label { fill: var(--ink-2); }
+.chart .note { fill: var(--ink-2); } .chart .labels .note { fill: var(--ink); paint-order: stroke; stroke: var(--field); stroke-width: 4px; stroke-linejoin: round; }
+.chart .leader { stroke: var(--ink-3); stroke-width: 1; }
+.chart .read circle { fill: var(--ink); stroke: #fff; stroke-width: 2; } .chart .read rect { fill: var(--head); } .chart .read text { fill: #fff; }
 .chart .series { fill: none; stroke-width: 2; stroke-linejoin: round; }
 .chart .s-mod { stroke: var(--mod-line); }
 .chart .s-mod2 { stroke: var(--ink); stroke-width: 1.6; }
@@ -313,7 +319,6 @@ figcaption { padding: 9px 12px 0; font-weight: 600; color: var(--ink); }
 .vp { display: block; font-weight: 400; font-size: 12.5px; color: var(--ink-3); }
 #vartable th.num { text-align: right; }
 #vartable tr.vact td { border-bottom: 0; padding-top: 6px; }
-.chart .mark.m-none { display: none; }
 .chart .mark.m-small { r: 2.5; }
 
 .foot { padding: 14px 16px 22px; border-top: 1px solid var(--line-2); margin-top: 8px; color: var(--ink-3); font-size: 13px; }
@@ -345,7 +350,7 @@ figcaption { padding: 9px 12px 0; font-weight: 600; color: var(--ink); }
   .model:has(.modepanel:not([hidden])) .titleblock { display: none; }
   .figs:not(.one), .figs.four { grid-template-columns: 1fr; } .figs.one { max-width: none; }
   .tabpane { padding: 12px 10px 8px; }
-  .dock-bar { flex-direction: column; } .only { padding: 0 10px; }
+  .dock-bar { position: static; } .tabs [role=tab] { padding: 0 11px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

@@ -26,6 +26,8 @@ const LIGHT = [
   [90, "#2763b4", "#c6daea", "#fffaf0", "#ffffff", "#ffffff", 1],
 ].map(r => [r[0], ...r.slice(1, 6).map(c => new THREE.Color(c)), r[6]]);
 
+const MOON = new THREE.Color("#8a9cc6");
+
 // tileable noise: r = soft clouds, g = a second pattern, b = fine grain; shared by sky, water and ground
 let _noise = null;
 export function noiseTexture() {
@@ -146,8 +148,8 @@ export class SkySystem {
     const a = LIGHT[i], b = LIGHT[i + 1], f = THREE.MathUtils.clamp((deg - a[0]) / (b[0] - a[0]), 0, 1), mix = (k, out) => out.copy(a[k]).lerp(b[k], f);
     mix(1, AIR.uZen.value); mix(2, AIR.uHor.value); mix(3, AIR.uGlow.value); mix(4, AIR.uSunCol.value); mix(5, AIR.uTint.value);
     const day = AIR.uDay.value = a[6] + (b[6] - a[6]) * f;
-    this.sun.color.copy(AIR.uSunCol.value); this.sun.intensity = 3.4 * day; this.hemi.intensity = 0.5 + 0.7 * day;
-    this.hemi.color.copy(AIR.uZen.value).lerp(AIR.uHor.value, 0.6);
+    this.sun.color.copy(AIR.uSunCol.value); this.sun.intensity = 3.4 * day * THREE.MathUtils.clamp((deg + 1) / 6, 0, 1); this.hemi.intensity = 0.8 + 0.4 * day;      // a sun on the horizon lights the ground's haze, no longer the aircraft
+    this.hemi.color.copy(AIR.uZen.value).lerp(AIR.uHor.value, 0.15 + 0.45 * day).lerp(MOON, 0.3 * (1 - day));        // at dusk mostly the blue from overhead, at night a little moonlight
     this.renderer.toneMappingExposure = 0.62 + 0.2 * day;
     this.night = 1 - day; this.elevationDeg = deg;
     return this;

@@ -2,7 +2,7 @@
 // Dials: airspeed, artificial horizon, altimeter, turn and slip, heading, climb. Amber marks belong to
 // the aircraft (speed limit), magenta marks to the autopilot and flight director (selected values, cues).
 const KT = 1 / 0.514444, FTm = 1 / 0.3048, D = Math.PI / 180, TAU = 2 * Math.PI;
-const FACE = "rgba(20,28,17,0.7)", INK = "#fff", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", NAVY = "#1f2a1b";
+const PLATE = "#141c11", FACE = "rgba(20,28,17,0.7)", INK = "#fff", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", NAVY = "#1f2a1b";
 const font = (px, bold) => `semi-condensed ${bold ? 700 : 500} ${px}px Saira, "Segoe UI", sans-serif`;
 
 export class Hud {
@@ -52,25 +52,26 @@ export class Hud {
   }
   hub(g, r) { g.fillStyle = "#fff"; g.beginPath(); g.arc(0, 0, r * 0.085, 0, TAU); g.fill(); }
   bug(g, r, deg, color) { g.save(); g.rotate(deg * D); g.fillStyle = color; g.beginPath(); g.moveTo(0, -r * 0.8); g.lineTo(-r * 0.09, -r); g.lineTo(r * 0.09, -r); g.closePath(); g.fill(); g.restore(); }
-  window(g, r, y, str) {                                          // a drum counter behind a cut-out
-    
-    g.fillStyle = INK; g.font = font(r * 0.24, true); g.fillText(str, 0, y + 1);
+  window(g, r, y, str) {                                          // a counter in its own small window, over the needles so that they never cross the figures
+    g.font = font(r * 0.23, true); const w = g.measureText(str).width + r * 0.17, h = r * 0.3;
+    g.fillStyle = PLATE; g.beginPath(); g.roundRect(-w / 2, y - h / 2, w, h, r * 0.07); g.fill(); g.strokeStyle = "#ffffff3a"; g.lineWidth = 1; g.stroke();
+    g.fillStyle = INK; g.fillText(str, 0, y + 1);
   }
   speed(g, r, s) {
     const max = this.vMax, at = v => 20 + 320 * Math.max(0, Math.min(max * 1.02, v)) / max, big = max > 400 ? 100 : max > 260 ? 50 : max > 180 ? 40 : 20, small = max > 600 ? 50 : max > 400 ? 20 : 10;
     for (let v = 0; v <= max; v += small) this.tick(g, r, at(v), v % big === 0 ? 0.14 : v % (big / 2) === 0 ? 0.1 : 0.06, v % big === 0 ? 2.5 : 1.3);
     for (let v = 0; v <= max; v += big) this.text(g, r, at(v), 0.67, String(v), r * 0.2);
     for (const [v, c] of s.speedBugs || []) this.bug(g, r, at(v), c);
-    this.window(g, r, r * 0.28, `${Math.round(s.Veas * KT)} kt`);
     this.needle(g, r, at(s.Veas * KT), 0.86, r * 0.055); this.hub(g, r);
+    this.window(g, r, r * 0.34, `${Math.round(s.Veas * KT)} kt`);
   }
   altitude(g, r, s) {
     const h = s.hMSL * FTm;
     for (let i = 0; i < 50; i++) this.tick(g, r, i * 7.2, i % 5 ? 0.05 : 0.12, i % 5 ? 1.2 : 2.5);
     for (let i = 0; i < 10; i++) this.text(g, r, i * 36, 0.71, String(i), r * 0.21);
     for (const [v] of s.altBugs || []) this.bug(g, r, (v % 1000) * 0.36, MAG);
-    this.window(g, r, r * 0.3, `${Math.round(h / 10) * 10} ft`);
     this.needle(g, r, (h % 10000) * 0.036, 0.52, r * 0.1); this.needle(g, r, (h % 1000) * 0.36, 0.86, r * 0.05); this.hub(g, r);
+    this.window(g, r, r * 0.34, `${(Math.round(h / 10) * 10).toLocaleString("en-GB")} ft`);
   }
   climb(g, r, s) {
     const max = this.vsMax, at = v => 270 + 150 * Math.max(-1.03, Math.min(1.03, v / max)), v = s.vs * FTm * 60;
@@ -95,7 +96,7 @@ export class Hud {
     if (s.hdgBug !== null && s.hdgBug !== undefined) this.bug(g, r, s.hdgBug / D - h, MAG);
     g.fillStyle = AMBER; g.beginPath(); g.moveTo(0, -r * 0.96); g.lineTo(-r * 0.05, -r * 1.05); g.lineTo(r * 0.05, -r * 1.05); g.fill();
     g.strokeStyle = AMBER; g.lineWidth = r * 0.055; g.beginPath(); g.moveTo(0, -r * 0.42); g.lineTo(0, r * 0.1); g.moveTo(-r * 0.27, -r * 0.14); g.lineTo(r * 0.27, -r * 0.14); g.moveTo(-r * 0.11, r * 0.08); g.lineTo(r * 0.11, r * 0.08); g.stroke();
-    this.window(g, r, r * 0.33, String(Math.round(h) % 360).padStart(3, "0") + "°");
+    this.window(g, r, r * 0.34, String(Math.round(h) % 360).padStart(3, "0") + "°");
   }
   horizon(g, r, s) {
     const { phi, theta, fpa, fd } = s, ppd = r / 25;                                                  // pixels per degree of pitch
@@ -125,11 +126,11 @@ export class Hud {
   }
   // ------------------------------------------------------------- over the windscreen
   messages(g, s) {
-    const W = this.ow, H = this.oh, small = W <= 700 || H < 330;
+    const W = this.ow, H = this.oh, small = W <= 700 || H < 330, side = this.side || 0, card = small ? 0 : s.card || 0, mid = card ? (card + W - side) / 2 : W / 2, free = card ? W - side - card - 40 : W - 40 - 2 * side;     // beside the score card, if it is open
     g.textBaseline = "middle"; g.textAlign = "center";
-    const box = (lines, y, px, back, ink) => {
+    const box = (lines, y, px, back, ink, x = W / 2) => {
       g.font = font(px, true); const lh = px * 1.35, w = Math.max(...lines.map(l => g.measureText(l).width)) + px * 1.8, h = lines.length * lh + px * 0.8;
-      g.fillStyle = back; g.fillRect(W / 2 - w / 2, y, w, h); g.fillStyle = ink; lines.forEach((l, i) => g.fillText(l, W / 2, y + px * 0.4 + lh * (i + 0.5))); return y + h;
+      g.fillStyle = back; g.fillRect(x - w / 2, y, w, h); g.fillStyle = ink; lines.forEach((l, i) => g.fillText(l, x, y + px * 0.4 + lh * (i + 0.5))); return y + h;
     };
     let low = H - this.low - (small ? 6 : 12);
     if (s.show && s.fma) {                                                                            // annunciator lights: power, lateral, vertical, status
@@ -140,9 +141,9 @@ export class Hud {
     if (s.warning) { g.font = font(15, true); const l = wrapText(g, s.warning, W - 60); box(l, low - l.length * 20.25 - 12, 15, AMBER, "#111"); }
     if (s.message) {
       const px = small ? 16 : 21, top = small ? 44 : 40; g.font = font(px, true);
-      let y = box(wrapText(g, s.message, W - 70 - 2 * (this.side || 0)), top, px, s.messageColor, "#fff");
-      if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(W - 40 - 2 * (this.side || 0), 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
-        g.fillStyle = "#fff"; g.fillRect(W / 2 - w / 2, y, w, l.length * lh + 10); g.fillStyle = NAVY; l.forEach((q, i) => g.fillText(q, W / 2, y + 5 + lh * (i + 0.5))); }
+      let y = box(wrapText(g, s.message, free - 30), top, px, s.messageColor, "#fff", mid);
+      if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(free - 20, 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
+        g.fillStyle = "#fff"; g.fillRect(mid - w / 2, y, w, l.length * lh + 10); g.fillStyle = NAVY; l.forEach((q, i) => g.fillText(q, mid, y + 5 + lh * (i + 0.5))); }
     }
     g.textAlign = "left";
   }

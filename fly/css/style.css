@@ -3,7 +3,7 @@
 :root { --primer: #c5cd4d; --deep: #1f2a1b; --rule: #eceee6; --fill: #77821f; --glass: rgb(20 28 17 / .68); --amber: #ffb000; --pad: clamp(18px, 4vw, 72px); }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #9db8d2; color: var(--deep); font: 500 16px/1.4 Saira, "Segoe UI", sans-serif; font-stretch: 92%; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+html, body { user-select: none; -webkit-user-select: none; margin: 0; height: 100%; overflow: hidden; background: #9db8d2; color: var(--deep); font: 500 16px/1.4 Saira, "Segoe UI", sans-serif; font-stretch: 92%; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p { margin: 0; }
 button, select, input { font: inherit; color: inherit; } button { cursor: pointer; } a { color: inherit; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px;  }
@@ -18,9 +18,9 @@ body:not(.flying) #attrib { top: auto; bottom: 0; background: none; } body.flyin
 /* ---- the start menu ---- */
 #menu { position: fixed; z-index: 4; inset: 0; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: y proximity; color: #fff; scrollbar-width: none; } #menu::-webkit-scrollbar { display: none; }
 #menu section { position: relative; min-height: 100vh; min-height: 100dvh; scroll-snap-align: start; padding: clamp(26px, 6vh, 70px) var(--pad) clamp(20px, 5vh, 54px); display: flex; flex-direction: column; justify-content: flex-end; gap: clamp(14px, 2.6vh, 28px); }
-#menu section::before { content: ""; position: absolute; z-index: -1; inset: 38% 0 0; background: linear-gradient(transparent, #141c11c4 70%); }
+body:not(.flying) #out::after { content: ""; position: absolute; inset: 38% 0 0; background: linear-gradient(transparent, #141c11c4 70%); }      /* stays while the pages scroll past */
 #menu h1, #menu h2 { font-weight: 700; font-stretch: 70%; line-height: 0.96; text-wrap: balance; } #menu h1 { font-size: clamp(54px, 8vw, 132px); } #menu h2 { font-size: clamp(40px, 5vw, 80px); }
-#menu p { font-size: clamp(17px, 1.5vw, 23px); line-height: 1.36; max-width: 46ch; } #menu .pick { max-width: none; display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 14px; } .pick a { color: inherit; font-weight: 600; text-decoration-thickness: 2px; text-underline-offset: 5px; min-height: 40px; align-content: center; }
+.act:has([data-cruise]:not([hidden])) { --n: 4 !important; } #menu p { font-size: clamp(17px, 1.5vw, 23px); line-height: 1.36; max-width: 46ch; } #menu .pick { max-width: none; display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 14px; } .pick a { color: inherit; font-weight: 600; text-decoration-thickness: 2px; text-underline-offset: 5px; min-height: 40px; align-content: center; }
 .line { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px 40px; }
 .go { border-radius: 32px; border: 0; background: var(--primer); color: var(--deep); font-weight: 700; font-size: 21px; min-height: 62px; padding: 12px 44px; } .go:hover { background: #dbe26b; } .go.ghost { background: #fff; color: var(--deep); } .go.ghost:hover { background: #dfe3d5; }
 /* the line of aircraft */
@@ -63,7 +63,7 @@ body:not(.flying) #attrib { top: auto; bottom: 0; background: none; } body.flyin
 
 body.wrecked #dials, body.wrecked #counters { display: none; } #load { position: fixed; z-index: 5; left: 50%; bottom: 0; transform: translateX(-50%); width: min(440px, 100vw); padding: 7px 14px 8px; background: #141c11e0; color: #fff; font-size: 14px; text-align: center; } #load i { position: absolute; left: 0; top: 0; height: 3px; background: var(--primer); transition: width .2s; }
 /* the controls, at both sides of the picture: hold on the left, press once on the right */
-.flight-only { display: none; } body.flying:not(.touch, .clean, .nokeys) .flight-only { position: fixed; z-index: 3; top: 44px; display: grid; gap: 6px; } #keys { left: clamp(10px, 1.4vw, 24px); grid-template-columns: repeat(3, 76px); } #acts { right: clamp(10px, 1.4vw, 24px); width: 190px; } body.wrecked .flight-only { opacity: 0; pointer-events: none; }
+.flight-only { display: none; } body.flying:not(.touch, .clean, .nokeys) .flight-only { position: fixed; z-index: 3; top: 44px; display: grid; gap: 6px; } #keys { left: clamp(10px, 1.4vw, 24px); grid-template-columns: repeat(3, 76px); } #acts { right: clamp(10px, 1.4vw, 24px); width: 190px; } body:has(#score:not([hidden])) #keys, body.wrecked .flight-only { opacity: 0; pointer-events: none; }
 #keys button, #kPower { border-radius: 10px; position: relative; height: 54px; margin: 0; padding: 4px 2px; border: 0; border-bottom: 4px solid #0009; background: var(--glass); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; touch-action: none; -webkit-user-select: none; user-select: none; } #keys b { font-size: 20px; font-weight: 600; line-height: 1.05; } #keys span { font-size: 12px; line-height: 1.1; white-space: nowrap; } #keys .wide { grid-column: 1 / -1; flex-direction: row; gap: 12px; }
 #keys button:hover { background: #141c11e0; } #keys button.lit { background: var(--amber); color: var(--deep); border-bottom-width: 1px; padding-top: 7px; } #kPower { overflow: hidden; border-bottom-color: transparent; } #kPower i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--fill); } #kPower b, #kPower span { position: relative; } #kPower b { font-size: 17px; }
 #acts button { border-radius: 10px; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px 4px 6px; border: 0; background: var(--glass); color: #fff; font-size: 15px; font-weight: 600; text-align: left; } #acts button:hover { background: #141c11e0; } #acts button.on, #acts button[aria-pressed=true]:not(#btnSound, #btnAssist) { background: var(--primer); color: var(--deep); }
@@ -112,6 +112,6 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; text-align: center
 @media (min-width: 1100px) { body:not(.touch):has(#panel:not(.collapsed)) #board { right: 400px; } body:has(#panel:not(.collapsed)) #acts { visibility: hidden; } }      /* the open settings do not cover the instruments */
 @media (prefers-reduced-motion: reduce) { .tiles button { transition: none; } }
 
-body:not(.braked) .brake-only, .glider .power, .glider [data-start=auto], .glider #apAPR, .glider #apAP, .glider #tThrottle, .glider #counters > div:first-child { display: none !important; } .glider #kBrake { margin-top: 0; }
+body:not(.braked) .brake-only, .glider .engine-only, .glider .power, .glider [data-start=auto], .glider #apAPR, .glider #apAP, .glider #tThrottle, .glider #counters > div:first-child { display: none !important; } .glider #kBrake { margin-top: 0; }
 @media (max-width: 760px) { #line { grid-auto-columns: 74vw; } .turn { display: none; } }
 @media (prefers-reduced-motion: reduce) { #line a { transition: none; } }

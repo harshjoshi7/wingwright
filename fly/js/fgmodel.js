@@ -80,10 +80,10 @@ export async function buildModel(s) {
   const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
   const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
   root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
-  root.userData.drive = ({ c, dt, gearUp, side, power = 0, contacts = [], alpha = 0 }) => {
+  root.userData.drive = ({ c, dt, gearUp, side, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
     now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
     now.ail = -c.da / (lim.da * D2R); now.elev = c.de / (lim.de * D2R); now.rud = -c.dr / (lim.dr * D2R); now.stickX = now.ail; now.stickY = now.elev; now.pedal = now.rud; now.steer = (c.steer || 0) / D2R; now.squat = contacts.length ? 0.5 : 0; now.alpha = alpha / D2R;
-    now.rpm = L.rpm ? L.rpm[0] + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 + 40 * Math.sqrt(Math.max(0, power));
+    now.rpm = L.rpm ? L.rpm[0] * turning + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 * turning + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 * turning + 40 * Math.sqrt(Math.max(0, power));
     move.set(now, dt); cutWing(side); for (const f of discs) f(now.rpm, dt);
   };
   root.userData.drive({ c: { de: 0, da: 0, dr: 0 }, dt: 0, side: 0 });

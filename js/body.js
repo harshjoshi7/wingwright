@@ -30,7 +30,7 @@
    * Body from rings of points: point(i, j) -> [x, y, z] for i = 0..ni along the body and j = 0..nj around it (nj = 0 again).
    * Order: with j running round and i running back the normal of (i,j) (i,j+1) (i+1,j+1) (i+1,j) must point outwards; it is turned if not.
    * Returns { panels, ni, nj, solve(onset) } where onset holds the oncoming velocity at every panel centre, 3 numbers each,
-   * and solve gives the speed at every centre.
+   * and solve gives the speed at every centre. at(points, onset, sources) gives the velocity off the body, for the air around it.
    */
   function create(point, ni, nj) {
     const P = []; for (let i = 0; i < ni; i++) for (let j = 0; j < nj; j++) P.push(panel([point(i, j), point(i, j + 1), point(i + 1, j + 1), point(i + 1, j)]));
@@ -50,7 +50,10 @@
       const speed = new Float64Array(N); for (let i = 0; i < N; i++) { let a = on[3 * i], b = on[3 * i + 1], c = on[3 * i + 2]; for (let j = 0, o = 3 * i * N; j < N; j++, o += 3) { a += U[o] * x[j]; b += U[o + 1] * x[j]; c += U[o + 2] * x[j]; } speed[i] = Math.sqrt(a * a + b * b + c * c); }
       return { speed, sources: x };
     }
-    return { panels: P, ni, nj, solve };
+    function at(pts, on, x) {
+      const out = new Float64Array(3 * pts.length); pts.forEach((p, i) => { let a = on[3 * i], b = on[3 * i + 1], c = on[3 * i + 2]; for (let j = 0; j < N; j++) { velocity(P[j], p, false, v); a += v[0] * x[j]; b += v[1] * x[j]; c += v[2] * x[j]; } out[3 * i] = a; out[3 * i + 1] = b; out[3 * i + 2] = c; }); return out;
+    }
+    return { panels: P, ni, nj, solve, at };
   }
 
   const API = { create };

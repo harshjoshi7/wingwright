@@ -15,11 +15,14 @@ export const tas = (eas, h) => eas * Math.sqrt(1.225 / isa(h).rho);
 const TD_WINDOW = 0.25, FLAP_RATE = 0.2;      // s; share of full flap travel per second
 // what hit the ground first, in the order of physics.AIRFRAME_POINTS
 const STRUCK = ["The nose struck the ground", "The tail struck the ground: nose too high", "The left wing tip struck the ground", "The right wing tip struck the ground", "The aircraft turned over"];
+// The engine, by kind of aircraft: seconds from idle to a standstill once it is shut down, and from there back to idle.
+// Assumed, from what one sees on an apron: a piston engine stops within a few seconds, a turbine runs out for longer.
+const RUN_OUT = { turboprop: [9, 5], jet: [14, 7] }, PISTON = [2.6, 1.3], CUT_AFTER = 3;      // CUT_AFTER: s from the parking brake to the shut-down
 /** Flap lever positions: up, take-off, landing. */
 export const FLAPS = [0, TO_FLAP, 1];
 
 export class Flight {
-  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, tailwind, broken } callbacks. */
+  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, parked, engine, tailwind, broken } callbacks. */
   constructor(design = null, on = {}) {
     this.design = design; this.on = on; setAircraft(design);
     this.assisted = true; this.assist = new Assist();
@@ -45,6 +48,8 @@ export class Flight {
   known(N, E) { return this.strip?.core(N, E) ?? (this.terrain ? this.terrain(N, E) : null); }
   ground(N, E) { return this.known(N, E) ?? -1e4; }
   shown(N, E) { return this.known(N, E) ?? this.strip.hA; }
+  /** Height of the wheels above the ground at height h, as a pilot reads it: nothing while the aircraft stands. */
+  clearance(h) { const [x, , z] = GEAR.points[1].r; return Math.max(0, -this.x[2] - h - (z * Math.cos(this.rest) - x * Math.sin(this.rest))); }
 
   // ---- starts
   course() { return this.strip.hdg + (this.end === 0 ? 0 : Math.PI); }
@@ -99,6 +104,7 @@ export class Flight {
     this.newAutopilot(); this.apOn = this.fdOn = false;
     this.t = 0; this.crashed = false; this.gearUp = false; this.td = null; this.contacts = [];
     this.airborneFor = Math.hypot(this.x[3], this.x[4], this.x[5]) > 20 ? 10 : 0;
+    this.running = true; this.turning = 1; this.landed = false; this.standing = 0;                      // engine on, at its idle speed; no landing yet
     this.stopFor = 0; this.autolandDone = false; this.autolandResult = null; this.reversedFor = 0; this.reversedFlow = false;
     this.park = false; this.env.anchors = null; this.env.wind = null;
     this.env.lost = 0; this.broken = null; this.load = 1; this.loadMax = 1; this.loadMin = 1; this.shake = 0; this.bend = [1, 0];
@@ -151,7 +157,7 @@ export class Flight {
       const [bx, , bz] = GEAR.points[1].r, s = Math.sin(m.theta), k = Math.cos(m.theta); brake = Math.min(brake, Math.max(0, 0.5 * (bx * k + bz * s) / (bz * k - bx * s) - GEAR.mu_roll) / GEAR.mu_brake);
     }
     // a jet engine takes seconds to follow the lever, longest from idle
-    const lag = this.design?.spool; this.power = lag ? this.power + (inp.throttle - this.power) * DT / (lag * (1 - 0.7 * this.power)) : inp.throttle;
+    this.turnEngine(inp); const lag = this.design?.spool, asked = this.running && this.turning >= 1 ? inp.throttle : 0; this.power = lag ? this.power + (asked - this.power) * DT / (lag * (1 - 0.7 * this.power)) : asked;
     this.airbrake += Math.max(-DT / 1.5, Math.min(DT / 1.5, (this.airbrakeOut ? 1 : 0) - this.airbrake));
     const T = thrust(this.power, V, isa(-x[2]).rho);
     if (u) this.assist.reset();
@@ -169,7 +175,24 @@ export class Flight {
     if (this.design?.strength) this.checkWing(c, this.design.strength);
     this.checkGround(c); if (!this.crashed && this.obstacles) this.checkObstacles();
     this.moveAnchors();
-    if (!this.crashed) { this.checkStop(); this.checkTailwind(); }
+    if (!this.crashed) { this.checkStop(); this.checkParked(inp); this.checkTailwind(); }
+  }
+  // ---- the engine: running or shut down, and how fast it still turns (1: idle speed or more, 0: the propeller stands still)
+  /** The switch. In the air a stopped propeller goes on turning in the wind, and the aircraft glides. */
+  setEngine(on) { if (this.running === on) return; this.running = on; this.standing = 0; this.on.engine?.(on); }
+  turnEngine(inp) {
+    if (!this.running && inp.throttle > 0.02 && this.contacts.length) this.setEngine(true);        // on the ground, opening the throttle starts it
+    const [out, up] = RUN_OUT[this.design?.kind] || PISTON, wind = this.running ? 1 : Math.max(0, Math.min(0.9, (this.airspeed() - 20) / 30));
+    this.turning += Math.max(-DT / out, Math.min(DT / up, wind - this.turning));
+  }
+  // A landing ends when the aircraft has stood on all wheels for two seconds: throttle closed, parking brake on. Three
+  // seconds later the engine is shut down, as a pilot does it with the mixture or the fuel lever. Autoland parks by itself (checkStop).
+  checkParked(inp) {
+    if (!this.landed || !this.running) return;
+    if (this.park) { if ((this.standing += DT) > CUT_AFTER) { this.landed = false; if (this.design?.kind !== "glider") this.setEngine(false); } return; }
+    if (this.apOn) return;
+    this.standing = stopTimer(this.standing, { wheels: this.contacts.map(k => k.name), groundSpeed: this.groundSpeed(), dt: DT });
+    if (this.standing >= AUTOLAND_STOP.HOLD) { this.standing = 0; this.park = true; inp.throttle = 0; this.on.parked?.(); }
   }
   // The wing of a Wingwright design is as strong as its structural analysis says: it breaks at that load, and above its
   // flutter speed the vibration tears it off within about two seconds. Bending follows the load like a damped spring
@@ -262,7 +285,7 @@ export class Flight {
   touchdown() {
     const aim = this.strip.aimPoint(this.end), l = this.strip.local(this.x[0], this.x[1]), dir = this.end === 0 ? 1 : -1;
     const t = { sink: Math.round(this.td.peak * 196.85), along: (l.s - aim.s) * dir, cross: l.c * dir, onRunway: this.onRunway(l) };
-    this.td = null; this.on.touchdown?.(t);
+    this.td = null; this.landed = true; this.on.touchdown?.(t);
   }
   /** kind: what was hit. violent: the aircraft breaks up; otherwise it slides to a stop. */
   crash(why, kind = "ground") {

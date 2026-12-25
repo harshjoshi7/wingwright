@@ -73,10 +73,6 @@ function buildHangar() {
   };
   win(8.4, 2.5, 0, 7.9, 8, 3); [-1, 1].forEach((s) => win(5.2, 1.5, s * 8.6, 6.4, 5, 2));
   [-0.5, 0.5].forEach((f) => { const x = f * HW * 1.1, a = Math.atan2(RISE * x / HW, HW * Math.sqrt(1 - (x / HW) ** 2)); for (let k = 0; k < 4; k++) { const p = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 4.6), pane); p.rotation.set(Math.PI / 2, 0, 0); const h = new THREE.Group(); h.add(p); h.rotation.z = -a; h.position.set(x, roofY(x) - 0.06, Z0 + 4 + k * 8); g.add(h); } });
-  // name painted on the back wall
-  const sign = canvasTexture(1024, 160, (c, w, h) => { c.fillStyle = '#26331f'; c.font = '700 132px Saira, Arial Narrow, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Wingwright', w / 2, h / 2 + 6); });
-  const sm = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.5), new THREE.MeshStandardMaterial({ map: sign, transparent: true, roughness: 0.8 })); sm.position.set(0, 4.2, Z1 - 0.05); sm.rotation.y = Math.PI; g.add(sm); g.userData.sign = { mesh: sm };
-
   // workshop: benches, cabinets, drums, a wing panel on trestles and spare propellers
   const wood = mat(0xb08a5a, 0.7), red = mat(0xb5321f, 0.45, 0.2), drum = mat(0x3f5a7a, 0.5, 0.3), alu = mat(0xc9cdca, 0.32, 0.75);
   const bench = (x, z, w, ry) => { const b = new THREE.Group(); b.add(box(w, 0.09, 0.9, wood, 0, 0.92, 0)); [-1, 1].forEach((s) => [-1, 1].forEach((t) => b.add(box(0.09, 0.9, 0.09, steel, s * (w / 2 - 0.12), 0.45, t * 0.36)))); b.add(box(w - 0.3, 0.05, 0.7, wood, 0, 0.3, 0)); for (let i = 0; i < 6; i++) b.add(box(0.12 + R() * 0.4, 0.08 + R() * 0.25, 0.15 + R() * 0.2, [red, alu, drum, steel][i % 4], (R() - 0.5) * (w - 0.6), 1.05, (R() - 0.5) * 0.4)); b.position.set(x, 0, z); b.rotation.y = ry; g.add(b); };

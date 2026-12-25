@@ -72,7 +72,7 @@ Drag points on the outline to reshape the airfoil, turn it in the flow, or load 
 
 ![Pressure on the whole aircraft at 8,000 ft](docs/lab-aircraft.jpg)
 
-Colours show the pressure on wing, tailplane and fin, and arrows show the lift along the span. Change the angle of attack, sideslip, aileron, twist and taper, or slow down and watch where the stall starts. The station also lists the stability derivatives the simulator uses. Speed, pressure, temperature and Mach number can be shown on the whole surface too, at any height up to 8,000 m, and the simulator can start you at that height and speed with **At cruise**.
+Colours show the pressure on wing, tailplane and fin, and arrows show the lift along the span. Change the angle of attack, sideslip, aileron, twist and taper, or slow down and watch where the stall starts. The station also lists the stability derivatives the simulator uses. Speed, pressure, temperature and Mach number can be shown on the whole surface too, at any height up to 8,000 m, and the simulator can start you at that height and speed with **At cruise**. The **cut plane** is a coloured slice through the air. Drag it along the span, from one wing tip to the other, to see how the flow changes, or hide it.
 
 ### Wing structure
 
@@ -96,6 +96,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
 - **Start where you like:** on the runway, on a three-mile final, or at the design's cruise height and speed. The glider starts after the tow, 600 m above the runway.
 - **Wing strength:** the wing breaks at the load the test lab calculated. **Try to break the wing** in the settings starts you high enough to do it.
+- **Engine switch:** press I, or the button, to stop and start the engine. Two seconds after a landing has come to a stop the parking brake goes on, then the engine shuts down and the propeller runs out. Open the throttle and it starts again.
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
 - **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
 
@@ -327,6 +328,7 @@ node tests/field.js
 node tests/body.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_crash.mjs
+node flight-model/tests/js/check_engine.mjs
 node flight-model/tests/js/check_challenges.mjs
 node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_flying.mjs --ready

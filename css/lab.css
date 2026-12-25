@@ -33,9 +33,9 @@
 .lab-probe { min-height: 1.4em; font-weight: 600; font-variant-numeric: tabular-nums; }
 .lab-row { margin-top: 8px; justify-content: flex-end; } .lab-sel { margin-right: auto; } .lab-sel select { font: inherit; font-weight: 600; height: 40px; margin-left: 8px; border: 1px solid #a9ae9f; background: #fff; color: var(--deep); padding: 0 8px; }
 
-.lab-tray { padding-top: 12px; } .lab-dials { display: flex; align-items: end; gap: 24px; } .lab-dials ul { flex: 1; min-width: 0; } .lab-dials .fix { flex: none; background: #fff; } .lab-dials output { white-space: nowrap; }
-.foil-top { display: flex; align-items: stretch; gap: 20px; margin-bottom: 10px; } .foil-lib { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
-.foil-lib button { flex: none; width: 118px; padding: 5px 8px 4px; border: 0; background: #fff; color: var(--deep); font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; } .foil-lib button:hover { background: #fbfbe6; } .foil-lib svg { display: block; width: 100%; height: 27px; } .foil-lib path { fill: #59664f; } .foil-lib [aria-pressed=true] { background: var(--primer); } .foil-lib [aria-pressed=true] path { fill: var(--deep); }
+.lab-tray { padding-top: 12px; } .lab-dials { display: flex; align-items: end; gap: 24px; } .lab-dials ul { flex: 1; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(134px, 1fr)); } .lab-dials ul.wide { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } .lab[data-st=foil] .lab-dials ul { grid-template-columns: minmax(138px, 1.2fr) repeat(4, minmax(0, 1fr)); } .lab-dials .fix { flex: none; background: #fff; } .lab-dials output { white-space: nowrap; }
+.foil-top { display: flex; align-items: stretch; gap: 20px; margin-bottom: 10px; } .foil-lib { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(102px, 1fr)); gap: 5px; }
+.foil-lib button { min-width: 0; padding: 5px 8px 4px; border: 0; background: #fff; color: var(--deep); font-size: 13px; font-weight: 500; text-align: left; white-space: nowrap; } .foil-lib button:hover { background: #fbfbe6; } .foil-lib svg { display: block; width: 100%; height: 24px; } .foil-lib path { fill: #59664f; } .foil-lib [aria-pressed=true] { background: var(--primer); } .foil-lib [aria-pressed=true] path { fill: var(--deep); }
 .foil-own { flex: none; display: flex; align-items: center; gap: 8px; } .foil-own label { font-size: 14px; } .foil-own input { font: inherit; font-weight: 600; height: 40px; width: 62px; border: 1px solid #a9ae9f; background: #fff; padding: 0 8px; color: var(--deep); } .foil-own button { height: 40px; padding: 0 14px; border: 0; background: #fff; color: var(--deep); font-weight: 600; } .foil-own button:hover { background: #fbfbe6; }
 
 @media (max-width: 1280px) { .foil-own label { display: none; } .lab-side { width: 290px; } }
@@ -44,7 +44,7 @@
   .lab .tag-card { top: 110px; } .lab .tag-card .t-read { display: none; } .lab .tag-act { margin-top: 8px; }
   .lab.charts .lab-side { display: block; left: 10px; right: 10px; top: 110px; width: auto; max-height: none; bottom: 176px; z-index: 3; }
   .lab-more { height: 44px; padding: 0 12px; font-size: 14px; }
-  .lab-row { justify-content: flex-start; } .foil-own { display: none; } .foil-lib button { width: 104px; } .lab-dials { gap: 12px; overflow-x: auto; align-items: center; } .lab-dials ul { flex: none; overflow: visible; }
+  .lab-row { justify-content: flex-start; } .foil-own { display: none; } .foil-lib { display: flex; overflow-x: auto; scrollbar-width: none; } .foil-lib button { flex: none; width: 104px; } .lab-dials { gap: 12px; overflow-x: auto; align-items: center; } .lab-dials ul, .lab-dials ul.wide, .lab[data-st=foil] .lab-dials ul { flex: none; overflow: visible; grid-template-columns: none; }
 }
 
 /* contours: what is shown, and the colour key */
@@ -56,6 +56,7 @@
 .lab .tag-act { flex-wrap: wrap; } .b-level { flex-basis: 100%; }
 .lab .b-level[aria-pressed=true] { background: var(--deep); color: #fff; }
 .tight .lab-table :is(th, td) { padding: 2.5px 0; }
+@media (max-width: 520px) { .lab .lab-ck .fix button { padding: 0; font-size: 13px; } }
 @media (max-width: 900px), (max-height: 620px) { .lab-ck { left: 10px; right: 10px; top: auto; bottom: 224px; transform: none; width: auto; min-width: 0; padding: 6px 8px 4px; } .lab.charts .lab-ck { display: none; } }
 .air-tip { min-width: 190px; pointer-events: none !important; } .air-tip li { justify-content: space-between; }
 .lab-ck .see { display: grid; grid-template-columns: repeat(4, 1fr); } .lab-ck .see[hidden] { display: none; } .lab-ck .see button { padding: 0 4px; min-height: 34px; font-size: 14px; line-height: 1.15; }
@@ -77,6 +78,8 @@
   .lab-ck { top: 118px; left: calc(50% + 139px); width: min(430px, calc(100% - 320px)); min-width: 0; padding: 6px 10px 4px; } .lab-ck .fix button { height: 32px; font-size: 14px; } .lab-ck .see button { height: auto; min-height: 36px; font-size: 13.5px; } .ck { padding-top: 6px; }
   .lab .tag-card { max-height: calc(100% - 200px); } .lab[data-st=foil] .tag-card { max-height: calc(100% - 240px); }
   .lab.charts .lab-side { top: 118px; right: 16px; width: 280px; max-height: calc(100% - 262px); padding: 10px 14px; } .lab.charts :is(.lab-top, .lab-ck) { left: calc(50% - 1px); } .lab.charts .lab-top { left: calc(50% + 139px); } .lab.charts .lab-ck { width: min(430px, calc(100% - 610px)); }
-  .lab-tray { padding-top: 8px; } .lab-row { margin-top: 4px; } .lab-dials { gap: 14px; } .lab-dials ul { grid-auto-columns: minmax(112px, 1fr); gap: 14px; } .lab[data-st=foil] .lab-dials ul { grid-template-columns: minmax(138px, 1fr); } .foil-top { margin-bottom: 6px; } .foil-lib button { width: 104px; }
+  .lab-tray { padding-top: 8px; } .lab-row { margin-top: 4px; } .lab-dials { gap: 14px; } .lab-dials ul { gap: 6px 14px; } .foil-top { margin-bottom: 6px; gap: 12px; } .foil-lib svg { height: 19px; } .foil-lib button { padding: 3px 7px 2px; font-size: 12.5px; }
 }
-.lab-table thead td { white-space: nowrap; padding-left: 10px; }
+.lab .lab-table thead td { white-space: nowrap; padding-left: 10px; }
+/* the handle of the cut plane, with what it shows */
+.air-grip { z-index: 1; pointer-events: auto; } .air-grip i::before { border-right-color: #fff; } .air-grip i::after { border-left-color: #fff; } .air-grip span { opacity: 1; pointer-events: auto; bottom: 46px; padding: 0 0 0 11px; display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: grab; } .air-grip b { font-weight: 600; } .air-grip button { border: 0; border-left: 1px solid rgb(255 255 255 / .3); background: none; color: #fff; font: inherit; height: 30px; padding: 0 11px; cursor: pointer; } .air-grip button:hover { background: rgb(255 255 255 / .16); } .air-grip:focus { outline: 0; } .air-grip.low span { bottom: auto; top: 46px; }

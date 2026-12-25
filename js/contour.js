@@ -64,14 +64,15 @@ export const PLAIN = -1e9;
  * Material that colours a mesh by its attribute `val`, in the bands of a scale, with a thin line between them.
  * loose: for a mesh of separate four-cornered panels without normals. There `val` holds the values of all four corners and
  * `spot` the place in the panel (0 to 1 along and across), so that lines run smoothly through it. PLAIN panels keep their colour.
+ * glass: for a cut through the air. Where the air is hardly disturbed the sheet lets the aircraft behind it show through.
  */
-export function material(sc, loose) {
+export function material(sc, loose, glass) {
   const tex = strip(tone), warm = loose ? strip(heat) : null;
-  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: loose ? 1 : -2, polygonOffsetUnits: loose ? 1 : -8, uniforms: { tex: { value: tex }, lo: { value: 0 }, hi: { value: 1 }, free: { value: 0 }, step: { value: 1 }, fade: { value: 1 } },
+  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, transparent: !!glass, depthWrite: !glass, polygonOffset: true, polygonOffsetFactor: loose ? 1 : -2, polygonOffsetUnits: loose ? 1 : -8, uniforms: { tex: { value: tex }, lo: { value: 0 }, hi: { value: 1 }, free: { value: 0 }, step: { value: 1 }, fade: { value: 1 } },
     vertexShader: loose ? 'attribute vec4 val; attribute vec2 spot; attribute vec3 base; varying vec4 four; varying vec2 s; varying vec3 n, own; void main() { four = val; s = spot; own = base; vec4 p = modelViewMatrix * vec4(position, 1.0); n = p.xyz; gl_Position = projectionMatrix * p; }' : 'attribute float val; varying float v; varying vec3 n; void main() { v = val; n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tex; uniform float lo, hi, free, step, fade; varying vec3 n; ${loose ? 'varying vec4 four; varying vec2 s; varying vec3 own;' : 'varying float v;'}
       void main() { ${loose ? 'float v = mix(mix(four.x, four.y, s.x), mix(four.w, four.z, s.x), s.y);' : ''} float q = v / step, w = fwidth(q), band = (floor(q) + 0.5) * step; band = mix(band, v, smoothstep(0.35, 0.9, w)); float t = band < free ? (band - free) / (free - lo) : (band - free) / (hi - free);
         vec3 c = texture2D(tex, vec2(clamp(t, -1.0, 1.0) * 0.498 + 0.5, 0.5)).rgb; float f = abs(fract(q - 0.5) - 0.5) / max(w, 1e-5); c *= 1.0 - 0.34 * (1.0 - smoothstep(0.35, 1.15, f)) * (1.0 - smoothstep(0.35, 0.8, w));
-        ${loose ? 'c *= 0.86 + 0.14 * abs(normalize(cross(dFdx(n), dFdy(n))).y); if (four.x < -1e8) c = own;' : 'c *= 0.86 + 0.14 * abs(n.y);'} gl_FragColor = vec4(c, fade); }` });
+        ${loose ? 'c *= 0.86 + 0.14 * abs(normalize(cross(dFdx(n), dFdy(n))).y); if (four.x < -1e8) c = own;' : 'c *= 0.86 + 0.14 * abs(n.y);'} gl_FragColor = vec4(c, ${glass ? 'mix(0.5, 1.0, smoothstep(0.5, 2.0, abs(v - free) / step))' : 'fade'}); }` });
   m.userData.set = (s) => { const u = m.uniforms; u.lo.value = s.lo; u.hi.value = s.hi; u.free.value = s.free; u.step.value = s.step; if (warm) u.tex.value = s.ink === heat ? warm : tex; }; if (sc) m.userData.set(sc); return m;
 }

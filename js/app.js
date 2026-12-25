@@ -1,9 +1,10 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261225g';
+import { createScene } from './scene3d.js?v=20261225h';
 
 (function () {
   'use strict';
   const W = window.WW, PRESETS = window.WW_PRESETS, C = window.WWChart;
+  const plain = (t) => t.replace(/_/g, ''); // for places that cannot show a subscript
   const KT = 0.514444, FT = 0.3048, FPM = 196.850394; const LB = 0.45359237;
 
   // ----------------------------------------------------------- input schema
@@ -124,10 +125,10 @@ import { createScene } from './scene3d.js?v=20261225g';
       const id = 'in-' + f.k;
       const row = document.createElement('div');
       row.className = f.bool ? 'field bool' : 'field';
-      row.innerHTML = `<label for="${id}">${f.label}${f.unit ? ` <span class="unit">(${f.unit})</span>` : ''}</label>` +
+      row.innerHTML = `<label for="${id}">${C.html(f.label)}${f.unit ? ` <span class="unit">(${f.unit})</span>` : ''}</label>` +
         `<input id="${id}" ${f.bool ? 'type="checkbox"' : f.text ? 'type="text" maxlength="4" inputmode="numeric" pattern="[0-9]{4}"' :
           `type="number" min="${f.min}" max="${f.max}" step="${f.step}"`}>` +
-        (f.text || f.bool ? '' : `<input type="range" aria-label="${f.label}" min="${f.min}" max="${f.max}" step="${f.step}" tabindex="-1">`) +
+        (f.text || f.bool ? '' : `<input type="range" aria-label="${plain(f.label)}" min="${f.min}" max="${f.max}" step="${f.step}" tabindex="-1">`) +
         `<div class="meta"><span class="basev"></span><span class="chip"></span></div>`;
       det.appendChild(row);
       const inp = row.querySelector('input');
@@ -293,7 +294,7 @@ import { createScene } from './scene3d.js?v=20261225g';
         txt = (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(d);
       }
       const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? '> 39,000' : '—');
-      return `<tr><th scope="row">${k}<span class="sec">${sec(r)}</span></th><td class="v">${vs}<span class="u">${Number.isFinite(v) || v === Infinity ? u : ''}</span></td><td class="delta ${cls}">${txt}</td></tr>`;
+      return `<tr><th scope="row">${k}<span class="sec">${C.html(sec(r))}</span></th><td class="v">${vs}<span class="u">${Number.isFinite(v) || v === Infinity ? u : ''}</span></td><td class="delta ${cls}">${txt}</td></tr>`;
     }).join('') + '</tbody>';
   }
 
@@ -430,7 +431,7 @@ import { createScene } from './scene3d.js?v=20261225g';
     if (row.cap && row.cap(r)) s = '> ' + s;
     if (row.txt) s = row.txt(v);
     if (!Number.isFinite(v)) s = v === Infinity ? '> 39,000' : '—';
-    return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${row.alt(v, r)}</span>` : '' };
+    return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${C.html(row.alt(v, r))}</span>` : '' };
   }
 
   // which analysis tab each datasheet group belongs to
@@ -451,7 +452,7 @@ import { createScene } from './scene3d.js?v=20261225g';
       const b = cellVal(row, rb, baseline), c = cellVal(row, r, current), dc = deltaCell(row, b.v, c.v);
       const same = /delta flat">[·—]</.test(dc);
       if (!same) grp.changed++;
-      grp.rows += `<tr${same ? ' class="same"' : ''}><td>${row.l}${row.u ? ` <span class="unit">${row.u}</span>` : ''}</td>` +
+      grp.rows += `<tr${same ? ' class="same"' : ''}><td>${C.html(row.l)}${row.u ? ` <span class="unit">${row.u}</span>` : ''}</td>` +
         `<td class="num base">${b.s}</td><td class="num mod">${c.s}${c.alt}</td>${dc}</tr>`;
     });
     const head = '<thead><tr><th scope="col">Quantity</th><th scope="col">Baseline</th><th scope="col">Modified</th><th scope="col">Δ</th></tr></thead>';
@@ -468,14 +469,14 @@ import { createScene } from './scene3d.js?v=20261225g';
 
   function drawDragTable(r, rb) {
     const S = current.area, Sb = baseline.area;
-    let h = '<thead><tr><th>Item</th><th>Baseline D/q (m²)</th><th>Modified D/q (m²)</th><th>Share of C_D0</th></tr></thead><tbody>';
+    let h = '<thead><tr><th>Item</th><th>Baseline D/q (m²)</th><th>Modified D/q (m²)</th><th>Share of C<sub>D0</sub></th></tr></thead><tbody>';
     const tot = r.cruise.parts.reduce((s, p) => s + p.DA, 0);
     r.cruise.parts.forEach((p, i) => {
       const pb = rb.cruise.parts[i];
       h += `<tr><td>${p.name}</td><td class="num base">${pb.DA.toFixed(4)}</td><td class="num mod">${p.DA.toFixed(4)}</td><td class="num">${(p.DA / tot * 100).toFixed(1)} %</td></tr>`;
     });
     const tb = rb.cruise.parts.reduce((s, p) => s + p.DA, 0);
-    h += `<tr><td><b>Total</b> (C_D0 = D/q ÷ S)</td><td class="num base">${tb.toFixed(4)} → ${(tb / Sb).toFixed(4)}</td><td class="num mod">${tot.toFixed(4)} → ${(tot / S).toFixed(4)}</td><td class="num">100 %</td></tr>`;
+    h += `<tr><td><b>Total</b> (C<sub>D0</sub> = D/q ÷ S)</td><td class="num base">${tb.toFixed(4)} → ${(tb / Sb).toFixed(4)}</td><td class="num mod">${tot.toFixed(4)} → ${(tot / S).toFixed(4)}</td><td class="num">100 %</td></tr>`;
     document.getElementById('dragtable').innerHTML = h + '</tbody>';
   }
 
@@ -514,31 +515,35 @@ import { createScene } from './scene3d.js?v=20261225g';
     const atStall = [], atCruise = [];
     const alC = llt.alphaForCL(r.cruise.CL);
     for (let i = 0; i <= 60; i++) {
-      const eta = i / 60 * 0.98;
+      const eta = Math.min(0.995, i / 60);
       atStall.push([eta * 100, llt.sectionCl(st.alpha, eta)]);
       atCruise.push([eta * 100, llt.sectionCl(alC, eta)]);
     }
     return { atStall, atCruise };
   }
 
+  // the baseline is drawn only where it differs from the design on show: two lines on top of each other read as neither
+  const differs = () => FIELDS.concat(LAB_FIELDS).some((f) => (f.text ? baseline[f.k] !== current[f.k] : Math.abs(baseline[f.k] - current[f.k]) > 1e-9 * Math.max(1, Math.abs(baseline[f.k]))));
+  const withBase = (list) => list.filter((x) => x && (differs() || !/^s-base/.test(x.cls)));
   function drawCharts(r, rb) {
     const pc = powerCurve(r, current), pb = powerCurve(rb, baseline);
     C.lineChart(document.getElementById('ch-power'), {
       x: { label: 'True airspeed (kt)' }, y: { label: 'Power (kW)', min: 0 },
-      series: [
+      series: withBase([
         { pts: pb.req, cls: 's-base' }, { pts: pb.av, cls: 's-base2' },
         { pts: pc.av, cls: 's-mod2' }, { pts: pc.req, cls: 's-mod' },
-      ],
+      ]),
       marks: [{ x: current.cruiseTAS / KT, y: r.cruise.Preq / 1000, label: 'cruise', anchor: 'end' }],
-      legend: [{ cls: 's-mod', label: 'required' }, { cls: 's-mod2', label: 'available' }, { cls: 's-base', label: 'baseline' }],
+      legend: withBase([{ cls: 's-mod', label: 'needed' }, { cls: 's-mod2', label: 'available' }, { cls: 's-base', label: 'baseline, needed' }, { cls: 's-base2', label: 'baseline, available' }]),
     });
 
     const cc = climbCurve(r), cb = climbCurve(rb);
     C.lineChart(document.getElementById('ch-climb'), {
       x: { label: 'Best rate of climb (ft/min)', min: 0 }, y: { label: 'Pressure altitude (ft)', min: 0 },
-      series: [{ pts: cb, cls: 's-base' }, { pts: cc, cls: 's-mod' }],
-      vlines: [{ x: 100, label: 'service ceiling: 100 ft/min' }],
-      legend: [{ cls: 's-mod', label: 'modified' }, { cls: 's-base', label: 'baseline' }],
+      series: withBase([{ pts: cb, cls: 's-base' }, { pts: cc, cls: 's-mod' }]),
+      vlines: [{ x: 100 }],
+      marks: Number.isFinite(r.ceil.service) ? [{ x: 100, y: r.ceil.service / FT, cls: 'm-ink', label: `service ceiling ${(Math.round(r.ceil.service / FT / 100) * 100).toLocaleString('en-US')} ft`, anchor: 'start' }] : [],
+      legend: withBase([{ cls: 's-mod', label: 'this design' }, { cls: 's-base', label: 'baseline' }]),
     });
 
     const pl = polarCurve(r), plb = polarCurve(rb);
@@ -547,20 +552,20 @@ import { createScene } from './scene3d.js?v=20261225g';
     pl.forEach((p) => { if (p[1] / p[0] > best[1] / best[0]) best = p; });
     C.lineChart(document.getElementById('ch-polar'), {
       x: { label: 'Drag coefficient C_D', min: 0 }, y: { label: 'Lift coefficient C_L', min: 0 },
-      series: [{ pts: plb, cls: 's-base' }, { pts: pl, cls: 's-mod' },
-        { pts: [[0, 0], [best[0] * 1.3, best[1] * 1.3]], cls: 's-thin' }],
-      marks: [{ x: best[0], y: best[1], label: `L/D max ${(best[1] / best[0]).toFixed(1)}`, anchor: 'start' },
-        { x: r.cruise.CD, y: r.cruise.CL, cls: 'm-ink', label: 'cruise' }],
-      legend: [{ cls: 's-mod', label: 'modified' }, { cls: 's-base', label: 'baseline' }],
+      series: withBase([{ pts: plb, cls: 's-base' }, { pts: pl, cls: 's-mod' },
+        { pts: [[0, 0], [best[0] * 1.3, best[1] * 1.3]], cls: 's-thin' }]),
+      marks: [{ x: best[0], y: best[1], label: `best L/D ${(best[1] / best[0]).toFixed(1)}`, anchor: 'end' },
+        { x: r.cruise.CD, y: r.cruise.CL, cls: 'm-ink', label: 'cruise', anchor: 'start' }],
+      legend: withBase([{ cls: 's-mod', label: 'this design' }, { cls: 's-thin', label: 'best glide line' }, { cls: 's-base', label: 'baseline' }]),
     });
 
     const sc = spanCurves(r), sb = spanCurves(rb);
     C.lineChart(document.getElementById('ch-span'), {
-      x: { label: 'Spanwise station (% semi-span, root = 0)', min: 0, max: 100 }, y: { label: 'Section lift coefficient c_l', min: 0 },
-      series: [{ pts: sb.atStall, cls: 's-base' }, { pts: sc.atCruise, cls: 's-thin' }, { pts: sc.atStall, cls: 's-mod' }],
-      hlines: [{ y: current.clmax, cls: 'limit', label: `section c_l,max ${current.clmax.toFixed(2)}` }],
-      marks: [{ x: r.model.stall.eta * 100, y: current.clmax, label: 'first to stall', anchor: r.model.stall.eta > 0.6 ? 'end' : 'start' }],
-      legend: [{ cls: 's-mod', label: 'at stall onset' }, { cls: 's-thin', label: 'at cruise' }, { cls: 's-base', label: 'baseline at stall' }],
+      x: { label: 'Distance from the root (% of half span)', min: 0, max: 100 }, y: { label: 'Section lift coefficient c_l', min: 0, max: Math.max(current.clmax * 1.18, ...sb.atStall.map((p) => p[1])) },
+      series: withBase([{ pts: sb.atStall, cls: 's-base' }, { pts: sc.atCruise, cls: 's-thin' }, { pts: sc.atStall, cls: 's-mod' }]),
+      hlines: [{ y: current.clmax, cls: 'limit', label: `section limit c_l,max ${current.clmax.toFixed(2)}` }],
+      marks: [{ x: r.model.stall.eta * 100, y: current.clmax, label: 'stalls here first', anchor: r.model.stall.eta > 0.6 ? 'end' : 'start' }],
+      legend: withBase([{ cls: 's-mod', label: 'when the stall starts' }, { cls: 's-thin', label: 'in cruise' }, { cls: 's-base', label: 'baseline, stall' }]),
     });
     drawWb(r, rb);
     drawVn(r, rb);
@@ -593,10 +598,10 @@ import { createScene } from './scene3d.js?v=20261225g';
     C.lineChart(document.getElementById('ch-trim'), {
       x: { label: 'True airspeed at cruise altitude (kt)' },
       y: { label: 'Elevator to trim (°, trailing edge down +)', max: Math.ceil(Math.max(...[c.fwd, c.aft, c.cur, b.cur].flat().map((p) => p[1]).filter(Number.isFinite))) + 5 },
-      series: [{ pts: b.cur, cls: 's-base' }, { pts: c.fwd, cls: 's-mod2' }, { pts: c.aft, cls: 's-thin' }, { pts: c.cur, cls: 's-mod' }],
+      series: withBase([{ pts: b.cur, cls: 's-base' }, { pts: c.fwd, cls: 's-mod2' }, { pts: c.aft, cls: 's-thin' }, { pts: c.cur, cls: 's-mod' }]),
       hlines: [{ y: 0 }],
       marks: [{ x: current.cruiseTAS / KT, y: r.cruise.elevDeg, label: 'cruise', anchor: 'end' }],
-      legend: [{ cls: 's-mod', label: 'take-off CG' }, { cls: 's-mod2', label: 'fwd limit' }, { cls: 's-thin', label: 'aft limit' }, { cls: 's-base', label: 'baseline' }],
+      legend: withBase([{ cls: 's-mod', label: 'CG at take-off' }, { cls: 's-mod2', label: 'CG at forward limit' }, { cls: 's-thin', label: 'CG at aft limit' }, { cls: 's-base', label: 'baseline' }]),
     });
   }
   // free response of the linearised modes to a 5-kt speed disturbance and a 5° sideslip disturbance
@@ -618,11 +623,17 @@ import { createScene } from './scene3d.js?v=20261225g';
   }
   function drawResponse(r, rb) {
     const c = response(r), b = response(rb);
+    const top = (list, floor) => { const m = Math.max(floor, ...list.flat().map((p) => Math.abs(p[1])).filter(Number.isFinite)); return Math.min(4 * floor, m); };
+    const u = top([c.u, b.u], 5), v = top([c.b, b.b], 5), short = (pts) => pts.filter((p) => p[0] <= 20);
     C.lineChart(document.getElementById('ch-resp'), {
-      x: { label: 'Time after the disturbance (s), controls fixed', min: 0, max: 60 }, y: { label: 'Change from trim', min: -6, max: 8 },
-      series: [{ pts: b.u, cls: 's-base' }, { pts: b.b, cls: 's-base2' }, { pts: c.b, cls: 's-mod2' }, { pts: c.u, cls: 's-mod' }],
-      hlines: [{ y: 0 }],
-      legend: [{ cls: 's-mod', label: 'airspeed, kt (phugoid)' }, { cls: 's-mod2', label: 'sideslip, ° (Dutch roll)' }, { cls: 's-base', label: 'baseline' }],
+      x: { label: 'Time after the disturbance (s)', min: 0, max: 60 }, y: { label: 'Change of airspeed (kt)', min: -u, max: u },
+      series: withBase([{ pts: b.u, cls: 's-base' }, { pts: c.u, cls: 's-mod' }]), hlines: [{ y: 0 }],
+      legend: withBase([{ cls: 's-mod', label: 'this design' }, { cls: 's-base', label: 'baseline' }]),
+    });
+    C.lineChart(document.getElementById('ch-resp2'), {
+      x: { label: 'Time after the disturbance (s)', min: 0, max: 20 }, y: { label: 'Sideslip (°)', min: -v, max: v },
+      series: withBase([{ pts: short(b.b), cls: 's-base' }, { pts: short(c.b), cls: 's-mod' }]), hlines: [{ y: 0 }],
+      legend: withBase([{ cls: 's-mod', label: 'this design' }, { cls: 's-base', label: 'baseline' }]),
     });
   }
   function drawWb(r, rb) {
@@ -633,11 +644,11 @@ import { createScene } from './scene3d.js?v=20261225g';
     C.lineChart(document.getElementById('ch-wb'), {
       x: { label: 'Centre of gravity (% MAC)', min: Math.floor(Math.min(...xs) / 5) * 5 - 5, max: Math.ceil(Math.max(...xs) / 5) * 5 + 5 },
       y: { label: 'Mass (kg)', min: Math.floor(Math.min(...ms) / 50) * 50, max: Math.ceil(Math.max(...ms) * 1.12 / 50) * 50 },
-      series: [{ pts: wb.envelope, cls: 's-base' }, { pts: w.envelope, cls: 's-mod2' }, { pts: path, cls: 's-mod' }],
-      vlines: [{ x: r.model.stab.npPctMac, cls: 'limit', label: 'NP' }],
+      series: withBase([{ pts: wb.envelope, cls: 's-base' }, { pts: w.envelope, cls: 's-mod2' }, { pts: path, cls: 's-mod' }]),
+      vlines: [{ x: r.model.stab.npPctMac, cls: 'limit', label: 'neutral point' }],
       marks: [{ x: w.to.pct, y: w.to.m, label: 'take-off', anchor: 'start' }, { x: w.landing.pct, y: w.landing.m, cls: 'm-ink', label: 'landing', anchor: 'start' },
         { x: w.zfm.pct, y: w.zfm.m, cls: 'm-ink', label: 'zero fuel', anchor: 'end' }],
-      legend: [{ cls: 's-mod2', label: 'limits' }, { cls: 's-mod', label: 'fuel burn' }, { cls: 's-base', label: 'baseline limits' }],
+      legend: withBase([{ cls: 's-mod2', label: 'allowed area' }, { cls: 's-mod', label: 'burning fuel' }, { cls: 's-base', label: 'baseline' }]),
     });
   }
   function drawVn(r, rb) {
@@ -647,11 +658,11 @@ import { createScene } from './scene3d.js?v=20261225g';
     C.lineChart(document.getElementById('ch-vn'), {
       x: { label: 'Equivalent airspeed (kt)', min: 0, max: Math.ceil(Math.max(v.vd, rb.vn.vd) / KT / 10) * 10 + 10 },
       y: { label: 'Load factor n (g)', min: yBot, max: yTop },
-      series: [{ pts: b.env, cls: 's-base' }, { pts: c.gust, cls: 's-thin' }, { pts: c.gustDn, cls: 's-thin' }, { pts: c.env, cls: 's-mod' }],
+      series: withBase([{ pts: b.env, cls: 's-base' }, { pts: c.gust, cls: 's-thin' }, { pts: c.gustDn, cls: 's-thin' }, { pts: c.env, cls: 's-mod' }]),
       hlines: [{ y: 0 }],
       vlines: [{ x: v.va / KT, label: 'V_A' }, { x: v.vc / KT, label: 'V_C' }, { x: v.vd / KT, label: 'V_D' }],
-      marks: [{ x: v.vs1 / KT, y: 1, cls: 'm-ink', label: 'V_s1', anchor: 'start' }, { x: v.vc / KT, y: v.gust.vc.up, cls: 'm-ink', label: 'gust ' + v.gust.vc.up.toFixed(2) + ' g', anchor: 'end' }],
-      legend: [{ cls: 's-mod', label: 'manoeuvre' }, { cls: 's-thin', label: 'gust ±50/25 ft/s' }, { cls: 's-base', label: 'baseline' }],
+      marks: [{ x: v.vs1 / KT, y: 1, cls: 'm-ink', label: 'stall V_S1', anchor: 'start' }, { x: v.vc / KT, y: v.gust.vc.up, cls: 'm-ink', label: 'gust ' + v.gust.vc.up.toFixed(2) + ' g', anchor: 'end' }],
+      legend: withBase([{ cls: 's-mod', label: 'manoeuvres' }, { cls: 's-thin', label: 'gusts, 50 ft/s to V_C and 25 ft/s at V_D' }, { cls: 's-base', label: 'baseline' }]),
     });
   }
 
@@ -813,13 +824,13 @@ import { createScene } from './scene3d.js?v=20261225g';
     let lastRes = null, prStale = true;
 
     function fillInputs(sel, k0) {
-      sel.innerHTML = GROUPS.map((g) => `<optgroup label="${g.title}">` + g.fields.filter((f) => !f.text && !f.bool).map((f) => `<option value="${f.k}"${f.k === k0 ? ' selected' : ''}>${inLabel(f)}</option>`).join('') + '</optgroup>').join('');
+      sel.innerHTML = GROUPS.map((g) => `<optgroup label="${g.title}">` + g.fields.filter((f) => !f.text && !f.bool).map((f) => `<option value="${f.k}"${f.k === k0 ? ' selected' : ''}>${plain(inLabel(f))}</option>`).join('') + '</optgroup>').join('');
     }
     function fillOutputs(sel, i0, allowNone) {
       let h = allowNone ? '<option value="">None</option>' : '', g = '';
       OUTS.forEach((o) => {
         if (groupOf[o.i] !== g) { if (g) h += '</optgroup>'; g = groupOf[o.i]; h += `<optgroup label="${g}">`; }
-        h += `<option value="${o.i}"${o.i === i0 ? ' selected' : ''}>${outLabel(o)}</option>`;
+        h += `<option value="${o.i}"${o.i === i0 ? ' selected' : ''}>${plain(outLabel(o))}</option>`;
       });
       sel.innerHTML = h + '</optgroup>';
     }
@@ -868,7 +879,7 @@ import { createScene } from './scene3d.js?v=20261225g';
       runJobs(xs.map((x) => () => evalDesign({ [f.k]: x * sc })), $('sw-prog'), (res) => {
         $('sw-run').disabled = false;
         const xNow = display(f, current[f.k]);
-        $('sw-figs').innerHTML = outs.map((o, j) => `<figure><figcaption>${outLabel(o)}</figcaption><svg id="sw-ch${j}" class="chart"></svg></figure>`).join('');
+        $('sw-figs').innerHTML = outs.map((o, j) => `<figure><figcaption>${C.html(outLabel(o))}</figcaption><svg id="sw-ch${j}" class="chart"></svg></figure>`).join('');
         outs.forEach((o, j) => {
           const pts = xs.map((x, k) => [x, outVal(o, res[k])]);
           const yb = o.r.f(baseResult, baseline);
@@ -902,13 +913,13 @@ import { createScene } from './scene3d.js?v=20261225g';
         B.forEach((b, j) => { const pts = A.map((_, i) => P(i, j)); series.push({ pts, cls: 's-base' }); const e = pts.filter((p) => p.every(Number.isFinite))[0]; if (e) marks.push({ x: e[0], y: e[1], cls: 'm-none', label: `${fb.label.split(' (')[0]} ${fmt(b, fb)}`, anchor: 'end' }); });
         const cx = outVal(ox, { r: lastRes, a: current }), cy = outVal(oy, { r: lastRes, a: current });
         if (Number.isFinite(cx) && Number.isFinite(cy)) marks.push({ x: cx, y: cy, cls: 'm-ink', label: 'current design', anchor: 'start' });
-        $('cp-cap').textContent = `${outLabel(oy)} against ${outLabel(ox)}`;
+        $('cp-cap').innerHTML = C.html(`${outLabel(oy)} against ${outLabel(ox)}`);
         const all = series.flatMap((sr) => sr.pts).filter((p) => p.every(Number.isFinite));
         if (!all.length) { $('cp-prog').textContent += ' · no valid points'; return; }
         const xl = Math.min(...all.map((p) => p[0])), xh = Math.max(...all.map((p) => p[0])), yl = Math.min(...all.map((p) => p[1])), yh = Math.max(...all.map((p) => p[1]));
         const dx = (xh - xl) || 1, dy = (yh - yl) || 1;
         C.lineChart($('ch-carpet'), {
-          w: 900, h: 460, x: { label: outLabel(ox), min: xl - 0.16 * dx, max: xh + 0.16 * dx }, y: { label: outLabel(oy), min: yl - 0.08 * dy, max: yh + 0.12 * dy }, series, marks,
+          h: 400, x: { label: outLabel(ox), min: xl - 0.16 * dx, max: xh + 0.16 * dx }, y: { label: outLabel(oy), min: yl - 0.08 * dy, max: yh + 0.12 * dy }, series, marks,
           legend: [{ cls: 's-mod', label: 'constant ' + fa.label.split(' (')[0].toLowerCase() }, { cls: 's-base', label: 'constant ' + fb.label.split(' (')[0].toLowerCase() }],
         });
       });
@@ -926,7 +937,7 @@ import { createScene } from './scene3d.js?v=20261225g';
       C.lineChart($('ch-pr'), {
         x: { label: 'Range at cruise, reserve kept (nm)', min: 0 }, y: { label: 'Payload (kg)', min: 0, max: pr.pMax * 1.3 },
         series: [{ pts: line(pr.mtowLine), cls: 's-mod' }, { pts: line(pr.capLine), cls: 's-mod2' }],
-        marks, legend: [{ cls: 's-mod', label: 'MTOW limit' }, { cls: 's-mod2', label: 'tank capacity limit' }],
+        marks, legend: [{ cls: 's-mod', label: 'at maximum take-off mass' }, { cls: 's-mod2', label: 'tanks full' }],
       });
       const row = (l, p) => `<tr><td>${l}</td><td class="num">${p.payload.toFixed(0)}</td><td class="num">${p.fuel.toFixed(0)}</td><td class="num">${Number.isFinite(p.range) ? p.range.toFixed(0) : '—'}</td></tr>`;
       const m0 = pr.mtowLine[0], m1 = pr.mtowLine[pr.mtowLine.length - 1];
@@ -1000,10 +1011,20 @@ import { createScene } from './scene3d.js?v=20261225g';
     $('sw-run').addEventListener('click', runSweep);
     $('cp-run').addEventListener('click', runCarpet);
     presetSel.addEventListener('change', () => setTimeout(syncRanges, 0));
-    let rangesSet = false;
+    let rangesSet = false, doneFor = '', later = 0;
+    // both studies follow the design while the tab is open, so there is never an empty chart
+    function studies() {
+      clearTimeout(later);
+      if ($('pane-trade').hidden || !lastRes) return;
+      later = setTimeout(() => {
+        const key = JSON.stringify(current);
+        if (key === doneFor || $('sw-run').disabled || $('cp-run').disabled) return;
+        doneFor = key; runSweep(); runCarpet();
+      }, doneFor ? 700 : 0);
+    }
     return {
-      refresh(r) { lastRes = r; if (!rangesSet) { syncRanges(); rangesSet = true; } drawPR(); drawVariants(); },
-      shown() { if (prStale) drawPR(); },
+      refresh(r) { lastRes = r; if (!rangesSet) { syncRanges(); rangesSet = true; } drawPR(); drawVariants(); studies(); },
+      shown() { if (prStale) drawPR(); studies(); },
     };
   })();
 
@@ -1016,6 +1037,7 @@ import { createScene } from './scene3d.js?v=20261225g';
       document.getElementById(b.getAttribute('aria-controls')).hidden = !on;
     });
     if (t.id === 'tab-trade') trade.shown();
+    document.querySelector('.dock .only').hidden = t.id === 'tab-trade' || t.id === 'tab-val';
     if (focus) t.focus();
     // if the tab bar is pinned (dock scrolled past), bring the new pane's top into view
     const dock = document.querySelector('.dock'), bar = document.querySelector('.topbar');
@@ -1080,20 +1102,20 @@ import { createScene } from './scene3d.js?v=20261225g';
       }),
     ];
     document.getElementById('valtable').innerHTML = '<thead><tr><th>Quantity</th><th>Status</th><th>Handbook data</th><th>Agreement</th></tr></thead><tbody>' +
-      rows.map((r) => `<tr><td>${r[0]}</td><td><span class="tagv ${r[1]}">${r[1]}</span></td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('') + '</tbody>';
+      rows.map((r) => `<tr><td>${C.html(r[0])}</td><td><span class="tagv ${r[1]}">${r[1]}</span></td><td>${C.html(r[2])}</td><td>${C.html(r[3])}</td></tr>`).join('') + '</tbody>';
 
     C.lineChart(document.getElementById('ch-val-climb'), {
       x: { label: 'Max rate of climb (ft/min)', min: 0 }, y: { label: 'Pressure altitude (ft)', min: 0, max: 15000 },
       series: [{ pts: v.climb.map((c) => [c.fpmBest, c.ft]), cls: 's-mod' }],
       marks: v.climb.map((c) => ({ x: c.fpmP, y: c.ft, cls: 'm-base' })),
-      legend: [{ cls: 's-mod', label: 'model' }, { cls: 's-base', label: 'handbook (dots)' }],
+      legend: [{ cls: 's-mod', label: 'model' }, { cls: 'm-base', dot: true, label: 'handbook' }],
     });
     const lo = 85, hi = 128;
     C.lineChart(document.getElementById('ch-val-cruise'), {
       x: { label: 'Handbook true airspeed (kt)', min: lo, max: hi }, y: { label: 'Model true airspeed (kt)', min: lo, max: hi },
       series: [{ pts: [[lo, lo], [hi, hi]], cls: 's-thin' }],
       marks: v.cruise.map((c) => ({ x: c.ktP, y: c.ktM, cls: 'm-base' })),
-      legend: [{ cls: 's-thin', label: 'perfect agreement' }],
+      legend: [{ cls: 's-thin', label: 'perfect agreement' }, { cls: 'm-base', dot: true, label: 'handbook points' }],
     });
     const blade = W.buildModel(PRESETS.trainer4).prop.blade, curve = [];
     for (let J = 0.3; J <= 0.95; J += 0.01) curve.push([J, W.bemtPoint(J, blade, 0).CP]);
@@ -1101,14 +1123,14 @@ import { createScene } from './scene3d.js?v=20261225g';
       x: { label: 'Advance ratio J = V/(nD)', min: 0.3, max: 0.95 }, y: { label: 'Power coefficient C_P', min: 0, max: 0.075 },
       series: [{ pts: curve, cls: 's-mod' }],
       marks: v.cp.map((p) => ({ x: p.J, y: p.Cp, cls: 'm-base' })),
-      legend: [{ cls: 's-mod', label: 'blade-element model' }, { cls: 's-base', label: 'handbook-implied (dots)' }],
+      legend: [{ cls: 's-mod', label: 'blade-element model' }, { cls: 'm-base', dot: true, label: 'from the handbook' }],
     });
     const fl = v.field;
     C.lineChart(document.getElementById('ch-val-field'), {
       x: { label: 'Distance over 50 ft obstacle (ft)', min: 0, max: 4000 }, y: { label: 'Pressure altitude, ISA (ft)', min: 0, max: 10000 },
       series: [{ pts: fl.map((f) => [f.toTotM, f.ft]), cls: 's-mod' }, { pts: fl.map((f) => [f.ldTotM, f.ft]), cls: 's-mod2' }],
       marks: fl.flatMap((f) => [{ x: f.toTotP, y: f.ft, cls: 'm-base' }, { x: f.ldTotP, y: f.ft, cls: 'm-base' }]),
-      legend: [{ cls: 's-mod', label: 'take-off' }, { cls: 's-mod2', label: 'landing' }, { cls: 's-base', label: 'handbook (dots)' }],
+      legend: [{ cls: 's-mod', label: 'take-off' }, { cls: 's-mod2', label: 'landing' }, { cls: 'm-base', dot: true, label: 'handbook' }],
     });
   }
 
@@ -1269,21 +1291,22 @@ import { createScene } from './scene3d.js?v=20261225g';
     }
     function buildReport() {
       const r = lastRes, rb = baseResult; if (!r || !rb) return false;
+      C.flush();
       const p = PRESETS[presetKey], mods = diff(current, baseline), nm = Object.keys(mods).length;
       let img = ''; try { img = scene ? scene.renderer.domElement.toDataURL('image/png') : ''; } catch (e) { img = ''; }
       const kp = KPIS.map(([k, f, u, d]) => { const v = f(r), vb = f(rb); const s2 = (x) => (Number.isFinite(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
         return `<tr><td>${k}</td><td class="n">${s2(vb)}</td><td class="n"><b>${s2(v)}</b></td><td class="n">${Number.isFinite(v - vb) && Math.abs(v - vb) >= Math.pow(10, -d) / 2 ? (v > vb ? '+' : '−') + Math.abs(v - vb).toFixed(d) : '·'}</td><td>${u}</td></tr>`; }).join('');
-      const modRows = nm ? Object.keys(mods).map((k) => { const f = fieldByK[k]; return `<tr><td>${esc(f.label)}</td><td>${f.unit || ''}</td><td class="n">${display(f, baseline[k])}</td><td class="n"><b>${display(f, current[k])}</b></td></tr>`; }).join('')
+      const modRows = nm ? Object.keys(mods).map((k) => { const f = fieldByK[k]; return `<tr><td>${C.html(f.label)}</td><td>${f.unit || ''}</td><td class="n">${display(f, baseline[k])}</td><td class="n"><b>${display(f, current[k])}</b></td></tr>`; }).join('')
         : '<tr><td colspan="4">None: the design equals the baseline.</td></tr>';
       const checks = (r.warnings.length ? r.warnings : [{ level: 'ok', text: 'Nominal: no envelope or stability flags' }]).map((w) => `<li class="${w.level}">${esc(w.text)}</li>`).join('');
       let ds = '';
       ROWS.forEach((row) => {
         if (row.g) { ds += `<tr class="g"><td colspan="4">${row.g}${row.gf ? ` <span>${esc(row.gf(current))}</span>` : ''}</td></tr>`; return; }
         const b = cellVal(row, rb, baseline), c = cellVal(row, r, current), dc = deltaCell(row, b.v, c.v).replace(/^<td class="delta (\w+)">/, '<td class="n $1">');
-        ds += `<tr><td>${row.l}${row.u ? ` <span class="u">${row.u}</span>` : ''}</td><td class="n">${b.s}</td><td class="n"><b>${c.s}</b></td>${dc}</tr>`;
+        ds += `<tr><td>${C.html(row.l)}${row.u ? ` <span class="u">${row.u}</span>` : ''}</td><td class="n">${b.s}</td><td class="n"><b>${c.s}</b></td>${dc}</tr>`;
       });
       const charts = [['ch-power', 'Power at cruise altitude'], ['ch-climb', 'Best rate of climb vs altitude'], ['ch-polar', 'Drag polar'], ['ch-span', 'Section lift along the span'],
-        ['ch-wb', 'Weight and balance envelope'], ['ch-vn', 'V-n diagram (sea level, max take-off mass)'], ['ch-trim', 'Elevator to trim, cruise altitude'], ['ch-resp', 'Free response after a disturbance (cruise)']].map(([id, cap]) => cloneChart(id, cap)).join('');
+        ['ch-wb', 'Weight and balance envelope'], ['ch-vn', 'V-n diagram (sea level, max take-off mass)'], ['ch-trim', 'Elevator to trim, cruise altitude'], ['ch-resp', 'Airspeed after a 5 kt disturbance, hands off (phugoid)'], ['ch-resp2', 'Sideslip after a 5° disturbance, hands off (Dutch roll)']].map(([id, cap]) => cloneChart(id, cap)).join('');
       const today = new Date().toISOString().slice(0, 10);
       $('report').innerHTML = `
         <header class="r-head">

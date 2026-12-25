@@ -208,13 +208,14 @@ export function bendWings(obj, tip, lost) {
 }
 
 // deflect control surfaces [rad], spin the propeller, compress struts
-export function animateNavion(obj, ctrl, throttle, dt, contacts, gearUp) {
+/** turning: engine speed as a share of idle, 0 with the propeller at rest. */
+export function animateNavion(obj, ctrl, throttle, dt, contacts, gearUp, turning = 1) {
   const p = obj.userData.parts;
   p.elev.rotation.y = ctrl.de;           // positive de = trailing edge down (Nelson)
   p.ailR.rotation.y = ctrl.da;           // positive da = right aileron trailing edge down (Nelson, Clda < 0)
   p.ailL.rotation.y = -ctrl.da;
   p.rud.rotation.z = ctrl.dr;            // positive dr = trailing edge left (Nelson, Cndr < 0)
-  const rpm = 600 + 2100 * throttle;
+  const rpm = 600 * turning + 2100 * throttle;
   p.prop.rotation.x += rpm / 60 * 2 * Math.PI * dt;
   p.disc.material.opacity = Math.min(0.28, throttle * 0.5);
   p.prop.children.forEach((c, i) => { if (i < 2) c.visible = throttle < 0.25; });

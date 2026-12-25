@@ -298,6 +298,8 @@ When all three wheels are down and the air comes from behind for 2 s, the simula
 
 **Parking brake.** When autoland stops the aircraft it sets the parking brake (the brake window reads `parked`) and hands over. While it is set, each main wheel is held to the point where it stopped by the tyre's horizontal stiffness (100 kN/m per wheel, assumed) up to the full braking friction; beyond that it slides. This is static friction, which the smoothed rolling friction lacks. It holds the aircraft in 10 and 20 kt tailwinds and at full throttle. At 30 kt the non-physical reversed-flow push of the linear model exceeds full braking, so the aircraft still slides; that case is outside the flight model. Advancing the throttle releases the brake.
 
+**Engine shut-down.** A hand-flown landing ends the same way: after 2 s at rest on all wheels the throttle closes and the parking brake goes on, and 3 s later the engine is shut down. The run-out times are assumed: 2.6 s for a piston engine, 9 s for a turboprop, 14 s for a jet. In flight a stopped propeller keeps windmilling. `node tests/js/check_engine.mjs` checks this on five aircraft.
+
 Turbulence uses a random seed. Add `?seed=N` to the page address (for example `index.html?seed=1`) for a repeatable sequence; it is the same turbulence as the Python model with that seed.
 
 Browser check (headless Edge, Innsbruck runway 08, `Y` then `ILS APR`, wind at 20 ft 90 deg
@@ -543,6 +545,7 @@ tests/js/check_model.mjs  browser model vs Python model
 tests/js/check_design.mjs Wingwright designs and the C-101 flown headless
 tests/js/check_flying.mjs a simulated beginner flies every aircraft (tests/js/pilot.mjs)
 tests/js/check_crash.mjs  flying into buildings, trees and parked airliners
+tests/js/check_engine.mjs parking brake and engine shut-down after a landing
 pyproject.toml         package metadata (pip install -e .) and pytest settings
 ../.github/workflows/ci.yml  runs these checks and the Wingwright ones on push and pull request
 ```

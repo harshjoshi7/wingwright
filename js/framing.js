@@ -63,8 +63,9 @@ export function createFraming(view, world, stageEl, calm) {
   }
   view.onDrawn(() => { if (orbit) { cam.position.copy(orbit); orbit = null; cam.fov = wide; } });
 
-  ctl.addEventListener('start', () => { move = null; });
-  ctl.addEventListener('end', () => { if (last && last.at && cam.position.distanceTo(last.at) > 0.15) own = true; });
+  let held = false;
+  ctl.addEventListener('start', () => { move = null; held = true; });
+  ctl.addEventListener('end', () => { held = false; if (last && last.at && cam.position.distanceTo(last.at) > 0.15) own = true; });
   return {
     free,
     /** Shows the aircraft (or a part of it) in the free part of the window. */
@@ -79,7 +80,7 @@ export function createFraming(view, world, stageEl, calm) {
     /** Each frame, before the picture is drawn. */
     tick(now, door, outside) { if (move) step(now); if (!outside) indoors(door); },
     /** A slow sway of the camera on the start screen. */
-    drift(now) { if (calm || move || !last || own) return; const a = 0.07 * Math.sin((now - (last.t0 = last.t0 || now)) / 5200), d = last.at.clone().sub(ctl.target).applyAxisAngle(UP, a); cam.position.copy(ctl.target).add(d); cam.lookAt(ctl.target); },
+    drift(now) { if (calm || move || !last || own || held) return; const a = 0.07 * Math.sin((now - (last.t0 = last.t0 || now)) / 5200), d = last.at.clone().sub(ctl.target).applyAxisAngle(UP, a); cam.position.copy(ctl.target).add(d); cam.lookAt(ctl.target); },
     get moving() { return !!move; },
   };
 }
