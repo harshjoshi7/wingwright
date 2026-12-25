@@ -4,7 +4,7 @@
  * vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225e';
+import * as Ink from './contour.js?v=20261225f';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -199,7 +199,7 @@ export function createWing(ctx) {
   /** The highest value of every quantity in the whole wing at the load on show, and where it is. */
   function peaks() {
     const el = $('wing-peaks'); if (!el) return; const s = state(broken ? broken.n : n); $('wing-at').textContent = `${nf(broken ? broken.n : n, 1)} g`;
-    el.innerHTML = Object.keys(SEE).map((k) => { const t = highest(field(s, k), true); return `<tr${k === what ? ' class="now"' : ''}><th>${SEE[k].name}</th><td>${say(k, t.v)}</td><td>${t.name ? `${t.name.toLowerCase()}, ${nf(t.y, 1)}&nbsp;m` : ''}</td></tr>`; }).join('');
+    el.querySelectorAll('[data-see]').forEach((b) => { const k = b.dataset.see, t = highest(field(s, k), true); b.children[1].textContent = say(k, t.v); b.children[2].textContent = t.name ? `${t.name}, ${nf(t.y, 1)} m out` : ''; });
   }
   /** Flight envelope with the breaking loads, and what the wing is made of; or damping against speed. */
   function side() {
@@ -214,7 +214,7 @@ export function createWing(ctx) {
     }
   }
   function sideHtml() {
-    ctx.side.innerHTML = view === 'load' ? `<table class="lab-table wing-top"><thead><tr><th>Highest at <span id="wing-at"></span></th><td></td><td></td></tr></thead><tbody id="wing-peaks"></tbody></table><div class="fix wing-scale" role="group" aria-label="Colours reach up to"><span>Colours up to</span><button type="button" data-wk="0">This load</button><button type="button" data-wk="1">Breaking</button></div>${ctx.legend([['old', 'Pilot'], ['third', 'Gusts']])}${ctx.figure('wing-vn', 'Loads in service, and where it breaks', 160)}<p class="lab-h">Weight of both wings</p><ul class="lab-bars" id="wing-mass"></ul><p class="lab-note">Shell elements with bars for caps and stringers. Above 1 × its buckling load the skin wrinkles and hands load to the stringers, as on the real thing. An estimate for learning, not for building.</p>`
+    ctx.side.innerHTML = view === 'load' ? `<p class="lab-h">Highest in the whole wing at <span id="wing-at"></span></p><div class="wing-top" id="wing-peaks" role="group" aria-label="Highest values, and what the colours show">${Object.entries(SEE).map(([k, q]) => `<button type="button" data-see="${k}"><span>${q.name}</span><b></b><small></small></button>`).join('')}</div><p class="lab-h">Colour scale ends at</p><div class="fix wing-scale" role="group" aria-label="Colour scale ends at"><button type="button" data-wk="0">This load</button><button type="button" data-wk="1">Breaking load</button></div>${ctx.legend([['old', 'Pilot'], ['third', 'Gusts']])}${ctx.figure('wing-vn', 'Loads in service, and where it breaks', 160)}<p class="lab-h">Weight of both wings</p><ul class="lab-bars" id="wing-mass"></ul><p class="lab-note">Shell elements with bars for caps and stringers. Above 1 × its buckling load the skin wrinkles and hands load to the stringers, as on the real thing. An estimate for learning, not for building.</p>`
       : `<p class="lab-h">Ways the wing can shake</p><div class="lab-modes" id="wing-modes"></div>${ctx.figure('wing-vn', 'Does the air calm it or feed it?', 200)}<p class="lab-note">Below zero the air damps the shaking. Where a line crosses zero, the air feeds it and the wing shakes itself apart: flutter.</p>`;
   }
   function setView(v) { view = v; broken = null; pulling = null; sideHtml(); toggles(); paint(); readout(); side(); }
@@ -237,7 +237,7 @@ export function createWing(ctx) {
   function press(e) { const q = (k) => e.target.closest(`[data-${k}]`), v = q('wv'), s = q('ws'), b = q('wb'); if (v) setView(v.dataset.wv); if (s) { skin = s.dataset.ws === '1'; if (!skin && what === 'buckle') what = 'stress'; toggles(); paint(); readout(); } if (b) { big = +b.dataset.wb; toggles(); paint(); } }
   /** Another quantity. Skin buckling can only be seen on the skin. */
   function see(e) { const b = e.target.closest('[data-see]'); if (!b) return; what = b.dataset.see; if (what === 'buckle') skin = true; tip.hidden = true; toggles(); paint(); readout(); }
-  function pick(e) { const k = e.target.closest('[data-wk]'), b = e.target.closest('[data-mode-n]'); if (k) { whole = k.dataset.wk === '1'; toggles(); paint(); } if (!b) return; mode = +b.dataset.modeN; side(); readout(); }
+  function pick(e) { see(e); const k = e.target.closest('[data-wk]'), b = e.target.closest('[data-mode-n]'); if (k) { whole = k.dataset.wk === '1'; toggles(); paint(); } if (!b) return; mode = +b.dataset.modeN; side(); readout(); }
   const canvas = () => ctx.view.renderer.domElement, look = ctx.perFrame(), point = (e) => { const q = { x: e.clientX, y: e.clientY, buttons: e.buttons, touch: e.pointerType === 'touch', gone: e.type === 'pointerleave' }; look(() => probe(q)); };
   let calmDown = 0;
   /** After an edit: a quick answer while the ruler moves, the full one when it rests. */
