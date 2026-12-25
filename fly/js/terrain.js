@@ -53,6 +53,11 @@ export class Terrain {
       const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; this.uniforms[k].value = t;
     }));
   }
+  /** Is this point water? Read from the land-cover picture, one pixel at a time. */
+  water(N, E) {
+    const img = this.uniforms.uCover.value.image, m = Math.max(Math.abs(N), Math.abs(E)), [half, k] = m < NEAR ? [NEAR, 1] : m < MID ? [MID, 2] : [FAR, 0]; if (!(img.width > 1) || m >= FAR) return false;
+    const g = this.probe ??= new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true }); g.drawImage(img, Math.floor((E + half) / (2 * half) * img.width), Math.floor((half - N) / (2 * half) * img.height), 1, 1, 0, 0, 1, 1); return g.getImageData(0, 0, 1, 1).data[k] > 127;
+  }
   // height of the ground in the data, before a mesh is made of it [m above the sea]
   raw(N, E) {
     const at = (h, half, n) => {

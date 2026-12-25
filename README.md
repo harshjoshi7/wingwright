@@ -275,6 +275,7 @@ node tests/lattice.js
 node tests/structure.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_flying.mjs
+node flight-model/tests/js/check_crash.mjs
 ```
 
 The last one takes about five minutes; add an aircraft's name, for example `c101`, to test only that one.

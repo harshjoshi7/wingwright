@@ -26,9 +26,16 @@ export class Flight {
     this.strip = null; this.terrain = null; this.end = 0;      // runway in use; terrain(N, E) -> height or null
     this.wf = new WindField(); this.env = { ground: (N, E) => this.ground(N, E), wind: null, gearUp: false, groundEffect: true };
     this.contacts = []; this.apOn = false; this.fdOn = false; this.flap = this.flapLever = 0; this.newAutopilot();
+    this.hull = this.skin(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
     // nose-up angle on the main wheels at which the tail touches the ground
     const w = GEAR.points[1].r;
     this.assist.tail = Math.min(...AIRFRAME_POINTS.filter(p => p[0] < w[0] - 0.5 && p[1] === 0).map(p => Math.atan((w[2] - p[2]) / (w[0] - p[0]))));
+  }
+  /** Points on the outside of the aircraft, at most 1.5 m apart: [x, y, z, side of the outer wing or 0]. */
+  skin() {
+    const [nose, tail, left, , fin] = AIRFRAME_POINTS, out = [], line = (a, b, f) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 1.5); for (let i = 0; i <= n; i++) out.push([0, 1, 2].map(k => a[k] + (b[k] - a[k]) * i / n).concat(f)); };
+    line(nose, tail, 0); line(tail, fin, 0); const half = Math.abs(left[1]), at = y => [left[0], y, left[2] * Math.abs(y) / half];
+    for (const s of [-1, 1]) { line(at(0), at(s * 0.35 * half), 0); line(at(s * 0.4 * half), at(s * half), s); } return out;
   }
   newAutopilot() { const d = this.design; this.ap = d ? new Autopilot(d.gains, d.lim) : new Autopilot(); }
 
@@ -140,7 +147,7 @@ export class Flight {
     this.t += DT;
     if (!this.x.every(Number.isFinite)) return this.crash("Numerical failure");
     if (this.design?.strength) this.checkWing(c, this.design.strength);
-    this.checkGround(c);
+    this.checkGround(c); if (!this.crashed && this.obstacles) this.checkObstacles();
     this.moveAnchors();
     if (!this.crashed) { this.checkStop(); this.checkTailwind(); }
   }
@@ -156,9 +163,19 @@ export class Flight {
     this.shake = w.vf && eas > w.vf ? Math.min(1, Math.max(this.shake, 0.02) * Math.exp(DT * 2)) : Math.max(0, this.shake - DT);
     const up = this.load > w.breaks[0], down = this.load < w.breaks[1];
     if (!up && !down && this.shake < 1) return;
-    this.env.lost = this.x[6] >= 0 ? 1 : -1;
-    this.broken = { side: this.env.lost, flutter: this.shake >= 1, load: this.load, eas, what: up || down ? w.where[up ? 0 : 1] : "" };
-    this.apOn = this.fdOn = this.ap.on = false; this.on.broken?.(this.broken);
+    this.loseWing(this.x[6] >= 0 ? 1 : -1, { flutter: this.shake >= 1, eas, what: up || down ? w.where[up ? 0 : 1] : "" });
+  }
+  loseWing(side, how) { this.env.lost = side; this.broken = { side, load: this.load, ...how }; this.apOn = this.fdOn = this.ap.on = false; this.on.broken?.(this.broken); }
+  // Buildings, trees and parked airliners. An outer wing that hits one is torn off; anything closer to the fuselage ends the flight.
+  checkObstacles() {
+    if (this.lastAgl > 260) return; const x = this.x, near = this.obstacles.around(x[0], x[1], this.size); if (!near.length || -x[2] - this.size > this.obstacles.top) return;
+    const C = dcm(x);
+    for (const [a, b, c, wing] of this.hull) {
+      if (wing && this.env.lost === wing) continue;
+      const o = this.obstacles.hit(x[0] + C[0] * a + C[3] * b + C[6] * c, x[1] + C[1] * a + C[4] * b + C[7] * c, -x[2] - C[2] * a - C[5] * b - C[8] * c); if (!o) continue;
+      if (wing && !this.env.lost && !this.contacts.length) return this.loseWing(wing, { struck: o.what, flutter: false, eas: this.airspeed(), what: "" });
+      return this.crash(`You flew into a ${o.what}`, o.tree ? "tree" : "building");
+    }
   }
   // the runway below, if any: course flown and distance right of the centreline
   track() {
@@ -204,9 +221,10 @@ export class Flight {
     const belly = d ? [[1, 0, 0.56 * d.geom.w], [-1, 0, 0.56 * d.geom.w]] : [[1.0, 0, 0.72], [-1.5, 0, 0.62]];
     const pts = this.gearUp ? [...AIRFRAME_POINTS, ...belly] : AIRFRAME_POINTS;
     const hit = pts.findIndex(r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.05);
-    if (hit >= 0) return this.crash(this.gearUp ? "Belly landing: gear was up" : STRUCK[hit]);
+    if (hit >= 0) return this.crash(this.gearUp && hit >= AIRFRAME_POINTS.length ? "Belly landing: gear was up" : STRUCK[hit], this.water?.(N(pts[hit]), E(pts[hit])) ? "water" : "ground");
     const g = this.contacts = gearForces(x, c, this.env).contacts;
     if (g.length) {
+      if (this.water?.(g[0].N, g[0].E)) return this.crash("You came down on water", "water");
       const vUp = Math.min(...g.map(k => k.vUp));
       if (vUp < -3.6) return this.crash(`Hard landing: ${Math.round(-vUp * 196.85)} ft/min at touchdown (gear limit ~700)`);
       if (this.airborneFor > 3 && !this.td) this.td = { peak: 0, t: 0, wheels: g.map(k => k.name) };
@@ -226,5 +244,11 @@ export class Flight {
     const t = { sink: Math.round(this.td.peak * 196.85), along: (l.s - aim.s) * dir, cross: l.c * dir, onRunway: this.onRunway(l) };
     this.td = null; this.on.touchdown?.(t);
   }
-  crash(why) { this.crashed = true; if (this.apOn) { this.apOn = false; this.ap.on = false; } this.on.crash?.(why); }
+  /** kind: what was hit. violent: the aircraft breaks up; otherwise it slides to a stop. */
+  crash(why, kind = "ground") {
+    this.crashed = true; if (this.apOn) { this.apOn = false; this.ap.on = false; }
+    const C = dcm(this.x), v = [0, 1, 2].map(i => C[i] * this.x[3] + C[3 + i] * this.x[4] + C[6 + i] * this.x[5]), V = Math.hypot(...v);
+    const [n, e] = this.x, h = (a, b) => this.known(n + a, e + b) ?? 0, into = v[2] + (v[0] * (h(8, 0) - h(-8, 0)) + v[1] * (h(0, 8) - h(0, -8))) / 16;      // speed into the ground, on a slope too
+    this.on.crash?.(why, { kind, v, V, violent: V > 12 && (kind === "building" || kind === "tree" || into > 7 || C[8] < 0.7) });
+  }
 }

@@ -18,6 +18,7 @@ import { AP_TARGET, parseTarget } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
 import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
+import { Wreck } from "./wreck.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const $ = id => document.getElementById(id);
@@ -66,7 +67,7 @@ const useTouch = () => { document.body.classList.add("touch"); layout(); };
 // The picture fills the window, with the instruments on top of it. A wide, low window keeps at most 90 degrees across.
 const view = { w: 0, h: 0, board: 0 };
 const menu = { on: false, at: 0, turn: 0, own: false };              // the start menu; see further down
-const inCabin = () => S.cam === "cockpit" && !menu.on && view.w > view.h * 1.15;                      // room for the panel: the dials are on it
+const inCabin = () => S.cam === "cockpit" && !menu.on && !wreck.on && view.w > view.h * 1.15;                      // room for the panel: the dials are on it
 const baseFov = () => menu.on ? 38 : S.cam === "cockpit" ? (inCabin() ? 68 : 60) : Math.min(52, 2 * Math.atan(1 / camera.aspect) / D2R);
 function layout() {
   hud.resize();                                    // sets the height of the dials
@@ -89,13 +90,14 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, tailwind
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
+const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E)); wreck.clear();
 
 function setAirport(i) {
   if (S.land) { S.town.dispose(); S.land.dispose(); S.strip.dispose(scene); }
   S.place = AIRPORTS[i];
   const mid = { lat: (S.place.le.lat + S.place.he.lat) / 2, lon: (S.place.le.lon + S.place.he.lon) / 2 };
   S.frame = new GeoFrame(mid.lat, mid.lon);
-  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality.small); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null;
+  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality.small); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null; S.obstacles = S.town.obstacles; S.water = (N, E) => S.strip.core(N, E) === null && S.land.water(N, E);
   $("end").innerHTML = `<option value="0">Runway ${S.place.le.id}</option><option value="1">Runway ${S.place.he.id}</option>`;
   $("end").value = String(S.end);
   $("apnote").textContent = `${S.place.name}: ${S.place.note}. Runway ${S.place.le.id}/${S.place.he.id}, ${Math.round(S.strip.L)} m x ${Math.round(S.strip.W)} m, elevation ${Math.round(S.strip.hA)} m.`;
@@ -120,6 +122,7 @@ function resetOnWingTest() {
 }
 function afterReset(msg, sub) {
   if (S.debris) { scene.remove(S.debris.mesh); S.debris = null; }
+  if (wreck.on) { wreck.clear(); plane.visible = true; document.body.classList.remove("wrecked"); layout(); document.body.classList.toggle("cabin", inCabin()); }
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart();
@@ -356,13 +359,20 @@ function broken(b) {
   apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
   const w = plane.userData.parts.wings?.find(w => w.side === b.side), off = plane.userData.parts.breakOff?.(b.side);
   if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; S.debris = { mesh, v: new THREE.Vector3(v(1), -v(2) + 14, -v(0)), spin: new THREE.Vector3(2.5 * b.side, 1.2, 4) }; }
+  if (b.struck) return flash("A wing is gone", `It hit a ${b.struck}`, 12, "#b3201b");
   flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
 }
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
-function crash(why) {
+function crash(why, how) {
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
-  if (S.broken) why = S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
+  if (!menu.on) breakUp(how);
+  if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
   flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b");
+}
+function breakUp(how) {
+  planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
+  wreck.start(plane, S.x, how, { lost: S.env.lost, skip: drawn ? null : cabin.group, solid: p => { const N = -p.z, E = p.x; if (!S.obstacles) return null; S.obstacles.around(N, E, 3); const o = S.obstacles.hit(N, E, p.y + curvatureDrop(N, E)); return o && !o.tree ? o.base + o.wall - curvatureDrop(N, E) : null; }, fuel: how.V > 22, inWay: p => { const o = S.obstacles?.hit(-p.z, p.x, p.y + curvatureDrop(-p.z, p.x)); return o ? o.tree ? "tree" : "building" : null; } });
+  plane.visible = !wreck.pieces.length; S.lookFrom = null; document.body.classList.add("wrecked"); document.body.classList.toggle("cabin", inCabin()); layout();
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
   if (!menu.on) sound.hit(Math.min(1, fpm / 600));
@@ -406,7 +416,19 @@ function placeCameraBehind() {
   const psi = eulerFromQuat(S.x)[2], p = planePos();
   const back = plane.userData.parts.back ?? 16; camera.position.set(p.x - Math.sin(psi) * back, p.y + 4, p.z + Math.cos(psi) * back);
 }
+// After a crash the camera leaves the aircraft and circles the wreck, high enough to see over what stands in between.
+function wreckCamera(dt) {
+  const p = wreck.focus(plane), back = (plane.userData.parts.back ?? 16) * 1.9; S.lookFrom ??= { a: Math.atan2(camera.position.z - p.z, camera.position.x - p.x), up: 0.3, wait: 0, to: null };
+  const s = S.lookFrom, at = (a, up) => new THREE.Vector3(p.x + Math.cos(a) * Math.cos(up) * back, p.y + 1 + Math.sin(up) * back, p.z + Math.sin(a) * Math.cos(up) * back);
+  const clear = c => { const from = new THREE.Vector3(p.x, p.y + 1.5, p.z); const full = q => { wreck.solid(q); return wreck.inWay(q) !== null; }; for (const [dx, dy, dz] of [[4, 0, 0], [-4, 0, 0], [0, 0, 4], [0, 0, -4], [0, -3, 0]]) if (full(new THREE.Vector3(c.x + dx, c.y + dy, c.z + dz))) return false; for (let f = 0.12; f <= 1.05; f += 0.05) { const q = new THREE.Vector3().lerpVectors(from, c, f); if (full(q) || q.y < displayGround(-q.z, q.x) - curvatureDrop(-q.z, q.x)) return false; } return true; };
+  if ((s.wait -= dt) < 0) {                                                    // twice a second: the lowest free line of sight, nearest to where the camera is
+    s.wait = 0.5; s.to = [0.28, 0.5, 0.75, 1, 1.25].flatMap(up => [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1].map(k => [s.a + k, up])).find(([a, up]) => clear(at(a, up))) || [s.a, 1.4];
+  }
+  const k = 1 - Math.exp(-dt * 3); s.a += (s.to[0] - s.a) * k + dt * 0.1; s.to[0] += dt * 0.1; s.up += (s.to[1] - s.up) * k; const want = at(s.a, s.up);
+  camera.position.lerp(want, 1 - Math.exp(-dt * 2.5)); camera.lookAt(p.x, p.y + 1, p.z);
+}
 function updateCamera(dt) {
+  if (wreck.on) return wreckCamera(dt);
   const p = planePos(), q = planeQuat();
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
@@ -539,17 +561,18 @@ function frame(now) {
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
   if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
-  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp, side: S.env.lost });
-  else animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp);
+  if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, renderer.domElement.height, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
+  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost });
+  else animateNavion(plane, c, input.throttle, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
-  const inside = S.cam === "cockpit" && !menu.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
+  const inside = S.cam === "cockpit" && !menu.on && !wreck.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
   const sh = Math.max(0, -S.x[2] - gh);
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
-  shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
+  shadow.visible = plane.visible; shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
   sky.follow(plane.position);
-  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
+  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = plane.visible && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
   S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, renderer.domElement.height / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) menuCamera(dtReal); else updateCamera(dtReal);
@@ -586,7 +609,7 @@ function frame(now) {
     apDisc: performance.now() - S.apDiscAt < 4000 ? (performance.now() - S.apDiscAt) % 500 < 330 : false,
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),
     messageColor: msg && msg.color ? msg.color : "#061a38",
-    warning: strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
+    warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   hud.draw(shown);
   sound.update({ throttle: S.power, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });

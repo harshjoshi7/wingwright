@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { surface } from "./sky.js";
 import { unzip, NEAR, MID } from "./terrain.js";
 import { curvatureDrop } from "./geo.js";
+import { Obstacles, readBuildings, small, hash } from "./obstacles.js";
 
 // walls, roofs of houses, share of conifers, share of pitched roofs
 const LOOK = {
@@ -15,18 +16,18 @@ const LOOK = {
 };
 const BIG = ["#e2e1da", "#c9ccca", "#b9b6ac", "#d8cfbd", "#9aa1a4"], FLAT = ["#a9a8a3", "#8e8f8d", "#bdbcb6", "#77797a"];
 
-const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Array ? a : new Float32Array(a), n);
 
 export class Scenery {
   constructor(scene, land, strip, icao, quality) {
     this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.cells = new Map(); this.at = null;
+    this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map ? this.cell(i, j) : null);
     this.socks(); this.ready = land.ready.then(() => land.disposed ? null : this.load());
   }
   async load() {
     const [a, b] = await Promise.all([fetch(`${this.land.dir}buildings.bin`).then(unzip), fetch(`${this.land.dir}trees.png`).then(r => r.blob()).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
-    const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
+    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
   put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
@@ -56,9 +57,8 @@ export class Scenery {
   buildings(v) {
     const n = Math.min(v.length / 7, this.q.buildings), P = new Float32Array(4 * n), D = new Float32Array(4 * n), W = new Float32Array(3 * n), R = new Float32Array(3 * n), pal = this.colours(), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
-      const o = 7 * i, E = v[o] / 2, N = v[o + 1] / 2; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4; const h = v[o + 5] / 10, kind = v[o + 6], r = hash(E, N), r2 = hash(N, E);
-      if (d > w) { [w, d] = [d, w]; turn += Math.PI / 2; }                                     // the ridge runs along the longer side
-      P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + (kind === 0 && d < 16 && r2 < this.look.pitched ? 0.5 : 0)], 4 * i);
+      const { E, N, w, d, turn, h, kind, pitched } = small(v, 7 * i, this.look.pitched), r = hash(E, N), r2 = hash(N, E);
+      P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + (pitched ? 0.5 : 0)], 4 * i);
       const house = kind < 2; c.copy((house ? pal.walls : pal.big)[Math.floor(r * 5)]).multiplyScalar(0.88 + 0.2 * r2); W.set([c.r, c.g, c.b], 3 * i);
       c.copy((house && D[4 * i + 3] % 1 ? pal.roofs : pal.flat)[Math.floor(r2 * 4)]).multiplyScalar(0.85 + 0.3 * r); R.set([c.r, c.g, c.b], 3 * i);
     }

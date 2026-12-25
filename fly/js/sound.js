@@ -4,7 +4,7 @@ export class Sound {
   constructor(jet = false) { this.jet = jet; this.on = true; this.ctx = null; for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => this.wake(), { once: true }); }
   wake() {
     const Ctx = window.AudioContext; if (this.ctx || !Ctx) return; const c = this.ctx = new Ctx();
-    this.out = c.createGain(); this.out.gain.value = 0; const comp = c.createDynamicsCompressor(); this.out.connect(comp).connect(c.destination);
+    this.out = c.createGain(); this.out.gain.value = 0; const comp = c.createDynamicsCompressor(); this.out.connect(comp).connect(c.destination); this.fx = c.createGain(); this.fx.gain.value = 0.5; this.fx.connect(comp);       // bangs are heard after the engine has gone
     const len = 2 * c.sampleRate, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < len; i++) { b = 0.96 * b + 0.28 * (Math.random() * 2 - 1); d[i] = b; } this.buf = buf;
     const hiss = (type, f, q) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.out); s.start(0, Math.random()); return { f: fl.frequency, g: g.gain }; };
     const tone = (type, f) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; const fl = c.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.value = 400; const g = c.createGain(); g.gain.value = 0; o.connect(fl).connect(g).connect(this.out); o.start(); return { f: o.frequency, cut: fl.frequency, g: g.gain }; };
@@ -21,6 +21,6 @@ export class Sound {
   /** a short burst: tyres at touchdown (hard: 0..1), or a crash */
   hit(hard, crash = false) {
     if (!this.ctx || !this.on) return; const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime; s.buffer = this.buf; f.type = crash ? "lowpass" : "bandpass"; f.frequency.value = crash ? 420 : 1500; f.Q.value = crash ? 0.3 : 3;
-    g.gain.setValueAtTime(crash ? 4 : 0.7 + 1.6 * hard, t); g.gain.exponentialRampToValueAtTime(0.001, t + (crash ? 1.6 : 0.22)); s.connect(f).connect(g).connect(this.out); s.start(t, Math.random()); s.stop(t + 2);
+    g.gain.setValueAtTime(crash ? 4 : 0.7 + 1.6 * hard, t); g.gain.exponentialRampToValueAtTime(0.001, t + (crash ? 2.8 : 0.22)); s.connect(f).connect(g).connect(this.fx); s.start(t, Math.random()); s.stop(t + 3);
   }
 }

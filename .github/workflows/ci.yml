@@ -57,3 +57,5 @@ jobs:
         run: node tests/js/check_design.mjs
       - name: Take-offs, landings and failures on every aircraft
         run: node tests/js/check_flying.mjs
+      - name: Flying into buildings, trees and parked airliners
+        run: node tests/js/check_crash.mjs

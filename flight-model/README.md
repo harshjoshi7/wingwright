@@ -542,6 +542,7 @@ run_montecarlo.py      autoland Monte Carlo study -> results/montecarlo_autoland
 tests/js/check_model.mjs  browser model vs Python model
 tests/js/check_design.mjs Wingwright designs and the C-101 flown headless
 tests/js/check_flying.mjs a simulated beginner flies every aircraft (tests/js/pilot.mjs)
+tests/js/check_crash.mjs  flying into buildings, trees and parked airliners
 pyproject.toml         package metadata (pip install -e .) and pytest settings
 ../.github/workflows/ci.yml  runs these checks and the Wingwright ones on push and pull request
 ```
