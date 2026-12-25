@@ -1,5 +1,16 @@
 # Wingwright design system
 
+## Hangar (`css/hangar.css`, active while `body` has the class `hangar`)
+The aircraft fills the screen and is itself the control. Type is Saira, narrow for titles and numbers.
+
+| Colour | Value | Meaning |
+|---|---|---|
+| Primer green | #c5cd4d | Fit to fly |
+| Tag red | #c62f1d | Grounded |
+| Deep green | #1f2a1b | Text and main buttons |
+
+Sliders look like steel rules with a red pointer. Everything below describes the engineering bench.
+
 Engineering-workstation interface for an Operate-mode tool. The look is a CAD or flight-test workstation: light, cool-grey chrome around a graphite model window. Data comes first and decoration is minimal.
 
 ## Scene

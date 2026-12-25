@@ -15,14 +15,19 @@
   <meta name="description" content="Modify a light aircraft in 3D and see how stall, climb, ceiling, range and pitch stability change against the baseline. Lifting-line aerodynamics in the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css?v=20261223b">
+  <link rel="stylesheet" href="css/hangar.css?v=20261225b">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
-<body>
+<body class="hangar">
   <header class="topbar">
     <div class="brand">
       <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg>
       <h1>Wingwright</h1>
       <span class="brand-sub">Light-aircraft modification bench</span>
+    </div>
+    <div class="modes" role="group" aria-label="View">
+      <button type="button" data-mode="hangar" aria-pressed="true">Hangar</button>
+      <button type="button" data-mode="bench" aria-pressed="false">Engineering bench</button>
     </div>
     <div class="top-controls">
       <label class="field-inline" for="preset">Aircraft</label>
@@ -118,6 +123,30 @@
           <table class="mp-vals" id="mp-vals"></table>
           <p class="mp-note" id="mp-note"></p>
         </section>
+      </div>
+    </section>
+
+    <section class="play" aria-label="Hangar">
+      <div id="grips" class="grips" hidden></div>
+      <div id="tag" class="tag-card"><span class="hole" aria-hidden="true"></span><div id="tag-body" aria-live="polite"></div>
+        <div class="tag-act"><button type="button" class="b-run" id="run">Run the test</button><button type="button" class="b-board" id="btn-board">All jobs</button></div>
+      </div>
+      <div class="side">
+        <div class="looks" role="group" aria-label="Camera"><button type="button" data-look="iso">3/4</button><button type="button" data-look="side">Side</button><button type="button" data-look="top">Top</button><button type="button" data-look="front">Front</button></div>
+        <button type="button" class="b-smoke" id="btn-smoke" aria-pressed="false">Blow smoke</button>
+        <div class="paints" id="paints" role="group" aria-label="Paint"></div>
+        <div class="fix"><button type="button" id="h-undo" disabled>Undo</button><button type="button" id="h-reset">Start over</button></div>
+      </div>
+      <div class="tunnel"><label for="alpha">Angle of attack</label><output id="alpha-out" for="alpha"></output><input type="range" id="alpha" min="-2" max="22" step="0.1" value="6"><p id="smoke-read" aria-live="polite"></p></div>
+      <div class="tray"><p id="hint" class="hint-line"></p><ul id="dials"></ul></div>
+      <div class="runbar"><div class="rb-top"><span id="run-say"></span><strong id="run-big"></strong><span id="run-kmh"></span></div><div class="rb-track"><i id="run-fill"></i><div id="run-marks"></div></div><div class="rb-foot"><span id="run-note"></span><button type="button" id="run-skip">Skip to the result</button></div></div>
+      <div class="result" id="result" role="dialog" aria-labelledby="res-head" hidden><span id="res-coin" class="coin big"></span><h2 id="res-head"></h2><p id="res-text"></p><p id="res-note" class="r-small"></p><div class="r-act"><button type="button" id="res-back">Back to the hangar</button><button type="button" id="res-next">Next job</button></div></div>
+      <div class="fade" id="fade"></div>
+      <div class="board" id="board" role="dialog" aria-labelledby="board-h" hidden>
+        <div class="board-in"><div class="board-head"><div><h2 id="board-h">Pick a job. Build the aircraft that can do it.</h2><p id="tally"></p></div><button type="button" id="board-x">Close</button></div>
+          <ul id="cards"></ul>
+          <div class="board-free"><span>Or build freely, starting from</span><div id="frees"></div></div>
+        </div>
       </div>
     </section>
 
@@ -272,6 +301,8 @@
   <script src="js/charts.js?v=20261213d"></script>
   <script src="js/c172s_poh.js?v=20261213d"></script>
   <script src="js/validation.js?v=20261213d"></script>
-  <script type="module" src="js/app.js?v=20261223b"></script>
+  <script src="js/missions.js?v=20261225a"></script>
+  <script type="module" src="js/app.js?v=20261225a"></script>
+  <script type="module" src="js/hangar.js?v=20261225a"></script>
 </body>
 </html>

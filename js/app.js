@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261213d';
+import { createScene } from './scene3d.js?v=20261225a';
 
 (function () {
   'use strict';
@@ -193,6 +193,11 @@ import { createScene } from './scene3d.js?v=20261213d';
   let timer = 0;
   function schedule() { clearTimeout(timer); timer = setTimeout(render, 90); }
 
+  // ------------------------------------------------- the hangar (hangar.js)
+  let lastResult = null, liveEdit = false;
+  const inHangar = () => document.body.classList.contains('hangar');
+  const announce = () => document.dispatchEvent(new CustomEvent('ww:render'));
+
   // ------------------------------------------------------------- rendering
   function render() {
     let res;
@@ -201,6 +206,13 @@ import { createScene } from './scene3d.js?v=20261213d';
       res = W.analyse(current);
     } catch (e) {
       showWarnings([{ level: 'bad', text: 'Could not evaluate this configuration: ' + e.message }]);
+      return;
+    }
+    lastResult = res;
+    if (inHangar()) { // the hangar draws its own read-outs; the bench is redrawn when it is opened
+      if (scene) scene.update(current, res, baseline, baseResult, presetKey);
+      if (!liveEdit) share.record(res);
+      announce();
       return;
     }
     showWarnings(res.warnings);
@@ -1287,6 +1299,25 @@ import { createScene } from './scene3d.js?v=20261213d';
   })();
 
   // ------------------------------------------------------------------- go
+  window.WWApp = {
+    scene, FIELDS,
+    get current() { return current; }, get baseline() { return baseline; }, get presetKey() { return presetKey; },
+    get result() { return lastResult; }, get baseResult() { return baseResult; },
+    /** Replace the design and its baseline, for example when a job starts. */
+    load(key, base, cur) { presetKey = key; baseline = clone(base); current = clone(cur || base); baseResult = null; syncInputs(); render(); },
+    /** Change inputs. live = true while a handle is being dragged: not yet a step in the undo history. */
+    set(values, live) {
+      Object.keys(values).forEach((k) => {
+        const f = (inputs[k] || {}).f; let v = values[k];
+        if (f && !f.text && !f.bool) { const q = f.scale || 1; v = Math.min(f.max * q, Math.max(f.min * q, v)); }
+        current[k] = v;
+      });
+      liveEdit = !!live; if (!live) syncInputs(); render(); liveEdit = false;
+    },
+    render() { syncInputs(); render(); },
+    drawValidation,
+    fromLink: /^#p=/.test(location.hash),
+  };
   share.boot();
   syncInputs();
   render();

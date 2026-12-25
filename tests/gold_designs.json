@@ -1,0 +1,73 @@
+{
+ "farm": {
+  "area": 21,
+  "span": 12,
+  "massFuel": 101,
+  "propPitch": 1.524
+ },
+ "bush": {
+  "area": 22,
+  "span": 10.4,
+  "massFuel": 22,
+  "propPitch": 1.25,
+  "cruiseTAS": 47
+ },
+ "altiport": {
+  "span": 12.4,
+  "area": 21.6,
+  "massFuel": 101,
+  "propPitch": 1.3,
+  "cruiseTAS": 48
+ },
+ "rockies": {
+  "span": 11.3116,
+  "area": 16.1678,
+  "taper": 0.5366,
+  "xWing": 2.4871,
+  "hArea": 2.2999,
+  "hArm": 3.5796,
+  "propDiam": 1.6991,
+  "massFuel": 140.179,
+  "propPitch": 1.5338,
+  "washoutDeg": -2.041,
+  "cruiseTAS": 52.1574,
+  "fuelCap": 144,
+  "xFuel": 2.6771,
+  "fusLength": 7.2567
+ },
+ "green": {
+  "span": 18.4232,
+  "area": 13.1447,
+  "taper": 0.3395,
+  "xWing": 2.3924,
+  "hArea": 1.2567,
+  "hArm": 2.7168,
+  "propDiam": 1.9136,
+  "cruiseTAS": 44.761,
+  "altitude": 6302.4556,
+  "propPitch": 1.848,
+  "massFuel": 35.7798,
+  "washoutDeg": -2.9966,
+  "fuelCap": 58,
+  "xFuel": 2.4424,
+  "fusLength": 5.9593
+ },
+ "atlantic": {
+  "span": 18.7858,
+  "area": 25.2858,
+  "taper": 0.3055,
+  "xWing": 2.3892,
+  "hArea": 3.1612,
+  "hArm": 3.953,
+  "propDiam": 2.2648,
+  "massFuel": 688.7619,
+  "cruiseTAS": 41.6754,
+  "altitude": 3251.5168,
+  "mtow": 1740.4721,
+  "propPitch": 1.7968,
+  "washoutDeg": -1.2563,
+  "fuelCap": 688.7619,
+  "xFuel": 2.3992,
+  "fusLength": 7.5322
+ }
+}

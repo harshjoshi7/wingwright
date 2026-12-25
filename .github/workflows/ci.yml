@@ -20,3 +20,5 @@ jobs:
         run: node tests/validate.js
       - name: Fly this design record
         run: node tests/flysim.js
+      - name: Hangar jobs
+        run: node tests/missions.js

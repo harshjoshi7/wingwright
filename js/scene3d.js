@@ -226,8 +226,8 @@ function buildAircraft(a, res, opts) {
   const surfMat = std(0xeeefef, 0.4, 0.08);
   const liftMat = std(0xffffff, 0.5, 0.05, { vertexColors: true });
   const glassMat = std(0x22374a, 0.12, 0.55, { polygonOffset: true, polygonOffsetFactor: -2 });
-  const stripeMat = std(0x2b3440, 0.45, 0.2, { polygonOffset: true, polygonOffsetFactor: -2 });
-  const accentMat = std(COL.mod, 0.4, 0.1, { polygonOffset: true, polygonOffsetFactor: -2 });
+  const stripeMat = std(opts.paint2 || 0x2b3440, 0.45, 0.2, { polygonOffset: true, polygonOffsetFactor: -2 });
+  const accentMat = std(opts.paint || COL.mod, 0.4, 0.1, { polygonOffset: true, polygonOffsetFactor: -2 });
   const darkMat = std(COL.dark, 0.55, 0.35);
   const tyreMat = std(COL.tyre, 0.9, 0.0);
   const add = (m) => { m.castShadow = true; grp.add(m); return m; };
@@ -289,7 +289,7 @@ function buildAircraft(a, res, opts) {
   // wing (NACA section, linear taper and washout from the inputs) with optional lift colouring
   const NS = 48, wingStations = [], colors = [];
   const llt = res.model.llt;
-  const alpha = opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
+  const alpha = opts.liftMode === 'alpha' ? opts.liftAlpha : opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
   const dihedral = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const chordAt = (eta) => geom.cr * (1 - (1 - a.taper) * eta);
   const station = (s) => {
@@ -362,7 +362,7 @@ function buildAircraft(a, res, opts) {
   }
   const fb = liftingSurface(nacaLoop('0010', 16), finBand, true);
   fb.scale(1.25, 1, 1);
-  grp.add(new THREE.Mesh(fb, std(COL.mod, 0.4, 0.1)));
+  grp.add(new THREE.Mesh(fb, std(opts.paint || COL.mod, 0.4, 0.1)));
 
   // landing gear: spring-steel mains with wheel fairings, nose oleo
   if (a.gearDA > 0.02) {
@@ -476,6 +476,9 @@ export function createScene(container, labelLayer) {
   const grid = new THREE.GridHelper(80, 80, 0x3a414b, 0x252a31);
   scene.add(grid);
 
+  // hooks for the hangar (hangar.js): stage = false hides the bench floor, flight moves the aircraft through a world
+  const frameHooks = [];
+  let stage = true, flight = null, propRate = 0.35;
   let craft = null, ghost = null, markers = null, current = null, rig = null, pose = null, cgPt = new THREE.Vector3();
   const opts = { liftMode: 'cruise', ghost: true, markers: true };
   const labels = {};
@@ -530,7 +533,7 @@ export function createScene(container, labelLayer) {
 
     applyPose();
     const key = presetKey;
-    if (!fitted || key !== lastKey) { fit(); fitted = true; lastKey = key; }
+    if (stage && (!fitted || key !== lastKey)) { fit(); fitted = true; lastKey = key; }
   }
 
   const VIEWS = {
@@ -568,6 +571,16 @@ export function createScene(container, labelLayer) {
   function setPose(p) { pose = p; applyPose(); }
   function applyPose() {
     if (!rig || !craft) return;
+    ground.visible = stage; grid.visible = stage;
+    if (!stage) {
+      const f = flight || {};
+      rig.rotation.set(f.theta || 0, -(f.psi || 0), -(f.phi || 0));
+      rig.position.set(cgPt.x + (f.right || 0), cgPt.y + (f.up || 0), cgPt.z - (f.fwd || 0));
+      if (markers) markers.visible = opts.markers && !flight;
+      if (ghost) ghost.visible = opts.ghost && !flight;
+      return;
+    }
+    if (ghost) ghost.visible = opts.ghost;
     const p = pose, gy = craft.Lo.groundY, lift = p ? 0.32 * current.a.span : 0;
     rig.rotation.set(p ? p.theta : 0, p ? -p.psi : 0, p ? -p.phi : 0);
     rig.position.set(cgPt.x + (p ? p.right : 0), cgPt.y + (p ? p.up : 0), cgPt.z - (p ? p.fwd : 0));
@@ -597,8 +610,10 @@ export function createScene(container, labelLayer) {
       controls.target.lerpVectors(anim.q0, anim.q1, e);
       if (t >= 1) anim = null;
     }
-    controls.update();
-    if (craft && !reduce) craft.prop.rotation.z += 0.35;
+    if (controls.enabled) controls.update();
+    if (craft && !reduce) craft.prop.rotation.z += propRate;
+    if (craft) craft.prop.children[craft.prop.children.length - 1].visible = propRate > 0;   // the disc only when it turns
+    frameHooks.forEach((f) => f(now));
     renderer.render(scene, camera);
     const w = container.clientWidth, h = container.clientHeight;
     for (const k in labels) {
@@ -612,5 +627,14 @@ export function createScene(container, labelLayer) {
   }
   requestAnimationFrame(tick);
 
-  return { update, setView, setOption, setPose, renderer };
+  return {
+    update, setView, setOption, setPose, renderer, scene, camera, controls, sun, fit,
+    onFrame(f) { frameHooks.push(f); },
+    /** Bench floor on (true) or off, when another world is drawn around the aircraft. */
+    setStage(on) { stage = on; if (on) flight = null; applyPose(); if (on && current) fit(); },
+    /** Place the aircraft in a world: metres fwd, up, right; radians theta, phi, psi. null = parked. */
+    setFlight(f) { flight = f; applyPose(); },
+    setPropRate(r) { propRate = r; },
+    get craft() { return craft; }, get rig() { return rig; }, get cg() { return cgPt; },
+  };
 }

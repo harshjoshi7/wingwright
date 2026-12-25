@@ -1,0 +1,363 @@
+/*
+ * The hangar: jobs to win, an aircraft you pull into shape, smoke over the wing and test runs to watch.
+ * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
+ */
+import * as THREE from 'three';
+import { createWorld } from './world.js?v=20261225a';
+import { createSmoke } from './smoke.js?v=20261225a';
+
+const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
+const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
+const $ = (id) => document.getElementById(id);
+const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace('-', '−') : 'none');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
+
+if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then(start); else document.body.classList.add('no-hangar');
+
+function start() {
+  const view = App.scene, world = createWorld(view), smoke = createSmoke(view), body = document.body, stageEl = $('stage');
+  let job = null, begin = null, verdict = null, runNow = null, smokeOn = false, drag = null, shownWorld = '';
+  let won = store.get('ww-jobs', {});            // { jobId: { medal, value, design } }
+
+  // ---------------------------------------------------------------- jobs
+  const free = () => !job;
+  function openJob(id, design) {
+    job = J.JOBS.find((j) => j.id === id) || null; stopSmoke();
+    if (job) {
+      begin = J.startOf(job, P); App.load(job.preset, begin, design ? Object.assign({}, begin, design) : begin);
+    }
+    store.set('ww-job', job ? job.id : null); drawTag(true); drawDials(); refresh(); lookAt('iso'); closeBoard();
+  }
+  function openFree(key) {
+    job = null; stopSmoke(); store.set('ww-job', null);
+    if (key) { const s = Object.assign({}, P[key]); delete s.name; delete s.note; App.load(key, s); }
+    begin = App.baseline; drawTag(true); drawDials(); refresh(); lookAt('iso'); closeBoard();
+  }
+
+  const FREE_READ = [
+    ['Stall speed', 'kt', (r) => r.envSL.vsEAS / KT, 0], ['Climb', 'ft/min', (r) => r.envSL.rocMax * 196.85, 0],
+    ['Range', 'nm', (r) => r.range.rangeCruise / 1852, 0], ['Take-off over trees', 'm', (r) => r.field.takeoff.total, 0], ['Ceiling', 'ft', (r) => r.ceil.service / FT, 0],
+  ];
+  /** Position on the score bar, 0..1, with the stock aircraft near the left and gold near the right. */
+  function scale(j, v) {
+    const m = j.score.medals, b = j.score.better, stock = j._stock == null ? (j._stock = j.score.f(window.WW.analyse(J.startOf(j, P)))) : j._stock;
+    const lo = b > 0 ? Math.min(stock, m[0]) : Math.max(stock, m[0]), gap = (m[2] - lo) || 1, a = lo - gap * 0.12, z = m[2] + gap * 0.18;
+    return Math.max(0, Math.min(1, (v - a) / (z - a)));
+  }
+  /** The bench's warning in workshop words, with something to try. */
+  function advice(text) {
+    const a = App.current, w = App.result.model.wb;
+    if (/^Take-off mass/.test(text)) return `${nf(Math.max(1, Math.ceil(-w.mtowMargin)))} kg over the maximum mass. ${a.massFuel > begin.massReserve + 15 ? 'Drain some fuel, or build a smaller wing.' : 'Build a smaller wing.'}`;
+    if (/forward of the limit/.test(text)) return 'Nose-heavy: the balance point is too far forward. Move the wing forward.';
+    if (/aft of the limit|behind the limit/.test(text)) return 'Tail-heavy: the balance point is too far back. Move the wing back.';
+    if (/^Statically unstable/.test(text)) return 'Unstable: the nose will not settle. Move the wing back, or give it more tail.';
+    if (/^Not enough power/.test(text)) return 'Not enough power for this cruise speed. Slow down, or use a coarser propeller pitch.';
+    return text;
+  }
+  function drawTag(fresh) {
+    const el = $('tag'), r = App.result; if (!r) return;
+    if (fresh) $('hint').textContent = job ? job.hint : 'Take hold of a white handle and pull. The dashed line shows where you started.';
+    if (free()) {
+      verdict = null; const bad = r.warnings.filter((w) => w.level === 'bad');
+      el.className = 'tag-card' + (bad.length ? ' grounded' : '');
+      $('tag-body').innerHTML = `<h2>Free build</h2><p class="t-place">${P[App.presetKey].name.replace(/\s*\(.*\)/, '')}</p>` +
+        (bad.length ? `<p class="t-fault">Grounded. ${advice(bad[0].text)}</p>` : '<p class="t-brief">Change anything and see what it does.</p>') +
+        `<dl class="t-read">${FREE_READ.map(([l, u, f, d]) => { const v = f(r), b = f(App.baseResult), df = v - b; return `<div><dt>${l}</dt><dd>${nf(v, d)} <small>${u}</small>${Math.abs(df) >= 0.5 ? `<i>${df > 0 ? '+' : '−'}${nf(Math.abs(df), d)}</i>` : ''}</dd></div>`; }).join('')}</dl>`;
+      $('run').textContent = 'Try a take-off'; $('run').disabled = !r.field.takeoff.possible; return;
+    }
+    verdict = J.judge(job, App.current, r, begin); const v = verdict, s = job.score, g = !v.airworthy;
+    el.className = 'tag-card' + (g ? ' grounded' : '');
+    const ticks = s.medals.map((m, i) => `<b class="tick m${i + 1}" style="left:${scale(job, m) * 100}%"></b>`).join('');
+    const next = v.medal < 3 ? s.medals[v.onTarget ? (v.medal || [0, 1, 2].find((i) => (s.better > 0 ? v.value < s.medals[i] : v.value > s.medals[i])) || 0) : 0] : null;
+    $('tag-body').innerHTML = `<h2>${job.title}</h2><p class="t-place">${job.place}</p>` +
+      (g ? `<p class="t-fault">Grounded. ${advice(v.faults[0])}</p>` : `<p class="t-brief">${job.brief}</p>`) +
+      `<div class="t-score"><span>${s.label}</span><strong>${nf(v.value, s.d)}<small> ${s.unit}</small></strong><div class="bar"><i style="width:${scale(job, v.value) * 100}%"></i>${ticks}</div>` +
+      `<p class="t-next">${v.medal === 3 ? 'Gold standard. Run the test to claim it.' : next == null ? '' : `${['Bronze', 'Silver', 'Gold'][s.medals.indexOf(next)]} at ${nf(next, s.d)} ${s.unit}`}</p></div>` +
+      `<ul class="t-needs">${v.needs.map((n) => `<li class="${n.ok ? 'ok' : 'no'}"><span>${n.label}, ${n.max ? 'at most' : 'at least'} ${nf(n.limit, n.d)} ${n.unit}</span><b>${nf(n.value, n.d)}</b></li>`).join('')}` +
+      `<li class="${v.inBudget ? 'ok' : 'no'}"><span>Workshop hours, at most ${job.budget}</span><b>${nf(Math.max(0, Math.ceil(v.spent - 1e-6)))}</b></li></ul>`;
+    $('run').textContent = 'Run the test'; $('run').disabled = g || !v.inBudget;
+    $('run').title = g ? 'Fix the fault on the tag first' : v.inBudget ? '' : 'Too many workshop hours: undo some changes';
+
+  }
+
+  // --------------------------------------------------------------- job board
+  // small scenes for the job cards, 220 x 130
+  const sky = (c) => `<rect width="220" height="130" fill="${c}"/>`, fir = (x, y, h, c = '#33431f') => `<path d="M${x} ${y - h}l${h * 0.24} ${h * 0.42}h-${h * 0.1}l${h * 0.18} ${h * 0.46}h-${h * 0.64}l${h * 0.18}-${h * 0.46}h-${h * 0.1}z" fill="${c}"/>`;
+  const plane = (x, y, r, s = 1, c = '#fff') => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})" fill="${c}"><path d="M-24-3q2-5 14-5h9q9 0 13 4l20 3-1-13h6l5 14q-2 4-14 4h-38q-14 0-14-7z"/><path d="M-9-11h24v4h-24z"/><path d="M-27-10h2v14h-2z"/><path d="M-8 6l-4 8M2 6l5 8" stroke="${c}" stroke-width="2"/><circle cx="-12" cy="15" r="3.4"/><circle cx="7" cy="15" r="3.4"/></g>`;
+  const ART = {
+    farm: sky('#9cc7dc') + '<path d="M0 92h220v38H0z" fill="#7f9a4a"/><path d="M40 92h110l70 38H0z" fill="#a9bd64"/>' + [18, 36, 53, 72].map((x, i) => fir(x, 98, 44 + (i % 2) * 9)).join('') + plane(140, 47, 13),
+    bush: sky('#c4d8d3') + '<path d="M0 74q60-34 120-10t100-14v80H0z" fill="#5e7a6b"/><path d="M0 96h220v34H0z" fill="#b9b3a3"/><path d="M0 118q110-16 220 0v12H0z" fill="#3d7f93"/>' + plane(118, 80, 0, 1.15) + '<path d="M40 100v-22h16l-4 5 4 5H42v12z" fill="#c62f1d"/>',
+    altiport: sky('#5d9bcf') + '<path d="M0 98L42 34l26 34 38-54 44 62 24-26 46 50v32H0z" fill="#f2f6f8"/><path d="M106 14l44 62 24-26 46 50v32h-90z" fill="#c8d8e3"/><path d="M58 130l44-34h22l20 34z" fill="#5b6066"/><path d="M110 128l1-10h3l2 10zM111 113l1-6h2l1 6z" fill="#fff"/>' + plane(66, 40, 10, 0.8, '#1f2a1b'),
+    rockies: sky('#3f7cb4') + '<path d="M0 112l52-50 30 26 46-48 40 42 52-30v78H0z" fill="#dfe9ef"/><path d="M0 130v-10l60-26 46 20 58-28 56 24v20z" fill="#6f8494"/>' + plane(110, 26, 16) + '<path d="M196 112V40m-8 9l8-10 8 10" stroke="#fff" stroke-width="4" fill="none"/>',
+    green: sky('#d8e9c9') + '<path d="M0 100q60-22 110-8t110-8v46H0z" fill="#86a152"/><path d="M34 56q76-8 152-3l-1 4q-76-1-151 3z" fill="#fff"/><path d="M92 56q14-13 40-5l44 2 4-14h5l-2 20-49 3q-26 7-42-6z" fill="#fff"/><path d="M28 96c0-9 7-15 7-23 5 8 8 14 8 23a7.500 7.500 0 0 1-15 0z" fill="#c62f1d"/>',
+    atlantic: sky('#22405f') + '<circle cx="176" cy="30" r="13" fill="#f3efd2"/><path d="M0 92h220v38H0z" fill="#23607f"/><path d="M18 78Q110 8 202 78" stroke="#fff" stroke-width="2.500" stroke-dasharray="6 6" fill="none"/><circle cx="18" cy="78" r="5" fill="#c5cd4d"/><path d="M190 92l8-34q3-14 4-20 1 6 4 20l8 34h-6q-6-12-12 0z" fill="#0f1c2a"/>' + plane(94, 47, 0, 0.9),
+  };
+  Object.keys(ART).forEach((k) => { ART[k] = `<svg class="art" viewBox="0 0 220 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${ART[k]}</svg>`; });
+  const coin = (m) => `<span class="coin c${m}" role="img" aria-label="${J.MEDALS[m]}"></span>`;
+  function drawBoard() {
+    $('cards').innerHTML = J.JOBS.map((j) => { const w = won[j.id]; return `<li><button type="button" class="job" data-job="${j.id}">${ART[j.id]}<span class="hole"></span><span class="j-title">${j.title}</span><span class="j-place">${j.place}</span><span class="j-brief">${j.brief}</span><span class="j-foot">${w ? coin(w.medal) + `<span>${nf(w.value, j.score.d)} ${j.score.unit}</span>` : `<span>${P[j.preset].name.replace(/\s*\(.*\)/, '')}</span>`}</span></button></li>`; }).join('');
+    $('frees').innerHTML = Object.entries(P).map(([k, p]) => `<button type="button" class="pill" data-free="${k}">${p.name.replace(/\s*\(.*\)/, '')}</button>`).join('');
+    const n = Object.values(won).reduce((s, w) => s + w.medal, 0); $('tally').textContent = n ? `${n} of ${J.JOBS.length * 3} medal points won` : 'Six customers, three medals each';
+  }
+  function openBoard() { if (runNow) return; drawBoard(); $('board').hidden = false; body.classList.add('board-open'); const f = $('cards').querySelector('button'); if (f) f.focus({ preventScroll: true }); }
+  function closeBoard() { $('board').hidden = true; body.classList.remove('board-open'); store.set('ww-seen', 1); }
+  $('btn-board').addEventListener('click', openBoard); $('board-x').addEventListener('click', closeBoard);
+  $('board').addEventListener('click', (e) => { const a = e.target.closest('[data-job]'), f = e.target.closest('[data-free]'); if (a) openJob(a.dataset.job, (won[a.dataset.job] || {}).design); else if (f) openFree(f.dataset.free); else if (e.target.id === 'board') closeBoard(); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('board').hidden) closeBoard(); else if (runNow) endRun(); });
+
+  // ------------------------------------------------------------------ dials
+  const DIAL = {
+    massFuel: { l: 'Fuel', u: 'kg', s: 1, d: 0 }, propPitch: { l: 'Propeller pitch', u: 'in', s: 0.0254, d: 0, step: 0.0127 }, washoutDeg: { l: 'Wing twist at the tip', u: '°', s: 1, d: 1 },
+    taper: { l: 'Tip chord / root chord', u: '', s: 1, d: 2 }, cruiseTAS: { l: 'Cruise speed', u: 'kt', s: KT, d: 0, step: KT }, altitude: { l: 'Cruise height', u: 'ft', s: FT, d: 0, step: 100 * FT },
+    mtow: { l: 'Maximum mass', u: 'kg', s: 1, d: 0, step: 5 }, powerSL: { l: 'Engine power', u: 'kW', s: 1000, d: 0, step: 1000 },
+  };
+  function range(k) {
+    const b = begin[k], big = job && job.id === 'atlantic';
+    return { massFuel: [Math.min(b, begin.massReserve), big ? 800 : begin.fuelCap], propPitch: [0.8 * b, 1.4 * b], washoutDeg: [-6, 2], taper: [0.25, 1], cruiseTAS: [Math.min(b, 34), b * 1.35], altitude: [0, 7000], mtow: [b * 0.9, 2300], powerSL: [b * 0.6, b * 1.8] }[k];
+  }
+  function drawDials() {
+    const list = [...(job ? job.dials : ['massFuel', 'powerSL', 'propPitch', 'washoutDeg', 'cruiseTAS', 'altitude']), 'taper'];
+    $('dials').innerHTML = list.map((k) => { const q = DIAL[k], [a, b] = range(k); return `<li><label for="d-${k}">${q.l}</label><output id="o-${k}"></output><input type="range" id="d-${k}" data-k="${k}" min="${a}" max="${b}" step="${q.step || (b - a) / 200}"></li>`; }).join('');
+    syncDials();
+  }
+  function syncDials() { document.querySelectorAll('#dials input').forEach((i) => { const k = i.dataset.k, q = DIAL[k]; if (document.activeElement !== i || !i.matches(':active')) i.value = App.current[k]; $('o-' + k).textContent = `${nf(App.current[k] / q.s, q.d)} ${q.u}`; i.setAttribute('aria-valuetext', $('o-' + k).textContent); }); }
+  function setDial(k, v, live) {
+    const c = { [k]: v };
+    if (k === 'massFuel') c.fuelCap = Math.max(begin.fuelCap, v);
+    App.set(c, live);
+  }
+  $('dials').addEventListener('input', (e) => { const i = e.target; queue(() => setDial(i.dataset.k, +i.value, true)); });
+  $('dials').addEventListener('change', (e) => { queue(null); setDial(e.target.dataset.k, +e.target.value, false); });
+  let queued = null, raf = 0;
+  function queue(f) { queued = f; if (f && !raf) raf = requestAnimationFrame(() => { raf = 0; if (queued) { queued(); queued = null; } }); }
+
+  // ---------------------------------------------------------------- handles
+  // at: point on the aircraft (metres), axis: direction it can be pulled, pull: change for d metres from the state at grab
+  const HANDLES = [
+    { id: 'span', l: 'Wing span', at: (a, L) => tip(a, L, -1), axis: [-1, 0, 0], pull: (s, d) => { const b = clamp(s.span + 2 * d, 6, 25); return { span: b, area: s.area * b / s.span }; }, say: (a) => `Span ${nf(a.span, 1)} m` },
+    { id: 'span2', l: 'Wing span, other side', at: (a, L) => tip(a, L, 1), axis: [1, 0, 0], pull: (s, d) => HANDLES[0].pull(s, d), say: (a) => `Span ${nf(a.span, 1)} m` },
+    { id: 'chord', l: 'Wing chord', at: (a, L) => { const e = 0.5, c = L.geom.cr * (1 - (1 - a.taper) * e); return [-e * a.span / 2, wingY(a, L, e), a.xWing + 0.75 * c]; }, axis: [0, 0, 1], pull: (s, d, L) => { const c = L.geom.cr * (1 - (1 - s.taper) * 0.5); return { area: s.area * clamp((c + d / 0.75) / c, 0.45, 2.2) }; }, say: (a) => `Wing area ${nf(a.area, 1)} m²` },
+    { id: 'move', l: 'Wing position', at: (a, L) => [0, L.wingY + (a.wingMount === 'low' ? 1.0 : 0.22), a.xWing], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 1.6 - s.xWing, 1.3); return { xWing: s.xWing + d, hArm: s.hArm - d, xFuel: s.xFuel + d }; }, say: (a) => `Wing ${nf(Math.abs(a.xWing - begin.xWing) * 100)} cm ${a.xWing < begin.xWing ? 'forward' : 'back'}` },
+    { id: 'tail', l: 'Tail size', at: (a, L) => [-a.hSpan / 2, L.tailY, L.zTail], axis: [-1, 0, 0], pull: (s, d) => { const b = clamp(s.hSpan + 2 * d, 1.6, 6.5); return { hSpan: b, hArea: s.hArea * b / s.hSpan }; }, say: (a) => `Tailplane ${nf(a.hArea, 2)} m²` },
+    { id: 'arm', l: 'Tail length', at: (a, L) => [0, L.shape.yc(0.97), a.fusLength + 0.25], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 2.4 - s.hArm, 3); return { hArm: s.hArm + d, fusLength: s.fusLength + d }; }, say: (a) => `Tail arm ${nf(a.hArm, 2)} m` },
+    { id: 'fin', l: 'Fin height', at: (a, L) => [0, L.finBase + a.vHeight, L.finTE - L.cv + a.vHeight * 0.7 + 0.25 * L.cv], axis: [0, 1, 0], pull: (s, d) => { const h = clamp(s.vHeight + d, 0.7, 3); return { vHeight: h, vArea: s.vArea * h / s.vHeight }; }, say: (a) => `Fin ${nf(a.vArea, 2)} m²` },
+    { id: 'prop', l: 'Propeller diameter', at: (a, L) => [0, a.propDiam / 2, 0.1], axis: [0, 1, 0], pull: (s, d) => ({ propDiam: clamp(s.propDiam + 2 * d, 1.2, 2.6) }), say: (a) => `Propeller ${nf(a.propDiam, 2)} m` },
+  ];
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  function wingY(a, L, e) { return L.wingY + e * a.span / 2 * Math.tan((a.dihedralDeg || 0) * D2R); }
+  function tip(a, L, s) { return [s * a.span / 2, wingY(a, L, 1), a.xWing + 0.1]; }
+  const hEls = HANDLES.map((h) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'grip'; b.dataset.h = h.id; b.setAttribute('aria-label', `${h.l}: drag, or use the arrow keys`); b.innerHTML = '<i></i><span></span>'; $('grips').appendChild(b); return b; });
+  const v3 = new THREE.Vector3(), v4 = new THREE.Vector3();
+  function project(p, out) { out.set(p[0], p[1], p[2]).project(view.camera); return [(out.x + 1) / 2 * stageEl.clientWidth, (1 - out.y) / 2 * stageEl.clientHeight, out.z]; }
+  function placeGrips() {
+    const show = !runNow && !smokeOn && body.classList.contains('hangar') && view.craft; $('grips').hidden = !show; if (!show) return;
+    const a = App.current, L = view.craft.Lo, seen = [];
+    HANDLES.forEach((h, i) => {
+      const p = h.at(a, L), s = project(p, v3), q = project([p[0] + h.axis[0] * 0.5, p[1] + h.axis[1] * 0.5, p[2] + h.axis[2] * 0.5], v4), dx = q[0] - s[0], dy = q[1] - s[1], len = Math.hypot(dx, dy), el = hEls[i];
+      const held = drag && drag.el === el, clash = !held && seen.some((o) => Math.hypot(o[0] - s[0], o[1] - s[1]) < 40), vis = held || (s[2] < 1 && len > 4 && !clash);
+      el.style.visibility = vis ? 'visible' : 'hidden'; if (vis) seen.push(s);      // hidden when it points straight at the eye or sits on another grip
+      el.style.transform = `translate(${s[0].toFixed(1)}px,${s[1].toFixed(1)}px)`; el.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`; el._ax = [dx / 0.5, dy / 0.5];
+    });
+  }
+  hEls.forEach((el, i) => {
+    const h = HANDLES[i];
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); drag = { h, el, x: e.clientX, y: e.clientY, from: Object.assign({}, App.current), L: view.craft.Lo, ax: el._ax.slice(), before: App.result }; body.classList.add('pulling'); el.classList.add('on'); say(el, h); });
+    el.addEventListener('pointermove', (e) => { if (!drag || drag.el !== el) return; const [ax, ay] = drag.ax, d = ((e.clientX - drag.x) * ax + (e.clientY - drag.y) * ay) / (ax * ax + ay * ay); drag.moved = true; queue(() => { if (!drag) return; App.set(drag.h.pull(drag.from, d, drag.L), true); say(el, h); }); });
+    const up = () => { if (!drag || drag.el !== el) return; const moved = drag.moved; drag = null; body.classList.remove('pulling'); el.classList.remove('on'); if (queued) { queued = null; } if (moved) { App.set({}, false); $('hint').textContent = effect(h); } };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    el.addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (!k) return; e.preventDefault(); App.set(h.pull(App.current, k * (e.shiftKey ? 0.25 : 0.05), view.craft.Lo), false); say(el, h); });
+    el.addEventListener('focus', () => say(el, h));
+    el.addEventListener('pointerenter', () => say(el, h));
+  });
+  function say(el, h) { el.lastChild.textContent = h.say(App.current); }
+  function effect(h) {
+    return { span: 'A longer span cuts drag at low speed, but the wing gets heavier.', span2: 'A longer span cuts drag at low speed, but the wing gets heavier.', chord: 'More wing area lowers the stall speed and adds skin friction.', move: 'Moving the wing shifts the balance: watch for a red tag.', tail: 'A bigger tailplane steadies the nose and adds drag.', arm: 'A longer tail arm steadies the nose with less tail area.', fin: 'The fin keeps the nose pointing into the wind.', prop: 'A bigger propeller pulls harder from a standstill, if the engine can turn it.' }[h.id];
+  }
+
+  // ------------------------------------------------------------------ smoke
+  function stopSmoke() { if (!smokeOn) return; smokeOn = false; smoke.clear(); world.dim(false); body.classList.remove('smoking'); $('btn-smoke').setAttribute('aria-pressed', 'false'); view.setFlight(null); view.setOption('liftMode', 'off'); view.setPropRate(0); }
+  function drawSmoke() {
+    const a = +$('alpha').value * D2R, s = smoke.draw(App.current, App.result, a);
+    view.setFlight({ theta: s.theta }); view.setOption('liftAlpha', a); view.setOption('liftMode', 'alpha');
+    $('alpha-out').textContent = `${nf(+$('alpha').value, 1)}°`;
+    const st = App.result.model.stall;
+    $('smoke-read').innerHTML = s.stalled ? `<b class="bad">${nf(s.stalled * 100)} % of the wing has stalled.</b> It let go first ${nf(st.eta * 100)} % of the way out to the tip.` : `<b>Lift coefficient ${nf(s.CL, 2)}.</b> The wing starts to stall at ${nf(st.alpha / D2R, 1)}°.`;
+  }
+  $('btn-smoke').addEventListener('click', () => { if (runNow) return; if (smokeOn) { stopSmoke(); lookAt('iso'); return; } smokeOn = true; world.dim(true); body.classList.add('smoking'); $('btn-smoke').setAttribute('aria-pressed', 'true'); $('alpha').value = Math.min(8, App.result.model.stall.alpha / D2R - 2).toFixed(1); drawSmoke(); lookAt('smoke'); });
+  $('alpha').addEventListener('input', () => queue(drawSmoke));
+
+  // ----------------------------------------------------------------- camera
+  let cam = null;
+  function shot(name) {
+    const a = App.current, S = Math.max(a.span, a.fusLength * 1.25), asp = view.camera.aspect, wide = asp > 1.15, k = wide ? 1 : 0.88 / Math.min(1, asp * 1.15), c = new THREE.Vector3(0, 0.3, 0.45 * a.fusLength);
+    const at = { iso: [-0.62, 0.30, -0.98, 1.22], top: [-0.001, 1, 0.02, 1.35], side: [-1, 0.1, 0.02, 1.1], front: [0.03, 0.14, -1, 1.25], smoke: [-0.62, 0.34, 0.95, 1.25] }[name], d = new THREE.Vector3(at[0], at[1], at[2]).normalize().multiplyScalar(at[3] * S * k), pos = c.clone().add(d);
+    if (name !== 'top') { pos.x = clamp(pos.x, -16.5, 16.5); } pos.z = Math.min(pos.z, 17.5); pos.y = Math.max(view.craft ? view.craft.Lo.groundY + 0.6 : 0, pos.y);
+    view.camera.near = 0.5; view.camera.far = 9000; view.camera.fov = wide ? 38 : 56; view.camera.updateProjectionMatrix(); return { pos, tgt: c };
+  }
+  function lookAt(name, cut) { if (!view.craft) return; const s = shot(name); if (cut || calm) { view.camera.position.copy(s.pos); view.controls.target.copy(s.tgt); cam = null; } else cam = { t: performance.now(), p0: view.camera.position.clone(), q0: view.controls.target.clone(), p1: s.pos, q1: s.tgt }; }
+  document.querySelectorAll('[data-look]').forEach((b) => b.addEventListener('click', () => lookAt(b.dataset.look)));
+  /** Move the picture's centre into the space the tag and the dials leave free. */
+  function offset() {
+    const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w) return; view.camera.aspect = w / h;
+    if (!body.classList.contains('hangar')) { view.camera.clearViewOffset(); view.camera.updateProjectionMatrix(); return; }
+    const big = w > 900; view.camera.setViewOffset(w, h, runNow ? 0 : big ? -w * 0.1 : 0, runNow ? 0 : big ? h * 0.055 : h * 0.02, w, h);
+  }
+  new ResizeObserver(offset).observe(stageEl);
+
+  // --------------------------------------------------------------- test runs
+  const ease = (t) => t * t * (3 - 2 * t);
+  /** Height above the runway x metres after brake release, from the take-off analysis. */
+  function climbPath(t) {
+    const x0 = t.groundRoll, x1 = x0 + t.transition, g = Math.tan(Math.atan(t.climbGradient)), hT = Math.max(0, 15.24 - t.climb * g);
+    return (x) => (x <= x0 ? 0 : x < x1 ? hT * ((x - x0) / t.transition) ** 2 : hT + (x - x1) * g);
+  }
+  function startRun() {
+    if (runNow || !App.result) return; stopSmoke(); closeBoard();
+    const r = App.result, a = App.current, spec = job ? job.run : { kind: 'field', scene: 'farm', strip: Math.max(300, Math.ceil(r.field.takeoff.total / 50 + 1) * 50) };
+    const v = job ? J.judge(job, a, r, begin) : null, gy = view.craft.Lo.groundY;
+    view.setOption('markers', false); view.setOption('ghost', false); view.controls.enabled = false;
+    runNow = { spec, r, a: Object.assign({}, a), v, t0: performance.now(), done: false, phase: 0 }; body.classList.add('running'); $('result').hidden = true; $('run-skip').hidden = false; $('fade').classList.add('on');
+    setTimeout(() => {
+      if (!runNow) return;
+      if (spec.kind === 'field') { const g = world.field(spec.scene, spec.strip, gy); const z = a.xWing + 0.5; g.position.z = z; g.userData.gate.visible = !job || job.id !== 'bush'; fieldPlan(runNow); }
+      else skyPlan(runNow);
+      shownWorld = 'run'; view.setPropRate(0.9); offset(); runNow.t0 = performance.now(); runNow.live = true; $('fade').classList.remove('on');
+    }, calm ? 0 : 380);
+  }
+  function fieldPlan(R) {
+    const t = R.r.field.takeoff, l = R.r.field.landing, strip = R.spec.strip, h = climbPath(t), bush = job && job.id === 'bush';
+    const n = clamp(t.vLof * t.rollTime / t.groundRoll - 1, 0.35, 2), T = t.rollTime, over = h(strip) - 15.24, clear = over >= -0.05;
+    const xEnd = bush ? t.total + 40 : clear ? strip + 190 : strip - 6, vAir = t.vLof * 1.06, T2 = (xEnd - t.groundRoll) / vAir;
+    // clock: real time, sped up for long rolls so that no run lasts longer than about 14 s
+    const total = T + T2, rate = Math.max(1, total / 11);
+    R.dur = total / rate; R.kindNote = rate > 1.05 ? `Shown ${nf(rate, 1)} times faster than real life` : 'Shown in real time';
+    R.track = { max: strip * 1.08, marks: bush ? [] : [[strip, 'trees']] };
+    R.step = (sec) => {
+      const s = Math.min(sec * rate, total); let x, v;
+      if (s < T) { const q = s / T; v = t.vLof * Math.pow(q, 1 / n) ; x = t.groundRoll * Math.pow(q, 1 + 1 / n); v = Math.min(v, t.vLof); } else { x = t.groundRoll + (s - T) * vAir; v = vAir; }
+      const y = h(x), slope = (h(x + 1) - h(x - 1)) / 2, rot = clamp((s - T + 1) / 1, 0, 1);
+      return { fwd: x, up: y, theta: rot * 0.1 + Math.atan(slope) * 0.8, big: x <= strip * 1.5 ? x : x, unit: 'm', kmh: v * KMH, bar: x, air: s >= T };
+    };
+    if (bush) {   // then the landing, on the same gravel
+      const T3 = 2 * l.groundRoll / l.vTD, first = R.dur, step1 = R.step; R.dur = first + 1.2 + T3 + 0.6;
+      R.track.max = Math.max(t.groundRoll, l.groundRoll) * 1.25; R.track.marks = [[t.groundRoll, 'airborne']];
+      R.step = (sec) => { if (sec < first) { const q = step1(sec); q.bar = Math.min(q.fwd, t.groundRoll); q.big = q.bar; q.say = 'Take-off roll'; return q; }
+        const s = Math.min(sec - first, 1.2 + T3), air = s < 1.2, q = air ? 0 : (s - 1.2) / T3, x = air ? (s - 1.2) * l.vTD : l.groundRoll * (2 * q - q * q);
+        return { fwd: x + 45, up: air ? (1.2 - s) * 2.6 : 0, theta: air ? 0.09 : 0.09 * Math.max(0, 1 - q * 4), big: Math.max(0, x), unit: 'm', kmh: (air ? 1 : 1 - q) * l.vTD * KMH, bar: Math.max(0, x), say: 'Landing roll', cut: true }; };
+    }
+    R.low = !bush && !clear; R.end = () => ({ ok: clear, over });
+  }
+  function skyPlan(R) {
+    const s = R.spec, r = R.r; world.sky(s.scene); view.setPropRate(0.9);
+    if (s.kind === 'climb') {
+      const top = r.ceil.service / FT, from = s.from; R.dur = 9; R.kindNote = 'The climb, shortened to nine seconds';
+      R.track = { max: Math.max(top, job.score.medals[2]) * 1.04, min: from, marks: [[s.peak, 'Mount Elbert'], ...job.score.medals.map((m, i) => [m, '', i + 1])] };
+      R.step = (sec) => { const q = Math.min(1, sec / R.dur), e = 1 - Math.pow(1 - q, 1.8), h = from + (top - from) * e; return { up: 0, fwd: 0, theta: 0.16 * (1 - 0.6 * q), sink: (h - from) * 0.16, big: h, unit: 'ft', kmh: r.envSL.vy * KMH, bar: h, drift: 60, say: 'Height' }; };
+    } else {
+      const goal = s.goal / 1000, dist = r.range.rangeCruise / 1000, green = job.id === 'green', end = green ? Math.min(goal, dist) : dist, mi = green ? 1.609344 : 1; R.dur = 10;
+      R.kindNote = `${nf(end / (r.model.ac.cruiseTAS * KMH), 1)} hours of flying in ten seconds`;
+      R.track = { max: (green ? goal : Math.max(dist, goal)) * 1.04 / mi, marks: [[goal / mi, s.label]] };
+      R.step = (sec) => { const q = Math.min(1, sec / R.dur), x = end * q; return { up: 0, fwd: 0, theta: 0.01 + 0.006 * Math.sin(sec * 1.3), phi: 0.02 * Math.sin(sec * 0.8), big: x / mi, unit: green ? 'mi' : 'km', kmh: r.model.ac.cruiseTAS * KMH, bar: x / mi, drift: 170, night: s.scene === 'ocean' ? Math.pow(Math.sin(Math.PI * Math.min(1, q * 1.05)), 2) : null, say: 'Distance' }; };
+    }
+    R.end = () => ({ ok: true });
+  }
+  const camPos = new THREE.Vector3(), camTgt = new THREE.Vector3();
+  function runFrame(now) {
+    const R = runNow; if (!R || !R.live) return;
+    const sec = (now - R.t0) / 1000 * (window.__wwRunSpeed || 1), q = R.step(Math.min(sec, R.dur)), S = Math.max(R.a.span, 9) * (view.camera.aspect < 1 ? 1.75 : 1);
+    view.setFlight(q);
+    const p = view.rig.position, u = Math.min(1, sec / R.dur), sky = R.spec.kind !== 'field';
+    if (sky) {
+      const an = -0.75 + 0.9 * ease(u); camPos.set(p.x - Math.cos(an) * S * 1.25, p.y + S * 0.32, p.z + Math.sin(an) * S * 1.25); camTgt.copy(p);
+      const g = shownSky(); g.below.position.y = -(R.spec.kind === 'climb' ? 430 + q.sink : 900); g.clouds.forEach((c) => { c.position.z += q.drift * R.dt; if (R.spec.kind === 'climb') c.position.y -= 16 * R.dt * (1 - u); if (c.position.z > 420) c.position.z -= 1900; if (c.position.y < -330) c.position.y += 420; }); g.tex.offset.y += R.dt * 0.016; if (q.night != null) world.night(q.night);
+    } else {
+      const side = Math.min(1, u * 1.5), gy = view.craft.Lo.groundY;
+      camPos.set(p.x - S * (1.0 - 0.35 * side), Math.max(gy + 1.3, p.y + S * (0.16 + 0.1 * side)), p.z + S * (0.55 + 1.15 * side)); camTgt.set(p.x - (view.camera.aspect < 1 ? 1 : 0), p.y + 0.3, p.z - S * (view.camera.aspect < 1 ? 0.12 : 0.5) * side);
+      if (R.low) { const k = ease(clamp((u - 0.72) / 0.28, 0, 1)), to = v3.set(p.x - S * 1.9, p.y + 1.5, p.z + S * 1.5); camPos.lerp(to, k); }   // swing out to show how low it is
+    }
+    view.camera.position.copy(camPos);
+    view.camera.fov = 42; view.camera.updateProjectionMatrix(); view.camera.lookAt(camTgt); world.follow(p);
+    const lo = R.track.min || 0, f = (x) => clamp((x - lo) / (R.track.max - lo), 0, 1) * 100;
+    $('run-say').textContent = q.say || (q.air ? 'Airborne' : 'Take-off roll'); $('run-big').innerHTML = `${nf(q.big)}<small> ${q.unit}</small>`; $('run-kmh').textContent = `${nf(q.kmh)} km/h`; $('run-fill').style.width = f(q.bar) + '%';
+    if (!R.drawn) { R.drawn = true; $('run-note').textContent = R.kindNote; $('run-marks').innerHTML = R.track.marks.map(([x, l, m]) => `<b class="${m ? 'tick m' + m : ''}" style="left:${f(x)}%">${l ? `<span>${l}</span>` : ''}</b>`).join(''); }
+    if (sec >= R.dur && !R.done) { R.done = true; finish(R); }
+  }
+  const shownSky = () => world.sky(runNow.spec.scene).userData;
+  function finish(R) {
+    const e = R.end(), v = R.v; let head, text, medal = 0;
+    if (!job) { head = e.ok ? 'Over the trees' : 'Too low at the trees'; text = `Airborne after ${nf(R.r.field.takeoff.groundRoll)} m, and 50 ft up after ${nf(R.r.field.takeoff.total)} m.`; }
+    else {
+      medal = v.medal; const s = job.score, val = `${nf(v.value, s.d)} ${s.unit}`.trim(), miss = v.needs.find((n) => !n.ok), nx = s.medals[medal], gap = medal < 3 && Number.isFinite(v.value) ? Math.abs(nx - v.value) : 0;
+      head = medal ? `${J.MEDALS[medal]} medal` : job.id === 'farm' && !e.ok ? 'Not over the trees' : 'No medal yet';
+      text = miss ? `${s.label}: ${val}. But the ${miss.label.toLowerCase()} must be ${miss.max ? 'at most' : 'at least'} ${nf(miss.limit, miss.d)} ${miss.unit}, and yours is ${nf(miss.value, miss.d)}.`
+        : `${s.label}: ${val}.` + (medal < 3 && gap ? ` ${J.MEDALS[medal + 1]} is ${nf(Math.max(gap, s.d ? 0.1 : 1), s.d)} ${s.unit} away.`.replace('  ', ' ') : ` Done in ${nf(Math.ceil(v.spent))} of ${job.budget} workshop hours.`);
+      const old = won[job.id], better = medal && (!old || medal > old.medal || (medal === old.medal && (s.better > 0 ? v.value > old.value : v.value < old.value)));
+      if (better) { const d = {}; Object.keys(R.a).forEach((k) => { if (R.a[k] !== begin[k]) d[k] = R.a[k]; }); won[job.id] = { medal, value: v.value, design: d }; store.set('ww-jobs', won); }
+    }
+    $('res-coin').className = 'coin big c' + medal; $('res-coin').hidden = !medal; $('res-head').textContent = head; $('res-text').textContent = text; $('res-note').textContent = job ? job.note : '';
+    const left = J.JOBS.filter((j) => !won[j.id]), nextJob = job && medal ? (left[0] || null) : null; $('res-next').hidden = !nextJob; if (nextJob) { $('res-next').textContent = `Next job: ${nextJob.title}`; $('res-next').dataset.job = nextJob.id; }
+    $('result').hidden = false; $('run-skip').hidden = true; $('res-back').focus({ preventScroll: true });
+  }
+  function endRun() { if (!runNow) return; runNow = null; $('fade').classList.add('on'); setTimeout(() => { $('fade').classList.remove('on'); body.classList.remove('running'); $('result').hidden = true; view.setFlight(null); view.controls.enabled = true; shownWorld = ''; enter(); lookAt('iso', true); refresh(); }, calm ? 0 : 300); }
+  $('run').addEventListener('click', startRun); $('res-back').addEventListener('click', endRun); $('run-skip').addEventListener('click', () => { if (runNow && !runNow.done && runNow.live) runNow.t0 = -1e9; });
+  $('res-next').addEventListener('click', () => { const id = $('res-next').dataset.job; endRun(); setTimeout(() => openJob(id), calm ? 10 : 320); });
+
+  // ------------------------------------------------------------------- rest
+  const PAINT = [['Signal orange', 0xff7a3d, 0x2b3440], ['Primer green', 0xa8b43c, 0x33431f], ['Barn red', 0xc3301f, 0x4a1a14], ['Lake blue', 0x2f7fb8, 0x173a5a], ['Yellow and black', 0xf0be1d, 0x22221f]];
+  $('paints').innerHTML = PAINT.map(([n, c], i) => `<button type="button" data-paint="${i}" aria-label="${n}" title="${n}" style="--c:#${c.toString(16).padStart(6, '0')}"></button>`).join('');
+  function setPaint(i) { const q = PAINT[i] || PAINT[0]; store.set('ww-paint', i); view.setOption('paint2', q[2]); view.setOption('paint', q[1]); view.setOption('liftMode', smokeOn ? 'alpha' : 'off'); document.querySelectorAll('[data-paint]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.paint === String(i))); }
+  $('paints').addEventListener('click', (e) => { const b = e.target.closest('[data-paint]'); if (b) setPaint(+b.dataset.paint); });
+  $('h-undo').addEventListener('click', () => $('btn-undo').click()); $('h-reset').addEventListener('click', () => { App.load(App.presetKey, begin); });
+  new MutationObserver(() => { $('h-undo').disabled = $('btn-undo').disabled; }).observe($('btn-undo'), { attributes: true });
+
+  function refresh() { drawTag(false); syncDials(); if (smokeOn) drawSmoke(); }
+  document.addEventListener('ww:render', () => {
+    if (!body.classList.contains('hangar')) return;
+    if (!job) begin = App.baseline;
+    refresh();
+    // the balance markers matter when the balance is wrong or being changed
+    const w = App.result.model.wb, off = !(w.to.ok && w.landing.ok && w.zfm.ok) || App.result.model.stab.SM < 0.05, m = !runNow && (off || !!(drag && ['move', 'tail', 'arm'].includes(drag.h.id)));
+    const mod = Object.keys(begin).some((k) => begin[k] !== App.current[k]) && !runNow; if (mod !== ghostOn) { ghostOn = mod; view.setOption('ghost', mod); }
+    if (m !== marksOn) { marksOn = m; view.setOption('markers', m); body.classList.toggle('marks', m); }
+  });
+  let marksOn = null, ghostOn = null;
+
+  function enter() {
+    body.classList.add('hangar'); view.setStage(false); view.setPropRate(0); view.controls.minDistance = 5; view.controls.maxDistance = 24; view.controls.enablePan = false; view.controls.maxPolarAngle = Math.PI * 0.56;
+    view.setOption('ghost', false); view.setOption('liftMode', 'off'); marksOn = ghostOn = null; $('btn-fly').classList.add('go');
+    if (shownWorld !== 'hangar') { world.hangar(view.craft.Lo.groundY); shownWorld = 'hangar'; } offset();
+  }
+  let benchDrawn = false;
+  function leave() {
+    stopSmoke(); closeBoard(); body.classList.remove('hangar', 'marks'); shownWorld = ''; world.bench(); view.setPropRate(0.35);
+    view.camera.near = 0.1; view.camera.far = 500; view.camera.fov = 35; view.controls.minDistance = 4; view.controls.maxDistance = 80; view.controls.enablePan = true; view.controls.maxPolarAngle = Math.PI * 0.495; view.camera.clearViewOffset(); view.camera.updateProjectionMatrix();
+    view.setOption('paint', null); view.setOption('paint2', null); view.setOption('markers', $('opt-markers').checked); view.setOption('ghost', $('opt-ghost').checked);
+    const on = document.querySelector('[data-lift].on'); view.setOption('liftMode', on ? on.dataset.lift : 'cruise'); view.setStage(true);
+    App.render(); if (!benchDrawn) { benchDrawn = true; App.drawValidation(); } scrollTo(0, 0);
+  }
+  function mode(m) { if (runNow) return; document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') leave(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); } }
+  document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => mode(b.dataset.mode)));
+
+  let last = 0, gy = 0;
+  view.onFrame((now) => {
+    if (runNow) { runNow.dt = Math.min(0.05, (now - last) / 1000); runFrame(now); }
+    else if (body.classList.contains('hangar')) {
+      if (cam) { const t = Math.min(1, (now - cam.t) / 900), e = ease(t); view.camera.position.lerpVectors(cam.p0, cam.p1, e); view.controls.target.lerpVectors(cam.q0, cam.q1, e); if (t >= 1) cam = null; }
+      const c = view.camera.position, f = view.craft && view.craft.Lo.groundY; c.set(clamp(c.x, -17, 17), clamp(c.y, f + 0.35, f + world.headroom(c.x, c.z)), clamp(c.z, -30, 18)); view.camera.lookAt(view.controls.target);
+      if (f !== gy && shownWorld === 'hangar') { gy = f; world.hangar(f); } world.follow(view.rig.position); placeGrips();
+    }
+    if (smokeOn && !calm) smoke.tick(now); last = now;
+  });
+  stageEl.addEventListener('pointerdown', () => { cam = null; });
+
+  // open where the visitor left off: a shared design opens as it was sent, a new visitor sees the job board
+  const jid = store.get('ww-job', null), known = J.JOBS.find((j) => j.id === jid);
+  begin = App.baseline;
+  if (App.fromLink) { if (known && App.presetKey === known.preset && J.hours(J.startOf(known, P), App.baseline) < 1e-6) { job = known; begin = J.startOf(known, P); } }
+  else { job = known || J.JOBS[0]; begin = J.startOf(job, P); const w = won[job.id]; App.load(job.preset, begin, w ? Object.assign({}, begin, w.design) : begin); }
+  mode(store.get('ww-mode', 'hangar') === 'bench' ? 'bench' : 'hangar');
+  body.classList.add('ready');
+  if (!store.get('ww-seen', 0) && !App.fromLink) openBoard();
+  window.WWHangar = { openJob, openFree, startRun, endRun, mode, get verdict() { return verdict; }, get running() { return runNow; } };
+}

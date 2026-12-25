@@ -4,11 +4,42 @@ A light-aircraft modification bench in the browser. Start from a baseline aircra
 
 Live: https://harshjoshi7.github.io/wingwright/
 
-![Wingwright with the Cessna 172S: modification sliders, the 3D aircraft coloured by section lift coefficient, key results and the performance table](docs/workstation.jpg)
+![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
 It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view. All calculations run in the page.
 
-## What it shows
+## The hangar
+
+The page opens in a hangar. Take hold of the aircraft and pull: the wingtips, the back edge of the wing, the tail, the fin and the propeller all have handles, and every number is recalculated as you drag. Keyboard users can tab to a handle and use the arrow keys.
+
+A customer's job hangs on the tag. There are six, each with bronze, silver and gold:
+
+| Job | What counts | Based on |
+|---|---|---|
+| The short strip | Distance to clear 50 ft trees at the end of a 380 m field | Standard take-off obstacle |
+| The bush contest | Take-off roll plus landing roll | [Valdez STOL contest](https://www.aopa.org/news-and-media/all-news/2018/may/17/valdez-stol-distances-get-shorter) scoring |
+| The mountain altiport | Runway left after take-off, 537 m long at 2,008 m | [Courchevel](https://en.wikipedia.org/wiki/Courchevel_Altiport) |
+| Over the Rockies | Service ceiling with four people and full tanks | [Leadville](https://en.wikipedia.org/wiki/Lake_County_Airport_(Colorado)) |
+| The green flight prize | Passenger miles per gallon over 200 miles in under two hours | [Green Flight Challenge, 2011](https://www.nasa.gov/news-release/nasa-nasa-awards-historic-green-aviation-prize) |
+| New York to Paris | Range, alone, 5,800 km | [Spirit of St. Louis, 1927](https://en.wikipedia.org/wiki/Spirit_of_St._Louis) |
+
+![The six jobs on the board](docs/jobs.jpg)
+
+The tag is primer green while the aircraft is fit to fly. It turns red and says why when the aircraft is overweight, out of balance or unstable, and the test cannot be run until that is fixed. **Run the test** plays the take-off, climb or flight from the calculated speeds and distances.
+
+![A test run: the aircraft lifts off from the farm strip](docs/test-run.jpg)
+
+**Blow smoke** puts the aircraft in smoke lines. Their paths come from the same lifting-line solution as the results, with a horseshoe vortex for each strip of the wing, and the wing is coloured by how close each section is to its stall.
+
+![Smoke lines curling around the wingtips](docs/smoke.jpg)
+
+What is a game rule and what is calculated: the aircraft results come from the physics described below, with no changes for the game. Workshop hours, medal limits and the budget for each job are my own rules. The Courchevel runway slopes 18.6 %, but the model has no slope, so it is flat here. The smoke does not separate from the wing after the stall.
+
+## The engineering bench
+
+Switch to **Engineering bench** at the top for the full tool, with the same design loaded.
+
+![Wingwright with the Cessna 172S: modification sliders, the 3D aircraft coloured by section lift coefficient, key results and the performance table](docs/workstation.jpg)
 
 - **3D view:** a procedural model built from the inputs, with NACA wing and tail sections, taper, twist, fuselage, fin, propeller, gear and struts. You can orbit, zoom and pan, or jump to 3/4, top, side and front views. The wing can be coloured by local c_l / c_l,max at cruise or at stall onset, so you can see where it stalls first. A dashed outline shows the baseline aircraft, and CG and neutral-point markers drop to the ground with labels. A drawing-style title block in the corner gives the aircraft, configuration, take-off mass, CG and cruise speed.
 - **Animated stability modes:** choose short period, phugoid, Dutch roll, roll mode or spiral under "Animate" and the 3D aircraft flies that mode about its CG, controls fixed. The motion is the exact linear modal solution, x(t) = Re(c·v·e^(λt)), from the eigenvector v of the computed state matrix, started at a reference amplitude (α 3°, Δu 5 kt, β 5°, or φ 15°). Height, forward, sideways and heading changes are integrated exactly from the same solution. Angles are drawn true; displacements at 1/10 so the aircraft stays in view. Slow or fast modes are replayed at a stated speed (for example ×0.25 for the short period, ×10 for the phugoid). A panel shows the eigenvalue, period, damping, a time trace with a cursor and live values. A mode-shape table on the Stability & control tab lists each eigenvector's components with phase.
@@ -178,9 +209,10 @@ Serve the folder with any static web server (for example `npx serve .` or `pytho
 
 ```
 node tests/validate.js
+node tests/missions.js
 ```
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 
@@ -190,4 +222,4 @@ Inspired by [PlaneMod Pro](https://github.com/saxenatrishir9/planemod-pro) by Tr
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). three.js keeps its own MIT licence in `vendor/three/LICENSE`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
+MIT, see [LICENSE](LICENSE). three.js keeps its own MIT licence in `vendor/three/LICENSE`, and the Saira font its SIL Open Font Licence in `fonts/LICENSE-Saira.txt`. The Cessna 172S handbook figures in `js/c172s_poh.js` are quoted for comparison and are not covered.
