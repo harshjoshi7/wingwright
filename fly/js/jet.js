@@ -4,9 +4,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
-const DIR = new URL("../aircraft/c101/", import.meta.url), D2R = Math.PI / 180, KT = 0.514444;
+const DIR = "aircraft/c101/", D2R = Math.PI / 180, KT = 0.514444;
 const NOSE = 6.45, CG_UP = -0.15, CUT = 1.35;      // m, in the model's axes: nose tip ahead of its origin, height of the centre of gravity, where a wing breaks
-const load = name => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL(name, DIR).href);
+const load = async name => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await (await files.get(DIR + name)).arrayBuffer(), "");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), to = (v, want, step) => v + clamp(want - v, -step, step);
 
 /** Stands in for the daylight that bounces around inside the canopy. */

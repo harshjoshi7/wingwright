@@ -16,7 +16,33 @@
 <link rel="icon" href="data:,">
 <meta name="theme-color" content="#061a38">
 <link rel="stylesheet" href="css/style.css">
-<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<script src="js/files.js"></script>
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="vendor/three/addons/controls/OrbitControls.js">
+<link rel="modulepreload" href="js/main.js">
+<link rel="modulepreload" href="js/aircraft3d.js">
+<link rel="modulepreload" href="js/airports.js">
+<link rel="modulepreload" href="js/aplogic.js">
+<link rel="modulepreload" href="js/assist.js">
+<link rel="modulepreload" href="js/autopilot.js">
+<link rel="modulepreload" href="js/cockpit.js">
+<link rel="modulepreload" href="js/controls.js">
+<link rel="modulepreload" href="js/design.js">
+<link rel="modulepreload" href="js/flight.js">
+<link rel="modulepreload" href="js/flighttest.js">
+<link rel="modulepreload" href="js/geo.js">
+<link rel="modulepreload" href="js/hud.js">
+<link rel="modulepreload" href="js/obstacles.js">
+<link rel="modulepreload" href="js/physics.js">
+<link rel="modulepreload" href="js/runway.js">
+<link rel="modulepreload" href="js/scenery.js">
+<link rel="modulepreload" href="js/sky.js">
+<link rel="modulepreload" href="js/sound.js">
+<link rel="modulepreload" href="js/strip.js">
+<link rel="modulepreload" href="js/terrain.js">
+<link rel="modulepreload" href="js/turbulence.js">
+<link rel="modulepreload" href="js/wreck.js">
 </head>
 <body>
 <div id="out">
@@ -46,6 +72,7 @@
     <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
   </div>
 </div>
+<div id="load" role="status" hidden><i></i><span></span></div>
 <div id="keys" class="flight-only" role="group" aria-label="Controls to hold down. They light up while they act">
   <button type="button" data-hold="KeyQ"><b>Q</b><span>Rudder left</span></button><button type="button" data-hold="ArrowUp"><b>&uarr;</b><span>Nose down</span></button><button type="button" data-hold="KeyE"><b>E</b><span>Rudder right</span></button>
   <button type="button" data-hold="ArrowLeft"><b>&larr;</b><span>Roll left</span></button><button type="button" data-hold="ArrowDown"><b>&darr;</b><span>Nose up</span></button><button type="button" data-hold="ArrowRight"><b>&rarr;</b><span>Roll right</span></button>

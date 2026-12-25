@@ -11,8 +11,7 @@ export const NEAR = 6144, MID = 20480;
 const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
 const PHOTO = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 
-const get = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r; };
-export const unzip = async r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
 function decode(bytes, at, n, step) {
   const N = n * n, out = new Float32Array(N), v = new Int32Array(N);
@@ -41,17 +40,24 @@ export class Terrain {
     const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
     this.dir = `scenery/${icao}/`; this.problem = null;
-    this.ready = this.load().catch(e => { console.warn("scenery", e); this.problem = "The scenery could not be loaded. Check the connection and reload the page"; });
+    // heights: resolved when there is ground to stand on. ready: when the sharp pictures are there too.
+    files.airport(this.dir); this.heights = this.shape(); this.ready = Promise.all([this.heights, this.pictures()]).catch(e => { console.warn("scenery", e); this.problem = "The scenery could not be loaded. Check the connection and reload the page"; });
   }
-  async load() {
-    const bytes = new Uint8Array(await unzip(await get(`${this.dir}height.bin`))); if (this.disposed) return;
-    this.hMid = decode(bytes, 0, N_MID, 0.25); this.hFar = decode(bytes, 2 * N_MID * N_MID, N_FAR, 1);
-    await Promise.all([["uFar", "far.webp", true], ["uCover", "cover.png", false], ["uTown", "trees.png", false], ["uField", "field.webp", true], ["uNear", "near.webp", true], ["uMid", "mid.webp", true]].map(async ([k, file, colour]) => {
-      const blob = await (await get(this.dir + file)).blob(), max = this.small ? 2048 : 4096, opt = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
+  async shape() { const bytes = new Uint8Array(await unzip(await files.get(`${this.dir}height.bin`))); if (this.disposed) return; this.hMid = decode(bytes, 0, N_MID, 0.25); this.hFar = decode(bytes, 2 * N_MID * N_MID, N_FAR, 1); }
+  async pictures() {
+    const put = async (k, file, colour) => {
+      const blob = await files.get(this.dir + file); if (this.disposed) return; const max = this.small ? 2048 : 4096, opt = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
       let img = await createImageBitmap(blob, opt); if (img.width > max) { const big = img; img = await createImageBitmap(big, { resizeWidth: max, resizeHeight: max, resizeQuality: "high" }); big.close(); }
       if (this.disposed) return img.close();
-      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; this.uniforms[k].value = t;
-    }));
+      const u = this.uniforms[k], old = u.value, sharper = !(img.width < old.image.width); if (!sharper) return img.close();
+      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; u.value = t; if (!this.blank.includes(old)) { old.dispose(); old.image.close?.(); }
+      await new Promise(r => setTimeout(r, 60));                                     // one big picture to the graphics card at a time
+    };
+    // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
+    const quick = ["Field", "Near", "Mid"].map(k => put(`u${k}`, `${k.toLowerCase()}-quick.avif`, true).catch(() => {}));
+    await Promise.all([put("uFar", "far.avif", true), put("uCover", "cover.png", false), put("uTown", "trees.png", false), ...quick]);
+    for (const k of ["Field", "Near", "Mid"]) await put(`u${k}`, `${k.toLowerCase()}.avif`, true);
+    files.forget(this.dir);
   }
   /** Is this point water? Read from the land-cover picture, one pixel at a time. */
   water(N, E) {
@@ -182,6 +188,7 @@ export class Terrain {
     this.group.remove(t.mesh); t.mesh = t.photo = null; this.stats.loaded--;
   }
   dispose() {
+    files.forget(this.dir);
     this.disposed = true; this.photos.on = false;                                    // loads still running see this and stop
     for (const t of this.tiles.values()) this.drop(t);
     this.scene.remove(this.group); this.tiles.clear(); this.mat.dispose(); for (const u of Object.values(this.uniforms)) { u.value.image?.close?.(); u.value.dispose(); }

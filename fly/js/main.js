@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id);
 let design = null, designError = null, jet = null;
 const ready = Object.hasOwn(READY, location.hash.replace("#aircraft=", "")) ? READY[location.hash.slice(10)] : null;
 try {
-  const d = ready ? await fetch(new URL("../" + ready, import.meta.url)).then(a => a.json()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
+  const d = ready ? JSON.parse(await (await files.get(ready)).text()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
   if (design?.model) jet = await import("./jet.js");
 }
 catch (e) { design = null; designError = e.message; }

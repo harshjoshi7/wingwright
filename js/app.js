@@ -1228,6 +1228,8 @@ import { createScene } from './scene3d.js?v=20261225a';
       flown = { key, out }; return out;
     }
     const warm = () => setTimeout(() => { if (lastRes && lastRes.dyn) analysed(); }, 0);
+    // the simulator's biggest files come in while you design, so that it opens quickly
+    if (/^http/.test(location.protocol) && !(navigator.connection && navigator.connection.saveData)) setTimeout(() => ['js/files.js', 'js/main.js', 'vendor/three/three.module.min.js', 'scenery/LOWI/height.bin', 'scenery/LOWI/field-quick.avif', 'scenery/LOWI/near-quick.avif', 'scenery/LOWI/mid-quick.avif'].forEach((f) => { fetch('fly/' + f, { priority: 'low' }).then((r) => r.blob()).catch(() => {}); }), 6000);
     $('btn-fly').addEventListener('pointerenter', warm); $('btn-fly').addEventListener('focus', warm);
     $('btn-fly').addEventListener('click', (e) => {
       const r = lastRes;

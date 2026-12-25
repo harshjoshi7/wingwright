@@ -68,7 +68,7 @@ export class Runway extends Strip {
           float r = length(gl_PointCoord - .5) * 2., k = smoothstep(1., 0., r); gl_FragColor = vec4(mix(vC, vec3(1.), pow(k, 4.) * .7) * (k * k + pow(k, 6.)), vA);
           #include <colorspace_fragment>
         }` });
-    this.light(); land?.ready.then(() => {                       // approach lights stand on the ground, so they wait for it
+    this.light(); land?.heights.then(() => {                       // approach lights stand on the ground, so they wait for it
       if (land.disposed || !land.hMid || this.ap.icao === "LXGB") return;
       for (const end of [0, 1]) for (let k = 1; k <= 14; k++) for (const c of k === 10 ? [-13, -10, -7, -4, -1.5, 0, 1.5, 4, 7, 10, 13] : [-1.5, 0, 1.5]) { const p = this.point(end ? this.L - this.dispB + 30 * k : this.dispA - 30 * k, c), s = this.local(p.N, p.E).s; if (s < -4 || s > this.L + 4) lamp(p, Math.max(land.raw(p.N, p.E) + 1.2, this.elev(s)), white, 1.3); }
       this.light();

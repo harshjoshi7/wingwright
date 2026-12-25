@@ -22,10 +22,10 @@ export class Scenery {
   constructor(scene, land, strip, icao, quality) {
     this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.cells = new Map(); this.at = null;
     this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map ? this.cell(i, j) : null);
-    this.socks(); this.ready = land.ready.then(() => land.disposed ? null : this.load());
+    this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => console.warn("buildings", e));
   }
   async load() {
-    const [a, b] = await Promise.all([fetch(`${this.land.dir}buildings.bin`).then(unzip), fetch(`${this.land.dir}trees.png`).then(r => r.blob()).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
+    const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
     readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();

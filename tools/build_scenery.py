@@ -5,15 +5,16 @@
     python tools/build_scenery.py LOWI [--cache DIR]
 
 Downloads (kept in the cache folder) and what they become:
-  Copernicus Sentinel-2 true colour, 10 m      field / near / mid / far .webp: 4 km at 1 m, 12 km at 3 m,
+  Copernicus Sentinel-2 true colour, 10 m      field / near / mid / far .avif: 4 km at 1 m, 12 km at 3 m,
                                                41 km at 10 m, 123 km at 60 m
-  Overture Maps (buildings, roads, airport)    drawn into field and near.webp; buildings.bin
+  Overture Maps (buildings, roads, airport)    drawn into field and near.avif; buildings.bin
   ESA WorldCover 2021, 10 m                    cover.png (water), trees.png (forest, town)
   Terrain Tiles on AWS                         height.bin
 Every picture is centred on the runway midpoint in the local frame of fly/js/geo.js, north up.
 """
 import argparse, concurrent.futures as cf, gzip, io, json, math, os, pickle, re, struct, sys
 import cv2, numpy as np, requests
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 R = 6371008.8
@@ -296,7 +297,9 @@ def bake(p, out):
 
     # one grade for all pictures: open the shadows, a little more colour
     def grade(x): f = np.clip(x.astype("f4") / 255 * 1.04, 0, 1) ** .86; g = f.mean(-1, keepdims=True); return (np.clip(g + (f - g) * 1.18, 0, 1) * 255 + .5).astype("u1")
-    for name, x in (("field", field_img), ("near", near_img), ("mid", mid), ("far", far)): cv2.imwrite(f"{out}/{name}.webp", grade(x)[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 74])
+    for name, x, q in (("field", field_img, 55), ("near", near_img, 52), ("mid", mid, 50), ("far", far, 55)):
+        im = Image.fromarray(grade(x)); im.save(f"{out}/{name}.avif", "AVIF", quality=q, speed=5)
+        if name != "far": im.resize((768, 768), Image.LANCZOS).save(f"{out}/{name}-quick.avif", "AVIF", quality=48, speed=5)      # shown first
     # cover.png: water far / near / mid; trees.png: forest and town near (12 m) / mid (40 m) in steps of 80, town lights
     no = cv2.dilate(hard, np.ones((3, 3))) > 90
     wat_near = np.where((wat | (wet_near > 90)) & (hard < 90), 255, 0).astype("u1")
