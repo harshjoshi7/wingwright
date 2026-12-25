@@ -77,6 +77,22 @@
     return { alphaL0, cmc4: Math.PI / 4 * (A2 - A1), A1, A2, t: af.t };
   }
 
+  /**
+   * Wing section chosen in the test lab. It replaces ac.naca, which stays the section the other inputs belong to:
+   * "name*18 Kulfan weights, _ between them*zero-lift angle [deg]*moment*thickness*profile drag over that of ac.naca".
+   * Returns { name, k, alphaL0 [rad], cmc4, t, drag }, or null when there is none.
+   */
+  const foils = {};
+  function parseFoil(s) {
+    if (!s) return null;
+    if (foils[s]) return foils[s];
+    const p = String(s).split('*'), k = (p[1] || '').split('_').map(Number), v = p.slice(2).map(Number);
+    if (p.length !== 6 || !/^[\p{L}\p{N} .,()+/-]{1,40}$/u.test(p[0]) || k.length !== 18 || !k.every((w) => Math.abs(w) <= 2)) return null;
+    if (!(Math.abs(v[0]) <= 15 && Math.abs(v[1]) <= 0.4 && v[2] >= 0.04 && v[2] <= 0.3 && v[3] >= 0.2 && v[3] <= 5)) return null;
+    return (foils[s] = { name: p[0], k, alphaL0: v[0] * DEG, cmc4: v[1], t: v[2], drag: v[3] });
+  }
+  const thickness = (ac) => (parseFoil(ac.foil) || parseNaca(ac.naca)).t;
+
   // ------------------------------------------------------------ wing geometry
   /** Straight-tapered wing with an unswept quarter-chord line. */
   function wingGeometry(span, area, taper) {
@@ -219,13 +235,14 @@
     const M = V / atm.a;
     const t = parseNaca(ac.naca).t;
     const parts = [];
+    const foil = parseFoil(ac.foil);
     const comp = (name, swet, lref, FF, Q) => {
       const Re = effectiveRe(atm.rho, V, lref, atm.mu);
       const Cf = cfTurbulent(Re, M);
       parts.push({ name, swet, Re, Cf, FF, Q, DA: Cf * FF * Q * swet });
     };
     const sExp = Math.max(0.5 * ac.area, ac.area - geom.cr * ac.fusWidth);
-    comp('Wing', sExp * (1.977 + 0.52 * t), geom.mac, liftingSurfaceFF(t, M, 0.3), 1.0);
+    comp('Wing', sExp * (1.977 + 0.52 * t), geom.mac, liftingSurfaceFF(t, M, 0.3) * (foil ? foil.drag : 1), 1.0);
     comp('Fuselage', fuselageWetted(ac.fusLength, ac.fusWidth), ac.fusLength,
       1 + 60 / Math.pow(ac.fusLength / ac.fusWidth, 3) + ac.fusLength / ac.fusWidth / 400, 1.0);
     comp('Horizontal tail', ac.hArea * (1.977 + 0.52 * ac.hTc), ac.hArea / ac.hSpan,
@@ -424,14 +441,15 @@
    */
   function wingMass(ac) {
     const lb = ac.mtow / 0.45359237, nz = 1.5 * Math.min(3.8, 2.1 + 24000 / (lb + 10000));
-    const tc = Math.max(parseNaca(ac.naca).t, 0.01);
+    const tc = Math.max(thickness(ac), 0.01);
     return 0.45359237 * 0.036 * Math.pow(ac.area / 0.09290304, 0.758) * 1.02 * Math.pow(ac.span * ac.span / ac.area, 0.6) * 1.02 *
       Math.pow(ac.taper, 0.04) * Math.pow(100 * tc, -0.3) * Math.pow(nz * lb, 0.49);
   }
   /** Estimated wing mass change from the preset's own wing (ac.wingRef), 0 when switched off. The entered
-   *  empty mass already contains the original wing, so only the difference is added. */
+   *  empty mass already contains the original wing, so only the difference is added. ac.stK: mass of the
+   *  structure chosen in the test lab over that of the preset's structure, from the finite-element model. */
   function wingMassDelta(ac) {
-    return ac.wingWeight && ac.wingRef ? wingMass(ac) - wingMass(ac.wingRef) : 0;
+    return ac.wingWeight && ac.wingRef ? wingMass(ac) * (ac.stK || 1) - wingMass(ac.wingRef) : 0;
   }
 
   // -------------------------------------------------------- weight and balance
@@ -488,7 +506,7 @@
    */
   function buildModel(ac) {
     const geom = wingGeometry(ac.span, ac.area, ac.taper);
-    const af = thinAirfoil(ac.naca);
+    const af = parseFoil(ac.foil) || thinAirfoil(ac.naca);
     const llt = liftingLine({
       span: ac.span, area: ac.area, a0: ac.a0, alphaL0: af.alphaL0,
       twist: ac.washoutDeg * DEG,
@@ -1207,7 +1225,7 @@
 
   const API = {
     G0, R_AIR, GAMMA, T0, P0, RHO0, DEG,
-    isa, parseNaca, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
+    isa, parseNaca, parseFoil, thinAirfoil, wingGeometry, liftingLine, helmbold, cfTurbulent,
     effectiveRe, fuselageWetted, liftingSurfaceFF, parasiteDrag, pistonLapse, propeller,
     goldenMin, bisect, wingMass, weightBalance, buildModel, trimAt, elevatorTau, stabilityDerivatives, dynamicModes, charPoly, polyRoots, eigenvector, modeHistory, payloadRange, dragCoeff, levelPoint, envelopeAt, ceilings,
     rangeEndurance, analyse, solveLinear,

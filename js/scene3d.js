@@ -27,6 +27,12 @@ function nacaLoop(code, n) {
   return pts;
 }
 
+/** Outline of the wing section, chosen in the test lab or NACA 4-digit, in the order of nacaLoop. */
+function wingLoop(a, n) {
+  const foil = WW.parseFoil(a.foil);
+  return foil ? window.WWAirfoil.coords(foil.k, n).slice(0, -1) : nacaLoop(a.naca, n);
+}
+
 /** Lofted lifting surface through stations; vertical=true builds a fin. */
 function liftingSurface(loop, stations, vertical, colors) {
   const P = loop.length, pos = [], col = [], idx = [];
@@ -286,7 +292,7 @@ function buildAircraft(a, res, opts) {
     m.scale.set(0.1 * sw, 0.07 * sw, 0.03); m.position.set(sd * 0.21 * sw, 0.02 * sw, Z(0.40)); grp.add(m);
   });
 
-  // wing (NACA section, linear taper and washout from the inputs) with optional lift colouring
+  // wing (its section, linear taper and washout from the inputs) with optional lift colouring
   const NS = 48, wingStations = [], colors = [];
   const llt = res.model.llt;
   const alpha = opts.liftMode === 'alpha' ? opts.liftAlpha : opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
@@ -304,10 +310,11 @@ function buildAircraft(a, res, opts) {
     colors.push(ramp(llt.sectionCl(alpha, Math.min(st.eta, 0.98)) / a.clmax));
   }
   const lift = opts.liftMode !== 'off';
-  add(new THREE.Mesh(liftingSurface(nacaLoop(a.naca, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat));
+  add(new THREE.Mesh(liftingSurface(wingLoop(a, 40), wingStations, false, lift ? colors : null), lift ? liftMat : surfMat));
   // flap / aileron hinge lines on the upper surface
-  const af = WW.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 };
+  const af = WW.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 }, foil = WW.parseFoil(a.foil);
   const upper = (u) => {
+    if (foil) return window.WWAirfoil.surface(foil.k, u, 1);
     const { m, p, t } = af;
     const yc = m === 0 ? 0 : u < p ? m / (p * p) * (2 * p * u - u * u) : m / ((1 - p) * (1 - p)) * ((1 - 2 * p) + 2 * p * u - u * u);
     return yc + 5 * t * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
@@ -478,7 +485,7 @@ export function createScene(container, labelLayer) {
 
   // hooks for the hangar (hangar.js): stage = false hides the bench floor, flight moves the aircraft through a world
   const frameHooks = [];
-  let stage = true, flight = null, propRate = 0.35;
+  let stage = true, flight = null, propRate = 0.35, paused = false;
   let craft = null, ghost = null, markers = null, current = null, rig = null, pose = null, cgPt = new THREE.Vector3();
   const opts = { liftMode: 'cruise', ghost: true, markers: true };
   const labels = {};
@@ -614,7 +621,7 @@ export function createScene(container, labelLayer) {
     if (craft && !reduce) craft.prop.rotation.z += propRate;
     if (craft) craft.prop.children[craft.prop.children.length - 1].visible = propRate > 0;   // the disc only when it turns
     frameHooks.forEach((f) => f(now));
-    renderer.render(scene, camera);
+    if (!paused) renderer.render(scene, camera);
     const w = container.clientWidth, h = container.clientHeight;
     for (const k in labels) {
       const L = labels[k];
@@ -635,6 +642,8 @@ export function createScene(container, labelLayer) {
     /** Place the aircraft in a world: metres fwd, up, right; radians theta, phi, psi. null = parked. */
     setFlight(f) { flight = f; applyPose(); },
     setPropRate(r) { propRate = r; },
+    /** Stop drawing while something covers the whole view. */
+    setPaused(on) { paused = on; },
     get craft() { return craft; }, get rig() { return rig; }, get cg() { return cgPt; },
   };
 }

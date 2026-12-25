@@ -103,6 +103,7 @@
   // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).
   Object.values(PRESETS).forEach((p) => {
     p.wingWeight = 1;
+    p.foil = ''; p.stK = 1;      // set in the test lab: another wing section, another wing structure
     p.wingRef = { span: p.span, area: p.area, taper: p.taper, naca: p.naca, mtow: p.mtow };
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = PRESETS;

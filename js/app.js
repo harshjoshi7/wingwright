@@ -84,6 +84,15 @@ import { createScene } from './scene3d.js?v=20261225a';
     ] },
   ];
   const FIELDS = GROUPS.flatMap((g) => g.fields);
+  // set in the test lab (lab.js); saved, shared and undone like the inputs above
+  const LAB_FIELDS = [
+    { k: 'foil', label: 'Wing section from the test lab', text: true, ok: (v) => v === '' || !!W.parseFoil(v), show: (v) => (v ? W.parseFoil(v).name : 'none') },
+    { k: 'stMat', label: 'Wing structure: material', text: true, ok: (v) => Object.keys(window.WWStructure.MATERIALS).includes(v), show: (v) => window.WWStructure.MATERIALS[v].name },
+    { k: 'stSkin', label: 'Wing structure: skin thickness', unit: 'mm', min: 0.3, max: 6 }, { k: 'stWeb', label: 'Wing structure: spar web thickness', unit: 'mm', min: 0.3, max: 8 },
+    { k: 'stCap', label: 'Wing structure: front spar cap area', unit: 'mm²', min: 20, max: 8000 }, { k: 'stStr', label: 'Wing structure: stringers a side', unit: '', min: 0, max: 12 },
+    { k: 'stStrA', label: 'Wing structure: stringer area', unit: 'mm²', min: 0, max: 400 }, { k: 'stRib', label: 'Wing structure: rib spacing', unit: 'm', min: 0.1, max: 2 },
+    { k: 'stStrut', label: 'Wing structure: strut area', unit: 'mm²', min: 50, max: 6000 }, { k: 'stK', label: 'Wing structure: mass over the original', unit: '', min: 0.2, max: 8 },
+  ];
 
   // ------------------------------------------------------------------ state
   const firstKey = Object.keys(PRESETS)[0];
@@ -95,7 +104,7 @@ import { createScene } from './scene3d.js?v=20261225a';
 
   function clone(o) { const c = { ...o }; delete c.name; delete c.note; return c; }
   function fmtNum(v, d) { return Number.isFinite(v) ? v.toFixed(d) : '—'; }
-  function display(f, v) { return f.bool ? (v ? 'on' : 'off') : f.text ? v : +(v / (f.scale || 1)).toFixed(6); }
+  function display(f, v) { return f.show ? f.show(v) : f.bool ? (v ? 'on' : 'off') : f.text ? v : +(v / (f.scale || 1)).toFixed(6); }
 
   // ------------------------------------------------------------- build form
   const form = document.getElementById('mods');
@@ -148,8 +157,8 @@ import { createScene } from './scene3d.js?v=20261225a';
     if (f.text) {
       const ok = W.parseNaca(inp.value) !== null;
       inp.classList.toggle('invalid', !ok);
-      if (ok) { current[f.k] = inp.value.trim(); updateMeta(f.k); schedule(); }
-      else if (commit) { inp.value = current[f.k]; inp.classList.remove('invalid'); }
+      if (ok) { current[f.k] = inp.value.trim(); current.foil = ''; updateMeta(f.k); schedule(); }
+      else if (commit) { inp.value = shown(f); inp.classList.remove('invalid'); }
       return;
     }
     const raw = parseFloat(inp.value);
@@ -177,12 +186,15 @@ import { createScene } from './scene3d.js?v=20261225a';
       : '+' + display(f, c);
   }
 
+  /** Text of an input box. A wing section from the test lab shows by its name until a NACA code replaces it. */
+  const shown = (f) => (f.k === 'naca' && current.foil ? W.parseFoil(current.foil).name : display(f, current[f.k]));
+
   function syncInputs() {
     presetSel.value = presetKey;
     document.getElementById('preset-note').textContent = PRESETS[presetKey].note;
     FIELDS.forEach((f) => {
       const { inp } = inputs[f.k];
-      if (f.bool) inp.checked = !!current[f.k]; else inp.value = display(f, current[f.k]);
+      if (f.bool) inp.checked = !!current[f.k]; else inp.value = shown(f);
       if (inputs[f.k].rng) inputs[f.k].rng.value = display(f, current[f.k]);
       inp.classList.remove('invalid');
       updateMeta(f.k);
@@ -1089,12 +1101,12 @@ import { createScene } from './scene3d.js?v=20261225a';
   // --------------------------------------------- sharing, files, history, report
   const share = (function () {
     const $ = (id) => document.getElementById(id);
-    const fieldByK = Object.fromEntries(FIELDS.map((f) => [f.k, f]));
+    const ALL = FIELDS.concat(LAB_FIELDS), fieldByK = Object.fromEntries(ALL.map((f) => [f.k, f]));
     let lastRes = null;
     function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); }
     function valid(k, v) {
       const f = fieldByK[k]; if (!f) return false;
-      if (f.text) return typeof v === 'string' && W.parseNaca(v) !== null;
+      if (f.text) return typeof v === 'string' && (f.ok ? f.ok(v) : W.parseNaca(v) !== null);
       if (f.bool) return v === 0 || v === 1;
       if (typeof v !== 'number' || !Number.isFinite(v)) return false;
       const d = v / (f.scale || 1); return d >= f.min - 1e-9 && d <= f.max + 1e-9;
@@ -1110,7 +1122,7 @@ import { createScene } from './scene3d.js?v=20261225a';
       return { out, skipped };
     }
     const differs = (f, x, y) => (f.text ? x !== y : Math.abs(x - y) > 1e-9 * Math.max(1, Math.abs(y)));
-    const diff = (a, ref) => { const d = {}; FIELDS.forEach((f) => { if (differs(f, a[f.k], ref[f.k])) d[f.k] = a[f.k]; }); return d; };
+    const diff = (a, ref) => { const d = {}; ALL.forEach((f) => { if (differs(f, a[f.k], ref[f.k])) d[f.k] = a[f.k]; }); return d; };
     const snap = () => ({ p: presetKey, b: clone(baseline), c: clone(current) });
     function apply(st) {
       presetKey = st.p; baseline = clone(st.b); current = clone(st.c); baseResult = null;

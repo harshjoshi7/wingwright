@@ -195,7 +195,7 @@
       '  fuselages:',
       `    - {name: fuselage_main, diameter_m: ${num(1.2 * ac.fusWidth)}, length_m: ${num(ac.fusLength)}, nose_position_m: ${xyz(0, 0, 0)}}`,
       '  lifting_surfaces:',
-      ...surface('main_wing', 'wing', ac.area, ac.span, ac.taper, g.cr, ac.xWing - 0.25 * g.cr, zW, ac.dihedralDeg || 0, ac.incidenceDeg, ac.naca, false,
+      ...surface('main_wing', 'wing', ac.area, ac.span, ac.taper, g.cr, ac.xWing - 0.25 * g.cr, zW, ac.dihedralDeg || 0, ac.incidenceDeg, nearestNaca(W, ac), false,
         { name: 'main_wing_aileron', type: 'aileron', chord_fraction: AIL_CHORD, eta_start: AIL_ETA[0], eta_end: AIL_ETA[1] }, ac.washoutDeg),
       ...surface('HTP', 'horizontal_stabilizer', ac.hArea, ac.hSpan, cth / crh, crh, xT - 0.25 * crh, zT, 0, ac.tailIncDeg || 0, '0009', false,
         { name: 'HTP_elevator', type: 'elevator', chord_fraction: ac.elevChord, eta_start: 0.05, eta_end: 1 }, 0),
@@ -240,6 +240,14 @@
       '',
     ];
     return { text: lines.join('\n'), model: L };
+  }
+
+  /** The format takes NACA 4-digit codes only: for a section from the test lab, the code with its camber and thickness. */
+  function nearestNaca(W, ac) {
+    const foil = W.parseFoil(ac.foil); if (!foil) return ac.naca;
+    const AF = root.WWAirfoil || require('./airfoil.js');
+    const m = AF.measure(foil.k), c = Math.min(9, Math.max(0, Math.round(100 * m.c)));
+    return '' + c + (c ? Math.min(9, Math.max(1, Math.round(10 * m.xc))) : 0) + String(Math.round(100 * m.t)).padStart(2, '0');
   }
 
   function surface(name, role, area, span, taper, cr, xLE, z, dih, inc, naca, vertical, cs, twist) {

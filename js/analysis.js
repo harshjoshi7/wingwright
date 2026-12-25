@@ -10,7 +10,7 @@
 
   /** Kulfan weights of the wing section. */
   const shapes = {};
-  const sectionOf = (ac) => (ac.sec ? ac.sec.k : shapes[ac.naca] || (shapes[ac.naca] = AF.naca(ac.naca)));
+  const sectionOf = (ac) => (ac.foil ? W.parseFoil(ac.foil).k : shapes[ac.naca] || (shapes[ac.naca] = AF.naca(ac.naca)));
 
   /** Lattice at cruise Mach number about the take-off centre of gravity. r = W.analyse(ac). */
   function lattice(ac, r, o) { return L.ofAircraft(ac, r.model.geom, r.model.wb.to.x, AF, sectionOf(ac), Object.assign({ mach: r.cruise.mach }, o)); }

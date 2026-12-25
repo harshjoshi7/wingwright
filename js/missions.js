@@ -18,12 +18,15 @@
     span: 9, area: 8, taper: 60, washoutDeg: 5, xWing: 70, hArea: 12, hSpan: 6, hArm: 25,
     vArea: 14, vHeight: 6, propDiam: 40, propPitch: 25,
   };
-  const HOURS_PER_KG_TANK = 0.06;
+  const HOURS_PER_KG_TANK = 0.06, HOURS_SECTION = 25, HOURS_STRUCTURE = 15;      // from the test lab: another wing section, another wing structure
+  const STRUCTURE = ['stMat', 'stSkin', 'stWeb', 'stCap', 'stStr', 'stStrA', 'stRib', 'stStrut'];
 
   /** Hours spent turning design `from` into design `to`. */
   function hours(from, to) {
     let h = 0;
     for (const k in HOURS) h += HOURS[k] * Math.abs((to[k] || 0) - (from[k] || 0));
+    if ((to.foil || '') !== (from.foil || '')) h += HOURS_SECTION;
+    if (STRUCTURE.some((k) => to[k] !== from[k])) h += HOURS_STRUCTURE;
     return h + HOURS_PER_KG_TANK * Math.max(0, to.fuelCap - from.fuelCap);
   }
 
