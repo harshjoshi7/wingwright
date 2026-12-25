@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wingwright flight simulator</title>
-<meta name="description" content="Fly your own design, a C-101 jet or a Navion over real terrain in the browser, by hand or on autopilot.">
+<meta name="description" content="Fly your own design or one of eleven ready aircraft, from a Piper Cub to an F-16, over real terrain in the browser, by hand or on autopilot.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Wingwright flight simulator">
-<meta property="og:description" content="Fly your own design, a C-101 jet or a Navion over real terrain in the browser, by hand or on autopilot.">
+<meta property="og:description" content="Fly your own design or one of eleven ready aircraft, from a Piper Cub to an F-16, over real terrain in the browser, by hand or on autopilot.">
 <meta property="og:url" content="https://harshjoshi7.github.io/wingwright/fly/">
 <meta property="og:image" content="https://harshjoshi7.github.io/wingwright/fly/preview.jpg">
 <meta property="og:image:width" content="1200">
@@ -56,7 +56,7 @@
     <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
     <div id="counters"></div>
     <div id="strip">
-      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" data-key="R" title="Start on the runway (R)">On the runway</button><button id="btnApproach" data-key="Y" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button><button id="btnCruise" data-cruise data-key="U" title="Start at the cruise height and speed of this aircraft (U)" hidden>At cruise</button></div>
+      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" data-key="R" title="Start again (R)">On the runway</button><button id="btnApproach" data-key="Y" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button><button id="btnCruise" data-cruise data-key="U" title="Start at the cruise height and speed of this aircraft (U)" hidden>At cruise</button></div>
       <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" data-key="Z" title="Autopilot on or off (Z)">Autopilot</button><button id="btnFlaps" data-key="F" title="Flaps down one step (F), up with Shift+F" hidden>Flaps up</button><button id="btnGear" data-key="G" title="Landing gear up or down (G)" hidden>Gear down</button><button id="btnAirbrake" data-key="X" title="Speed brake in or out (X)" aria-pressed="false" hidden>Speed brake</button><button id="btnAssist" data-key="T" title="Steering help on or off (T)">Assist on</button><button id="btnSound" data-key="N" title="Sound on or off (N)" aria-pressed="true">Sound on</button><button id="btnCam" data-key="C" title="Next camera (C)">View</button><button id="btnPause" class="key-only" data-key="P" title="Pause or continue (P)">Pause</button><button id="btnAll" class="key-only" data-key="H" title="Every key and what it does (H)">All keys</button><button id="btnKeys" class="key-only" data-key="K" title="Show or hide the controls on the screen (K)" aria-pressed="true">Controls</button><button id="btnMore">Settings</button></div>
     </div>
   </div>
@@ -76,7 +76,7 @@
 <div id="keys" class="flight-only" role="group" aria-label="Controls to hold down. They light up while they act">
   <button type="button" data-hold="KeyQ"><b>Q</b><span>Rudder left</span></button><button type="button" data-hold="ArrowUp"><b>&uarr;</b><span>Nose down</span></button><button type="button" data-hold="KeyE"><b>E</b><span>Rudder right</span></button>
   <button type="button" data-hold="ArrowLeft"><b>&larr;</b><span>Roll left</span></button><button type="button" data-hold="ArrowDown"><b>&darr;</b><span>Nose up</span></button><button type="button" data-hold="ArrowRight"><b>&rarr;</b><span>Roll right</span></button>
-  <button type="button" data-hold="NumpadSubtract"><b>&minus;</b><span>Less power</span></button><p id="kPower"><i></i><b></b><span>Power</span></p><button type="button" data-hold="NumpadAdd"><b>+</b><span>More power</span></button>
+  <button type="button" class="power" data-hold="NumpadSubtract"><b>&minus;</b><span>Less power</span></button><p id="kPower" class="power"><i></i><b></b><span>Power</span></p><button type="button" class="power" data-hold="NumpadAdd"><b>+</b><span>More power</span></button>
   <button type="button" data-hold="Space" id="kBrake" class="wide"><b>Space</b><span>Wheel brakes</span></button>
 </div>
 <div id="acts" class="flight-only" role="group" aria-label="Controls to press once"></div>
@@ -87,13 +87,14 @@
 <div id="menu">
   <section id="mFly"><h1 id="mTitle">Take the Navion up</h1>
     <div class="line"><p id="mIntro">It flies on published stability data for the real aircraft, over real terrain. Go now, or scroll to choose where and when.</p><button class="go" data-start="air">Fly now</button></div>
-    <p class="pick"><a class="navion-only" href="./#aircraft=c101">Fly the C-101 jet instead</a><a class="design-only" href="./">Fly the Navion instead</a><a href="../">Design your own</a></p></section>
+    <p class="pick"><a href="#mPlane" id="toPlanes">Choose another aircraft</a><a href="../">Design your own</a></p></section>
+  <section id="mPlane"><div class="line"><h2>Pick your aircraft</h2><div class="turn"><button id="lineBack" aria-label="Show the aircraft before these">&larr;</button><button id="lineOn" aria-label="Show more aircraft">&rarr;</button></div></div><nav id="line" aria-label="Aircraft"></nav></section>
   <section id="mPlace"><div class="line"><h2>Where to?</h2><p id="mNote" role="status"></p></div><div class="tiles" id="mTiles" role="group" aria-label="Airport"></div></section>
   <section id="mSky"><h2>Set the sky</h2>
     <div id="dayline"><label for="clock">Local solar time<output id="clockOut" for="clock"></output></label><input id="clock" type="range" min="4" max="21" step="0.05"></div>
     <div class="air" role="group" aria-label="Weather"><button data-air="0.2,0,0,0">Calm and clear</button><button data-air="0.35,6,0.3333,10">Light breeze</button><button data-air="0.35,12,0.3333,70">Crosswind</button><button data-air="0.7,14,0.6666,30">Bumpy</button><button data-air="1,22,1,40">Rough</button></div></section>
   <section id="mStart"><h2>Your aircraft is ready</h2>
-    <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b>Take off</b><span>Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button><button data-start="cruise" data-cruise hidden><svg viewBox="0 0 54 54"><path d="M4 20H50"/></svg><b>Cruise</b><span>Start at the height and speed this aircraft is made for</span></button></div>
+    <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b id="mRun">Take off</b><span id="mRunNote">Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button><button data-start="cruise" data-cruise hidden><svg viewBox="0 0 54 54"><path d="M4 20H50"/></svg><b>Cruise</b><span>Start at the height and speed this aircraft is made for</span></button></div>
     <p id="mKeys"></p></section>
 </div>
 <aside id="panel" class="collapsed" aria-label="Settings">
@@ -107,10 +108,11 @@
     <button class="b" id="btnBreak" hidden>Try to break the wing</button>
     <div class="note">Roll: from rest to lift-off. Stall: close the throttle and raise the nose slowly. Climb and top speed: full throttle, wings level, held for 10 s. Use calm air (wind and turbulence at zero). Flaps up. Predictions are for this airport's elevation until you fly the test, then for the height you flew it at.</div>
     <div class="note own-only">Both columns use Wingwright's aerodynamic estimates, so a match means the design flies as calculated, not that a real one would.</div>
-    <div class="note ready-only">Size, thrust, top speed, stall speeds and load limits are published figures. Stability and wing strength come from Wingwright's panel and finite-element models of the aircraft. Some inputs are estimates, so expect a believable trainer, not an exact one. <a href="https://github.com/flt-acdesign/OpenC101">3D model: OpenC101</a>, <a href="aircraft/c101/README.md">licence and sources</a>.</div>
-    <div class="row" style="margin-top:8px"><a class="b own-only" id="editLink" href="../">Edit in Wingwright</a><a class="b own-only" href="./#aircraft=c101">Fly the C-101 jet</a><a class="b" href="./">Fly the Navion</a></div>
+    <div class="note ready-only">Size, thrust, top speed, stall speeds and load limits are published figures. Stability and wing strength come from Wingwright's panel and finite-element models of the aircraft. Some inputs are estimates, so expect a believable aircraft, not an exact one. <a id="credit">3D model: authors, licence and sources</a>.</div>
+    <div class="row" style="margin-top:8px"><a class="b own-only" id="editLink" href="../">Edit in Wingwright</a><button class="b" data-planes>Choose another aircraft</button></div>
   </div>
-  <div class="note navion-only">To fly your own aircraft, design it in <a data-wingwright href="../">Wingwright</a> and press Fly this design. Or fly the <a href="./#aircraft=c101">C-101 jet</a>.</div>
+  <div class="note navion-only">To fly your own aircraft, design it in <a data-wingwright href="../">Wingwright</a> and press Fly this design. </div>
+  <div class="row navion-only"><button class="b" data-planes>Choose another aircraft</button></div>
   <label for="airport">Airport</label>
   <select id="airport" aria-label="Airport"></select>
   <div class="note" id="apnote"></div>
@@ -172,7 +174,7 @@
       <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Elevator trim nose up / nose down</td></tr>
       <tr><td><kbd>Space</kbd> / <kbd>B</kbd></td><td>Wheel brakes, for as long as you hold it. They work on the ground only</td></tr>
       <tr><td><kbd>G</kbd></td><td>Landing gear up / down (airborne only)</td></tr>
-      <tr class="ready-only"><td><kbd>X</kbd></td><td>Speed brake in / out: a panel under the fuselage that slows the jet in the air</td></tr>
+      <tr class="brake-only"><td><kbd>X</kbd></td><td>Speed brake in / out. It slows the aircraft in the air or steepens the way down</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
       <tr><td><kbd>N</kbd></td><td>Sound on/off</td></tr>
       <tr class="key-row"><td><kbd>K</kbd></td><td>Show or hide the controls at the sides of the screen</td></tr>

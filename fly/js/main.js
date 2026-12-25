@@ -8,6 +8,7 @@ import { Runway } from "./runway.js";
 import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
+import { HANGAR } from "./ready.js";
 import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
@@ -33,7 +34,9 @@ try {
 catch (e) { design = null; designError = e.message; }
 const flightTest = design ? new FlightTest(design.predict) : null;
 addEventListener("hashchange", () => { if (/^#(design|aircraft)=/.test(location.hash) || design) location.reload(); });
-const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), design.jet ? 420 : 220] : AP_TARGET.spd;
+const VNE = design?.strength ? 0.9 * Math.min(design.strength.vd, design.strength.vf || Infinity) : Infinity;                             // never exceed, on the dial [m/s]
+const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), Math.min(design.jet || design.kind === "warbird" ? 420 : 220, ready ? Math.floor(0.092 * VNE / KT) * 10 : Infinity)] : AP_TARGET.spd;
+const mine = HANGAR.find(a => a.key === (ready ? design?.model : design ? null : "")) || (design ? null : HANGAR.at(-1)), glider = design?.kind === "glider";     // the one being flown, if it is a ready one
 
 // ------------------------------------------------------------------ renderer and scene
 let renderer;
@@ -60,7 +63,7 @@ const blob = rgb => { const c = document.createElement("canvas"); c.width = c.he
 const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
-const hud = new Hud($("hud"), $("dials")), sound = new Sound(!!design?.jet);
+const hud = new Hud($("hud"), $("dials")), sound = new Sound(design?.kind);
 const input = new PilotInput(renderer.domElement); input.lever = design?.lever ?? 1;
 const drawTouch = bindTouchControls(input, $("touch"));
 const drawKeys = bindKeys(input, $("keys")), sideKeys = ["btnFlaps", "btnGear", "btnAirbrake", "btnAssist", "apAP", "btnCam", "btnSound", "btnPause", "btnAll"].map($);
@@ -82,7 +85,7 @@ function layout() {
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
 placeKeys(); try { document.body.classList.toggle("nokeys", localStorage.getItem("sixdof-keys") === "0"); } catch { /* shown */ } $("btnKeys").setAttribute("aria-pressed", !document.body.classList.contains("nokeys"));
-if (design) { hud.vMax = Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = design.jet ? 6000 : 3000; }
+if (design) { hud.vMax = ready ? Math.ceil(1.1 * VNE / KT / 20) * 20 : Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = design.jet ? 6000 : 3000; }
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
@@ -110,13 +113,14 @@ function setAirport(i) {
 
 const rwyName = () => (S.end === 0 ? S.place.le.id : S.place.he.id);
 function resetOnRunway() {
+  if (glider) { S.startReleased(input); return afterReset("Released from the tow", `600 m above runway ${rwyName()}. ${Math.round(design.cruise.V / KT)} kt glides farthest. Turn back to the runway with about 250 m left, and use the speed brake to come down`); }
   S.startOnRunway(input);
   const V = design ? Math.round(design.vRotate / KT) : 55;
   afterReset("Ready for take-off", `Runway ${rwyName()}: ${hud.touch ? "full throttle, then drag the stick down" : "hold + for full throttle, then hold S or the down arrow"} at ${V} kt`);
 }
 function resetOnApproach() {
   S.startOnApproach(input);
-  afterReset("3 mile final, runway " + rwyName(), "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
+  afterReset("3 mile final, runway " + rwyName(), glider ? "On the glide path. Press X for the speed brake: out when too high, in when too low. Lights on the left: two white, two red" : "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
 }
 function resetAtCruise() {
   if (!design?.cruise) return;
@@ -149,7 +153,7 @@ $("airport").onchange = e => setAirport(+e.target.value);
 $("end").onchange = e => { S.end = +e.target.value; turnWind(); applyWind(); resetOnRunway(); };
 $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
-document.querySelectorAll("[data-cruise]").forEach(b => { b.hidden = !design?.cruise; }); $("btnCruise").onclick = () => resetAtCruise();
+document.querySelectorAll("[data-cruise]").forEach(b => { b.hidden = !design?.cruise || glider; }); $("btnCruise").onclick = () => resetAtCruise();
 $("btnBreak").hidden = !design?.strength; $("btnBreak").onclick = () => { resetOnWingTest(); if (innerWidth < 1100) settings(false); };
 function applySky() {
   const hr = +$("time").value;
@@ -481,12 +485,12 @@ function placeNote() {
   [...$("mTiles").children].forEach((b, i) => { const n = store.get(bestKey(AIRPORTS[i].icao)); b.lastChild.textContent = n ? `Best landing ${n}` : ""; });
   $("mNote").textContent = `Runway ${S.place.le.id}/${S.place.he.id}: ${Math.round(S.strip.L).toLocaleString("en-GB")} m long, ${Math.round(S.strip.hA).toLocaleString("en-GB")} m above the sea.`;
 }
-function showOff() { resetOnApproach(); $("apAPR").click(); S.message = null; }              // an approach flown by the autopilot
+function showOff() { if (glider) resetOnRunway(); else { resetOnApproach(); $("apAPR").click(); } S.message = null; }              // an approach flown by the autopilot
 function clock(v) { $("time").value = v; $("time").dispatchEvent(new Event("input")); $("clock").value = v; $("clockOut").value = $("timeLbl").textContent; }
 $("clock").oninput = e => { menu.own = true; clock(+e.target.value); };
 function openMenu() {
   menu.on = true; menu.at = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
-  $("mKeys").textContent = hud.touch ? "The stick is on the right, the throttle on the left." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
+  $("mKeys").textContent = hud.touch ? glider ? "The stick is on the right." : "The stick is on the right, the throttle on the left." : glider ? "Arrow keys steer, X works the speed brake. Press H for the rest." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
   menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
@@ -497,13 +501,14 @@ pages.addEventListener("keydown", e => e.stopPropagation());                    
 let grab = null;
 pages.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && !e.target.closest("button, input, label")) grab = e.clientX; });
 addEventListener("pointermove", e => { if (grab !== null) { menu.turn -= (e.clientX - grab) * 0.005; grab = e.clientX; } }); addEventListener("pointerup", () => { grab = null; });
-const SHOTS = [[2.5, 0.10, 15, 0.16], [0.75, 0.13, 42, 0.12], [-0.45, -0.04, 19, 0.2], [-2.3, 0.16, 13, 0.16]];   // around the nose, up, distance, how far above the middle of the picture
+const SIZE = design ? Math.max(0.8, Math.hypot(design.geom.b, design.geom.L) / 16.2) : 1;                                                    // the pictures below are for an aircraft as large as the C-101
+const SHOTS = [[2.5, 0.10, 15, 0.16], [2.15, -0.02, 27, 0.29], [0.75, 0.13, 42, 0.12], [-0.45, -0.04, 19, 0.2], [-2.3, 0.16, 13, 0.16]];   // around the nose, up, distance, how far above the middle of the picture
 function menuCamera(dt) {
   const want = pages.scrollTop / Math.max(1, pages.clientHeight), last = SHOTS.length - 1; menu.at = still ? want : menu.at + (want - menu.at) * (1 - Math.exp(-dt * 5)); if (!still) menu.turn += dt * 0.025;
-  if (S.crashed || S.autolandDone || S.t > 400) showOff();
+  if (S.crashed || S.autolandDone || S.t > (glider ? 200 : 400)) showOff();
   if (!menu.own && (!design || ready)) { const v = +(8.7 + 2.6 * Math.min(1, menu.at / 2)).toFixed(1); if (v !== +$("time").value) clock(v); }
   const f = Math.min(last - 1e-6, Math.max(0, menu.at)), i = Math.floor(f), t = (f - i) ** 2 * (3 - 2 * (f - i)), [az, el, d0, up] = SHOTS[i].map((a, k) => a + (SHOTS[i + 1][k] - a) * t);
-  const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, d = d0 * Math.max(1, 1.15 / camera.aspect);
+  const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
   camera.position.set(p.x + Math.sin(psi) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.cos(psi) * Math.cos(el) * d);
   const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x); camera.position.y = Math.max(camera.position.y, gh + 1.2);
   camera.lookAt(p); camera.rotateX(-up * (camera.aspect < 0.8 ? 1.7 : 1) * camera.fov * D2R);
@@ -611,7 +616,7 @@ function frame(now) {
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;
   const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
-  const Vlim = S.vStall(), wing = design?.strength, vne = wing && 0.9 * Math.min(wing.vd, wing.vf || Infinity), Veas = dial(a.diag.V);      // speeds as on the dial
+  const Vlim = S.vStall(), wing = design?.strength, vne = wing && VNE, Veas = dial(a.diag.V);      // speeds as on the dial
   const strain = !wing || S.env.lost || S.contacts.length ? null : S.shake ? "FLUTTER: slow down now" : S.load > wing.limit[0] || S.load < wing.limit[1] ? `${S.load.toFixed(1)} g: past the design limit of ${wing.limit[S.load > 0 ? 0 : 1].toFixed(1)} g` : Veas > vne ? "Faster than this design is made for: slow down" : null;
   const ils = S.strip.aimPoint(S.end), away = Math.hypot(ils.N - S.x[0], ils.E - S.x[1]), bearing = Math.atan2(ils.E - S.x[1], ils.N - S.x[0]), course = rwyCourse();
   const shown = {
@@ -640,12 +645,27 @@ function frame(now) {
 document.querySelectorAll("[data-wingwright]").forEach(a => { a.href = WINGWRIGHT; });
 if (design) {
   document.body.classList.add("design"); document.title = `${design.name} · 6-DOF flight simulator`;
-  $("acName").textContent = design.name; $("acSub").textContent = ready ? "A real jet trainer, flown on published data and Wingwright's own analysis" : "Your Wingwright design, flown in real time";
+  $("acName").textContent = design.name; $("acSub").textContent = ready ? `${mine.role}, flown on published data and Wingwright's own analysis` : "Your Wingwright design, flown in real time";
   $("editLink").href = design.editUrl; $("helpTitle").textContent = "Flying your design";
   $("selSpd").min = AP_SPD[0]; $("selSpd").max = AP_SPD[1];
   if (!design.retract) S.fixedGear = true; gearButton();
-  if (ready) { document.body.classList.add("ready"); $("mTitle").textContent = "Take the C\u2011101 jet up"; $("mIntro").textContent = "A two-seat Spanish trainer with one turbofan and 370 knots at sea level. Its cockpit instruments work. Go now, or scroll to choose where and when."; $("helpTitle").textContent = "Flying the C-101"; $("cardFrom").textContent = "Calculated"; }
+  if (ready) { document.body.classList.add("ready"); $("cardFrom").textContent = "Calculated"; $("credit").href = `aircraft/${design.model}/README.md`; }
+  document.body.classList.toggle("braked", design.airbrake); document.body.classList.toggle("glider", glider);
+  if (glider) { $("btnRunway").textContent = "After the tow"; $("mRun").textContent = "Start after the tow"; $("mRunNote").textContent = "600 m above the runway, without an engine"; }
 }
+if (mine) { $("mTitle").textContent = `Take the ${mine.short} up`; $("mIntro").textContent = `${mine.text} Go now, or scroll to choose where and when.`; $("helpTitle").textContent = `Flying the ${mine.short}`; }
+else { $("mTitle").textContent = "Take your design up"; $("mIntro").textContent = "It flies on the stability, drag and structure that Wingwright worked out for it."; }
+// the line of aircraft in the menu
+for (const a of HANGAR) {
+  const e = document.createElement("a"); e.href = a.key ? `./#aircraft=${a.key}` : "./"; if (a === mine) e.setAttribute("aria-current", "true");
+  e.innerHTML = `<img src="aircraft/pictures/${a.key || "navion"}.webp" width="640" height="400" alt="" loading="lazy" draggable="false"><b></b><span></span><dl><div><dt>Top speed</dt><dd></dd></div><div><dt>Wingspan</dt><dd></dd></div><div><dt>Weight</dt><dd></dd></div></dl>`;
+  e.children[1].textContent = a.name; e.children[2].textContent = a === mine ? "You are flying this one" : a.role; e.querySelectorAll("dd").forEach((d, i) => { d.textContent = a.facts[i]; }); $("line").append(e);
+  e.onclick = ev => { if (a === mine) { ev.preventDefault(); pages.scrollTo({ top: 0 }); } else if (!a.key && location.hash) { ev.preventDefault(); history.pushState(null, "", location.pathname + location.search); location.reload(); } };
+}
+const slide = d => $("line").scrollBy({ left: d * $("line").clientWidth * 0.8, behavior: still ? "auto" : "smooth" }), ends = () => { const l = $("line"); $("lineBack").disabled = l.scrollLeft < 4; $("lineOn").disabled = l.scrollLeft > l.scrollWidth - l.clientWidth - 4; };
+$("lineBack").onclick = () => slide(-1); $("lineOn").onclick = () => slide(1); $("line").addEventListener("scroll", ends, { passive: true }); addEventListener("resize", ends); ends();
+const toPlanes = () => { pages.scrollTo({ top: $("mPlane").offsetTop, behavior: still ? "auto" : "smooth" }); };
+$("toPlanes").onclick = e => { e.preventDefault(); toPlanes(); }; document.querySelectorAll("[data-planes]").forEach(b => { b.onclick = () => { openMenu(); toPlanes(); }; });
 if (design && !ready && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
 layout();
 // a click leaves no focus on the board, so the space bar stays the wheel brake
@@ -653,7 +673,7 @@ $("board").addEventListener("click", e => { if (e.detail) e.target.closest("butt
 weather(design ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
 setAirport(0);
 setCam("chase");
-if (design && !ready) fly("runway"); else openMenu();
+if (design && !ready) fly("runway"); else { openMenu(); if (location.search === "?choose") pages.scrollTop = $("mPlane").offsetTop; }
 if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };

@@ -1,22 +1,24 @@
 // Sound made in the browser, no recordings: engine, air, wheels, stall horn, tyre chirp. Starts with the first click
 // or key (browsers allow it only then).
+// The two low tones follow the blades passing by, the third the engine behind them: idle and full pitch [Hz], shape, pitch over theirs, loudness.
+const VOICES = { prop: [26, 80, "square", 0.5, 1], warbird: [38, 98, "sawtooth", 3.1, 1.25], turboprop: [76, 106, "sine", 24, 0.9], glider: [0, 0, "sine", 1, 0], jet: [0, 0, "sine", 1, 0] };
 export class Sound {
-  constructor(jet = false) { this.jet = jet; this.on = true; this.ctx = null; for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => this.wake(), { once: true }); }
+  constructor(kind = "prop") { this.kind = VOICES[kind] ? kind : "prop"; this.jet = kind === "jet"; this.on = true; this.ctx = null; for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => this.wake(), { once: true }); }
   wake() {
     const Ctx = window.AudioContext; if (this.ctx || !Ctx) return; const c = this.ctx = new Ctx();
     this.out = c.createGain(); this.out.gain.value = 0; const comp = c.createDynamicsCompressor(); this.out.connect(comp).connect(c.destination); this.fx = c.createGain(); this.fx.gain.value = 0.5; this.fx.connect(comp);       // bangs are heard after the engine has gone
     const len = 2 * c.sampleRate, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0); let b = 0; for (let i = 0; i < len; i++) { b = 0.96 * b + 0.28 * (Math.random() * 2 - 1); d[i] = b; } this.buf = buf;
     const hiss = (type, f, q) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.out); s.start(0, Math.random()); return { f: fl.frequency, g: g.gain }; };
     const tone = (type, f) => { const o = c.createOscillator(); o.type = type; o.frequency.value = f; const fl = c.createBiquadFilter(); fl.type = "lowpass"; fl.frequency.value = 400; const g = c.createGain(); g.gain.value = 0; o.connect(fl).connect(g).connect(this.out); o.start(); return { f: o.frequency, cut: fl.frequency, g: g.gain }; };
-    this.air = hiss("bandpass", 500, 0.6); this.roll = hiss("lowpass", 130, 0.7); this.gas = hiss("bandpass", 900, 0.5); this.a = tone("sawtooth", 60); this.b = tone("sawtooth", 61); this.c = tone(this.jet ? "sine" : "square", 30); this.horn = tone("square", 640); this.horn.cut.value = 2200;
+    this.air = hiss("bandpass", 500, 0.6); this.roll = hiss("lowpass", 130, 0.7); this.gas = hiss("bandpass", 900, 0.5); this.a = tone("sawtooth", 60); this.b = tone("sawtooth", 61); this.c = tone(VOICES[this.kind][2], 30); this.horn = tone("square", 640); this.horn.cut.value = 2200;
   }
   /** V airspeed [m/s], agl for nothing below ground, wheels: ground speed with wheels down or 0 */
   update({ throttle, V, wheels, stall, inside, silent }) {
     if (!this.ctx) return; const t = this.ctx.currentTime, set = (p, v, k = 0.08) => p.setTargetAtTime(v, t, k); set(this.out.gain, this.on && !silent ? 0.5 : 0, 0.15); this.spool = (this.spool ?? throttle) + (throttle - (this.spool ?? throttle)) * (this.jet ? 0.02 : 0.12);
     const p = this.spool, near = inside ? 0.75 : 1, cut = inside ? 0.6 : 1;
     if (this.jet) { set(this.a.g, 0); set(this.b.g, 0); set(this.c.f, 1400 + 2600 * p); set(this.c.cut, 6000 * cut); set(this.c.g, (0.012 + 0.02 * p) * near); set(this.gas.f, 260 + 900 * p); set(this.gas.g, (0.25 + 1.5 * p * p) * near); }
-    else { const f = (13 + 27 * Math.max(p, Math.min(0.5, V / 140))) * 2; set(this.a.f, f); set(this.b.f, f * 1.007 + 0.4); set(this.c.f, f / 2); for (const o of [this.a, this.b]) { set(o.cut, (180 + 900 * p) * cut); set(o.g, (0.06 + 0.13 * p) * near); } set(this.c.cut, 160 + 200 * p); set(this.c.g, (0.05 + 0.08 * p) * near); set(this.gas.f, 500 + 500 * p); set(this.gas.g, 0.25 * p * near); }
-    set(this.air.f, 280 + 9 * V); set(this.air.g, Math.min(0.9, (V / 95) ** 2) * (inside ? 0.8 : 0.45)); set(this.roll.g, Math.min(1.4, wheels / 28)); set(this.horn.g, stall ? 0.05 : 0, 0.02);
+    else { const [lo, hi, , up, loud] = VOICES[this.kind], f = lo + (hi - lo) * Math.max(p, Math.min(0.5, V / 140)), thin = this.kind === "turboprop" ? 0.12 : 1; set(this.a.f, f); set(this.b.f, f * 1.007 + 0.4); set(this.c.f, f * up); for (const o of [this.a, this.b]) { set(o.cut, (180 + 900 * p) * cut); set(o.g, (0.06 + 0.13 * p) * near * loud); } set(this.c.cut, Math.max(160 + 200 * p, 1.6 * f * up)); set(this.c.g, (0.05 + 0.08 * p) * near * loud * thin); set(this.gas.f, 500 + 500 * p); set(this.gas.g, 0.25 * p * near * loud); }
+    set(this.air.f, 280 + 9 * V); set(this.air.g, Math.min(0.9, (V / (this.kind === "glider" ? 48 : 95)) ** 2) * (inside ? 0.8 : 0.45)); set(this.roll.g, Math.min(1.4, wheels / 28)); set(this.horn.g, stall ? 0.05 : 0, 0.02);
   }
   /** a short burst: tyres at touchdown (hard: 0..1), or a crash */
   hit(hard, crash = false) {
