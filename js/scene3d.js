@@ -522,7 +522,7 @@ export function createScene(container, labelLayer) {
   scene.add(grid);
 
   // hooks for the hangar (hangar.js): stage = false hides the bench floor, flight moves the aircraft through a world
-  const frameHooks = [];
+  const frameHooks = [], afterHooks = [];
   let stage = true, flight = null, propRate = 0.35, paused = false;
   let craft = null, ghost = null, markers = null, current = null, rig = null, pose = null, cgPt = new THREE.Vector3();
   const opts = { liftMode: 'cruise', ghost: true, markers: true };
@@ -618,11 +618,12 @@ export function createScene(container, labelLayer) {
     if (!rig || !craft) return;
     ground.visible = stage; grid.visible = stage;
     if (!stage) {
-      const f = flight || {};
+      const f = flight || pose || {};
       rig.rotation.set(f.theta || 0, -(f.psi || 0), -(f.phi || 0));
       rig.position.set(cgPt.x + (f.right || 0), cgPt.y + (f.up || 0), cgPt.z - (f.fwd || 0));
-      if (markers) markers.visible = opts.markers && !flight;
-      if (ghost) ghost.visible = opts.ghost && !flight;
+      if (markers) markers.visible = opts.markers && !flight && !pose;
+      if (ghost) ghost.visible = opts.ghost && !flight && !pose;
+      labelsOn(!pose);
       return;
     }
     if (ghost) ghost.visible = opts.ghost;
@@ -631,9 +632,9 @@ export function createScene(container, labelLayer) {
     rig.position.set(cgPt.x + (p ? p.right : 0), cgPt.y + (p ? p.up : 0), cgPt.z - (p ? p.fwd : 0));
     ground.position.y = gy - lift; grid.position.y = gy - lift + 0.002;
     if (markers) markers.visible = opts.markers && !p;
-    ['cg', 'np'].forEach((n) => labels[n] && (labels[n].el.style.display = opts.markers && !p ? '' : 'none'));
-    if (labels.span) labels.span.el.style.display = p ? 'none' : '';
+    labelsOn(!p);
   }
+  function labelsOn(on) { ['cg', 'np'].forEach((n) => labels[n] && (labels[n].el.style.display = opts.markers && on ? '' : 'none')); if (labels.span) labels.span.el.style.display = on ? '' : 'none'; }
 
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
@@ -668,6 +669,7 @@ export function createScene(container, labelLayer) {
       L.el.style.visibility = vis ? 'visible' : 'hidden';
       L.el.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px, ${((1 - v.y) / 2 * h).toFixed(1)}px)`;
     }
+    afterHooks.forEach((f) => f());
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
@@ -675,6 +677,8 @@ export function createScene(container, labelLayer) {
   return {
     update, setView, setOption, setPose, renderer, scene, camera, controls, sun, fit,
     onFrame(f) { frameHooks.push(f); },
+    /** After the picture of a frame is drawn. */
+    onDrawn(f) { afterHooks.push(f); },
     /** Bench floor on (true) or off, when another world is drawn around the aircraft. */
     setStage(on) { stage = on; if (on) flight = null; applyPose(); if (on && current) fit(); },
     /** Place the aircraft in a world: metres fwd, up, right; radians theta, phi, psi. null = parked. */

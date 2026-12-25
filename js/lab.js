@@ -62,19 +62,23 @@ const rows = (list) => `<dl class="t-read">${list.map(([l, v, u, d]) => `<div><d
 const dial = (id, label, min, max, step) => `<li><label for="${id}">${label}</label><output id="${id}-o" for="${id}"></output><input type="range" id="${id}" min="${min}" max="${max}" step="${step}"></li>`;
 
 function start() {
-  const H = window.WWHangar, lab = $('lab'), ctx = { App, $, nf, calm, store, net, toast, perFrame, plot, figure, legend, rows, dial, view: H.view, world: H.world, flyTo: H.flyTo, read: $('lab-read'), act: $('lab-act'), side: $('lab-side'), tray: $('lab-tray'), key: $('lab-key'), tag: $('lab-tag'), cv: $('lab-cv'), go: (name) => show(name) };
+  const H = window.WWHangar, lab = $('lab'), ctx = { App, $, nf, calm, store, net, toast, perFrame, plot, figure, legend, rows, dial, view: H.view, world: H.world, frame: H.eye.frame, door: H.door, read: $('lab-read'), act: $('lab-act'), side: $('lab-side'), tray: $('lab-tray'), key: $('lab-key'), tag: $('lab-tag'), cv: $('lab-cv'), go: (name) => show(name) };
   const made = {}, make = { foil: createFoil, air: createAir, wing: createWing }; let now = null;
+  // the charts stand open where there is room for them; a choice made with the button is remembered
+  const roomy = matchMedia('(min-width: 1361px) and (min-height: 781px)'), phone = matchMedia('(max-width: 900px), (max-height: 620px)');
+  function charts(on) { lab.classList.toggle('charts', on); $('lab-more').setAttribute('aria-expanded', on); }
   function show(name) {
     if (!make[name]) name = 'foil'; if (now === name) return;
-    if (now) made[now].close(); now = name; store.set('ww-lab', name); lab.dataset.st = name; lab.scrollTop = 0; ctx.tag.classList.remove('grounded'); $('lab-more').setAttribute('aria-expanded', 'false'); lab.classList.remove('charts');
+    if (now) made[now].close(); now = name; store.set('ww-lab', name); lab.dataset.st = name; lab.scrollTop = 0; ctx.tag.classList.remove('grounded'); charts(phone.matches ? false : store.get('ww-charts', roomy.matches));
     document.querySelectorAll('[data-st]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.st === name));
     (made[name] = made[name] || make[name](ctx)).open();
   }
   $('stations').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) show(b.dataset.st); });
-  $('lab-more').addEventListener('click', () => { const on = lab.classList.toggle('charts'); $('lab-more').setAttribute('aria-expanded', on); if (now) made[now].redraw(); });
+  $('lab-more').addEventListener('click', () => { const on = !lab.classList.contains('charts'); charts(on); if (!phone.matches) store.set('ww-charts', on); if (now) made[now].redraw(); H.eye.again(); });
   document.addEventListener('ww:lab', (e) => { lab.hidden = !e.detail; if (e.detail) show(store.get('ww-lab', 'foil')); else if (now) { made[now].close(); now = null; } });
   document.addEventListener('ww:render', () => { if (now) made[now].changed(); });
   new ResizeObserver(() => { if (now) made[now].redraw(); }).observe(lab);
+  if (document.body.classList.contains('in-lab')) { lab.hidden = false; show(store.get('ww-lab', 'foil')); }   // the page was opened in the lab
   window.WWLab = { show, get station() { return now; }, get made() { return made; } };
 }
 if (window.WWHangar) start(); else document.addEventListener('ww:hangar', start, { once: true });

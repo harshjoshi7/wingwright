@@ -26,8 +26,16 @@ window.files = (() => {
     airport: (dir, before = []) => all("", before, "high") && all(dir, FIRST, "high").then(() => all(dir, THEN)),
   };
 })();
+// What to fly: an aircraft or a challenge named in the link, a design in the link, or else the aircraft flown last.
+files.start = (() => {
+  const h = location.hash, id = h.slice(11), tasks = { first: "c172p LOWI", glider: "ask21 NZQN", rock: "dr400 LXGB", docks: "dhc6 EGLC", bay: "a320 KSFO", storm: "f16 LOWI" };   // as in challenges.js
+  if (h.startsWith("#design=")) return { place: "LOWI" };
+  if (h.startsWith("#challenge=") && Object.hasOwn(tasks, id)) { const [plane, place] = tasks[id].split(" "); return { plane, place, challenge: id }; }
+  let plane = h.startsWith("#aircraft=") ? h.slice(10) : null; try { plane ??= localStorage.getItem("sixdof-aircraft"); } catch { /* private window */ }
+  return { plane: plane === "navion" ? null : plane || "c172p", place: "LOWI" };
+})();
 {
-  const name = location.hash.startsWith("#aircraft=") ? location.hash.slice(10) : null;
-  files.airport("scenery/LOWI/", name ? [`aircraft/${name}.json`, `aircraft/${name}/${name}.glb`] : []);
+  const name = files.start.plane;
+  files.airport(`scenery/${files.start.place}/`, name ? [`aircraft/${name}.json`, `aircraft/${name}/${name}.glb`] : []);
   if (name) for (const m of [...(name === "c101" ? ["js/jet.js"] : ["js/fgmodel.js", "js/screens.js"]), "js/modelkit.js", "vendor/three/addons/loaders/GLTFLoader.js", "vendor/three/addons/libs/meshopt_decoder.module.js", "vendor/three/addons/utils/BufferGeometryUtils.js"]) addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href: m })));
 }

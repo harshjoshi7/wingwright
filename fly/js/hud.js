@@ -2,8 +2,8 @@
 // Dials: airspeed, artificial horizon, altimeter, turn and slip, heading, climb. Amber marks belong to
 // the aircraft (speed limit), magenta marks to the autopilot and flight director (selected values, cues).
 const KT = 1 / 0.514444, FTm = 1 / 0.3048, D = Math.PI / 180, TAU = 2 * Math.PI;
-const FACE = "rgba(4,18,42,0.66)", INK = "#fff", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", NAVY = "#061a38";
-const font = (px, bold) => `${bold ? 700 : 400} ${px}px "Hanken Grotesk", "Segoe UI", sans-serif`;
+const FACE = "rgba(20,28,17,0.7)", INK = "#fff", AMBER = "#ffb000", MAG = "#ff7af5", GREEN = "#7dff9b", NAVY = "#1f2a1b";
+const font = (px, bold) => `semi-condensed ${bold ? 700 : 500} ${px}px Saira, "Segoe UI", sans-serif`;
 
 export class Hud {
   constructor(over, dials) { this.over = over; this.dials = dials; this.low = 0; this.vMax = 220; this.vsMax = 2000; }

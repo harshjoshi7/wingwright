@@ -9,6 +9,7 @@ import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
 import { HANGAR } from "./ready.js";
+import { CHALLENGES, MEDALS, medal } from "./challenges.js";
 import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
@@ -26,17 +27,17 @@ const $ = id => document.getElementById(id);
 
 // ------------------------------------------------------------------ aircraft: the Navion, a Wingwright design in the link, or a ready aircraft (#aircraft=c101)
 let design = null, designError = null, drawing = null;
-const ready = Object.hasOwn(READY, location.hash.replace("#aircraft=", "")) ? READY[location.hash.slice(10)] : null;
+const ready = Object.hasOwn(READY, files.start.plane ?? "") ? READY[files.start.plane] : null, challenge = CHALLENGES.find(c => c.id === files.start.challenge) ?? null;
 try {
   const d = ready ? JSON.parse(await (await files.get(ready)).text()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
   if (design?.model) drawing = design.model === "c101" ? await import("./jet.js").then(j => [j.buildJet, j.jetCabin]) : await import("./fgmodel.js").then(j => [j.buildModel, j.modelCabin]);
 }
 catch (e) { design = null; designError = e.message; }
 const flightTest = design ? new FlightTest(design.predict) : null;
-addEventListener("hashchange", () => { if (/^#(design|aircraft)=/.test(location.hash) || design) location.reload(); });
+addEventListener("hashchange", () => { if (/^#(design|aircraft|challenge)=/.test(location.hash) || design) location.reload(); });
 const VNE = design?.strength ? 0.9 * Math.min(design.strength.vd, design.strength.vf || Infinity) : Infinity;                             // never exceed, on the dial [m/s]
 const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), Math.min(design.jet || design.kind === "warbird" ? 420 : 220, ready ? Math.floor(0.092 * VNE / KT) * 10 : Infinity)] : AP_TARGET.spd;
-const mine = HANGAR.find(a => a.key === (ready ? design?.model : design ? null : "")) || (design ? null : HANGAR.at(-1)), glider = design?.kind === "glider";     // the one being flown, if it is a ready one
+const mine = HANGAR.find(a => a.key === (ready ? design?.model : null)) || (design ? null : HANGAR.at(-1)), glider = design?.kind === "glider";     // the one being flown, if it is a ready one
 
 // ------------------------------------------------------------------ renderer and scene
 let renderer;
@@ -96,6 +97,7 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, tailwind
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
+let task = challenge;                                               // the challenge being flown; free flight ends it
 const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E)); wreck.clear();
 
 function setAirport(i) {
@@ -138,7 +140,7 @@ function afterReset(msg, sub) {
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart();
-  flash(msg, sub, 6, "#061a38");
+  flash(msg, sub, 6, "#1f2a1b");
   placeCameraBehind();
 }
 function showKeys(on) { document.body.classList.toggle("nokeys", !on); $("btnKeys").setAttribute("aria-pressed", on); try { localStorage.setItem("sixdof-keys", on ? 1 : 0); } catch { /* not kept */ } layout(); }
@@ -149,7 +151,7 @@ function flash(msg, sub, secs, color) { S.message = { msg, sub, color }; S.msgUn
 // ------------------------------------------------------------------ UI
 const pressed = (list, b) => list.forEach(e => e.setAttribute("aria-pressed", e === b));
 AIRPORTS.forEach((a, i) => $("airport").insertAdjacentHTML("beforeend", `<option value="${i}">${a.icao}: ${a.name}</option>`));
-$("airport").onchange = e => setAirport(+e.target.value);
+$("airport").onchange = e => { freeFlight(); setAirport(+e.target.value); };
 $("end").onchange = e => { S.end = +e.target.value; turnWind(); applyWind(); resetOnRunway(); };
 $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
@@ -179,7 +181,7 @@ function applyWind() {
   else S.wf.W20 = S.wind;
 }
 $("time").oninput = applySky; $("clouds").oninput = applyClouds;
-["wspd", "wdir", "turb"].forEach(id => $(id).addEventListener("input", e => { if (e.isTrusted) { S.off = null; pressed(airs, null); } applyWind(); }));
+["wspd", "wdir", "turb"].forEach(id => $(id).addEventListener("input", e => { if (e.isTrusted) { freeFlight(); S.off = null; pressed(airs, null); } applyWind(); }));
 // ready-made weather: cloud, wind speed, turbulence, and the wind's angle to the runway, kept when the runway changes
 const airs = [...document.querySelectorAll("[data-air]")];
 function weather(set) {
@@ -188,7 +190,7 @@ function weather(set) {
   airs.forEach(b => b.setAttribute("aria-pressed", b.dataset.air === set));
 }
 function turnWind() { if (S.off !== null && S.strip) $("wdir").value = ((Math.round((S.course() / D2R + S.off) / 5) * 5) % 360 + 360) % 360; }
-airs.forEach(b => { b.onclick = () => weather(b.dataset.air); });
+airs.forEach(b => { b.onclick = () => { freeFlight(); weather(b.dataset.air); }; });
 document.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => setCam(b.dataset.cam));
 $("btnHelp").onclick = () => $("help").classList.toggle("open");
 $("help").onclick = () => $("help").classList.remove("open");
@@ -200,7 +202,7 @@ addEventListener("keydown", e => { if (e.key === "Escape") { settings(false); $(
 // ------------------------------------------------------------------ steering help and flaps
 function setAssist(on) {
   S.setAssisted(on); $("btnAssist").textContent = on ? "Assist on" : "Assist off"; $("btnAssist").setAttribute("aria-pressed", on);
-  flash(on ? "Assist on" : "Assist off", on ? "Let go and it holds its attitude. It will not stall" : "The keys move the control surfaces directly. It can stall and it drifts in the wind", 4, "#061a38");
+  flash(on ? "Assist on" : "Assist off", on ? "Let go and it holds its attitude. It will not stall" : "The keys move the control surfaces directly. It can stall and it drifts in the wind", 4, "#1f2a1b");
 }
 $("btnAssist").onclick = () => setAssist(!S.assisted);
 function setSound() { sound.on = !sound.on; $("btnSound").textContent = sound.on ? "Sound on" : "Sound off"; $("btnSound").setAttribute("aria-pressed", sound.on); }
@@ -209,18 +211,18 @@ const FLAP_NAME = ["up", "take-off", "landing"];
 function flapButton() { $("btnFlaps").hidden = !AC.flaps; $("btnFlaps").textContent = `Flaps ${FLAP_NAME[S.flapLever]}`; document.body.classList.toggle("noflaps", !AC.flaps); }
 function flaps(d) {
   const to = S.moveFlaps(d);
-  if (to === null) flash("No flaps", "This aircraft's data has none", 2.5, "#061a38");
-  else { flapButton(); flash(`Flaps ${FLAP_NAME[to]}`, `Stall speed ${Math.round(S.vStall([0, 0.4, 1][to]) / KT)} kt with them there`, 2.5, "#061a38"); }
+  if (to === null) flash("No flaps", "This aircraft's data has none", 2.5, "#1f2a1b");
+  else { flapButton(); flash(`Flaps ${FLAP_NAME[to]}`, `Stall speed ${Math.round(S.vStall([0, 0.4, 1][to]) / KT)} kt with them there`, 2.5, "#1f2a1b"); }
 }
 function airbrake() {
-  if (!design?.airbrake) return flash("No speed brake", "This aircraft has none", 2.5, "#061a38");
-  S.airbrakeOut = !S.airbrakeOut; $("btnAirbrake").setAttribute("aria-pressed", S.airbrakeOut); flash(S.airbrakeOut ? "Speed brake out" : "Speed brake in", "", 2, "#061a38");
+  if (!design?.airbrake) return flash("No speed brake", "This aircraft has none", 2.5, "#1f2a1b");
+  S.airbrakeOut = !S.airbrakeOut; $("btnAirbrake").setAttribute("aria-pressed", S.airbrakeOut); flash(S.airbrakeOut ? "Speed brake out" : "Speed brake in", "", 2, "#1f2a1b");
 }
 function gearButton() { $("btnGear").hidden = !!S.fixedGear; $("btnGear").textContent = S.gearUp ? "Gear up" : "Gear down"; }
 function gear() {
-  if (S.fixedGear) return flash("Fixed gear", "This design's landing gear does not retract", 2.5, "#061a38");
-  if (-S.x[2] - displayGround(S.x[0], S.x[1]) < 3) return flash("Gear stays down", "It only moves in the air", 2.5, "#061a38");
-  S.gearUp = !S.gearUp; gearButton(); flash(S.gearUp ? "Gear up" : "Gear down", "", 2, "#061a38");
+  if (S.fixedGear) return flash("Fixed gear", "This design's landing gear does not retract", 2.5, "#1f2a1b");
+  if (-S.x[2] - displayGround(S.x[0], S.x[1]) < 3) return flash("Gear stays down", "It only moves in the air", 2.5, "#1f2a1b");
+  S.gearUp = !S.gearUp; gearButton(); flash(S.gearUp ? "Gear up" : "Gear down", "", 2, "#1f2a1b");
 }
 $("btnGear").onclick = gear;
 $("btnAirbrake").onclick = airbrake; $("btnAirbrake").hidden = !design?.airbrake;
@@ -250,7 +252,7 @@ function apDisengage(override) {
   S.apOn = false; S.ap.on = false;
   input.trim = Math.max(-10 * D2R, Math.min(10 * D2R, S.ap.out.de));   // trim takes over: no elevator jump
   if (override) S.apDiscAt = performance.now();
-  else flash("Autopilot off", "", 1.5, "#061a38");
+  else flash("Autopilot off", "", 1.5, "#1f2a1b");
 }
 function apGuidance() { if (!S.apOn && !S.fdOn) { apStart(); S.fdOn = true; } }
 const rwyCourse = () => (S.end === 0 ? S.strip.hdg : S.strip.hdg + Math.PI);
@@ -385,7 +387,7 @@ function crash(why, how) {
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
-  flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b");
+  flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b"); lostTask();
 }
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
@@ -407,14 +409,20 @@ function scoreLanding() {
   const l = S.landing; S.landing = null; if (menu.on) return;
   const parts = [["Close to the aiming point", 40 * full(Math.abs(l.along), 30, 450), `${Math.round(Math.abs(l.along))} m ${l.along >= 0 ? "past it" : "short of it"}`],
     ["Soft touch", 40 * full(l.sink, 120, 600), `${l.sink} ft/min`], ["Straight roll-out", 20 * full(l.wide, 1, S.strip.W / 2), `up to ${l.wide.toFixed(1)} m off centre`]];
-  const total = Math.round(parts.reduce((a, p) => a + p[1], 0)), before = store.get(bestKey(S.place.icao));
-  if (!l.auto && total > before) store.set(bestKey(S.place.icao), total);
-  $("scoreN").textContent = total; $("scoreT").textContent = l.auto ? "The autopilot landed. Can you beat it?" : total > before ? before ? `Your best at ${S.place.name.split(",")[0]}, up from ${before}` : `Your first landing at ${S.place.name.split(",")[0]}` : `Your best here is ${before}`;
+  const total = Math.round(parts.reduce((a, p) => a + p[1], 0)), key = task ? `sixdof-challenge-${task.id}` : bestKey(S.place.icao), before = store.get(key), won = task && !l.auto ? medal(total) : 0;
+  if (!l.auto && total > before) store.set(key, total);
+  $("scoreM").hidden = !won; $("scoreM").className = `coin c${won}`; $("scoreM").title = won ? MEDALS[won - 1][0] : "";
+  $("scoreN").textContent = total; $("scoreT").textContent = l.auto ? "The autopilot landed. Can you beat it?" : task ? taskLine(total, won, before) : total > before ? before ? `Your best at ${S.place.name.split(",")[0]}, up from ${before}` : `Your first landing at ${S.place.name.split(",")[0]}` : `Your best here is ${before}`;
   $("scoreP").innerHTML = parts.map((p, i) => `<li><span>${p[0]}</span><b>${Math.round(p[1])} of ${[40, 40, 20][i]}</b><i><u style="width:${p[1] / [40, 40, 20][i] * 100}%"></u></i><small>${p[2]}</small></li>`).join("");
-  $("score").hidden = false; S.message = null; placeNote();
+  scoreButtons(); $("score").hidden = false; S.message = null; placeNote();
 }
-$("scoreAgain").onclick = () => resetOnApproach();
-$("scoreNext").onclick = () => { const i = (AIRPORTS.indexOf(S.place) + 1) % AIRPORTS.length; $("airport").value = i; setAirport(i); resetOnApproach(); };
+const taskLine = (total, won, before) => `${won ? `${MEDALS[won - 1][0]}. ` : ""}${won < 3 ? `${MEDALS[won][0]} needs ${MEDALS[won][1]} points` : "Nothing left to win here"}${before && total <= before ? `. Your best is ${before}` : ""}`;
+const nextTask = () => CHALLENGES[(CHALLENGES.indexOf(task) + 1) % CHALLENGES.length];
+function scoreButtons() { $("scoreAgain").textContent = task ? "Try again" : "Land again"; $("scoreNext").textContent = task ? "Next challenge" : "Next airport"; }
+/** A challenge that ends in a crash: the card offers another try. */
+function lostTask() { if (!task || menu.on) return; clearTimeout(lostTask.t); lostTask.t = setTimeout(() => { if (!S.crashed || menu.on) return; $("scoreM").hidden = true; $("scoreN").textContent = "0"; $("scoreT").textContent = "The aircraft did not survive the landing"; $("scoreP").innerHTML = ""; scoreButtons(); $("score").hidden = false; }, 3500); }
+$("scoreAgain").onclick = () => task?.tow ? resetOnRunway() : resetOnApproach();
+$("scoreNext").onclick = () => { if (task) { location.hash = `#challenge=${nextTask().id}`; return; } const i = (AIRPORTS.indexOf(S.place) + 1) % AIRPORTS.length; $("airport").value = i; setAirport(i); resetOnApproach(); };
 $("scoreClose").onclick = () => { $("score").hidden = true; };
 
 // ------------------------------------------------------------------ rendering helpers
@@ -478,7 +486,7 @@ const pages = $("menu"), still = matchMedia("(prefers-reduced-motion: reduce)").
 AIRPORTS.forEach((a, i) => {
   const b = document.createElement("button"), t = (a.le.hdg - 90) * D2R, x = 24 * Math.cos(t), y = 24 * Math.sin(t);
   b.type = "button"; b.innerHTML = `<svg viewBox="0 0 54 54" aria-hidden="true"><path d="M${27 - x} ${27 - y}L${27 + x} ${27 + y}"/></svg><b>${a.name.split(",")[0]}</b><span>${a.note[0].toUpperCase() + a.note.slice(1)}</span><em></em>`;
-  b.onclick = () => { $("airport").value = i; setAirport(i); showOff(); placeNote(); }; $("mTiles").append(b);
+  b.onclick = () => { freeFlight(); $("airport").value = i; setAirport(i); showOff(); placeNote(); }; $("mTiles").append(b);
 });
 function placeNote() {
   pressed([...$("mTiles").children], $("mTiles").children[+$("airport").value]);
@@ -493,6 +501,7 @@ function openMenu() {
   $("mKeys").textContent = hud.touch ? glider ? "The stick is on the right." : "The stick is on the right, the throttle on the left." : glider ? "Arrow keys steer, X works the speed brake. Press H for the rest." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
+  if (start === "task") start = task.tow ? "runway" : "air"; else if (task) freeFlight();
   menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
 }
 document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => fly(b.dataset.start); });
@@ -520,7 +529,7 @@ const COUNT = ["Power", "Above ground", "Angle of attack", "Sideslip", "Load", "
   const d = document.createElement("div"); d.innerHTML = `<span>${k}</span><b></b>`; $("counters").appendChild(d); return d.lastChild; });
 $("counters").insertAdjacentHTML("beforeend", `<div id="cYoke" title="Stick position"><div id="yoke"><i></i></div></div>`);
 function showCounters({ a, nz, agl }) {
-  const deg = v => Number.isFinite(v) ? `${(v / D2R).toFixed(1)}°` : "--", air = a.V > 10;
+  const deg = v => Number.isFinite(v) ? `${(v / D2R).toFixed(1).replace(/^-(?=0\.0$)/, "")}°` : "--", air = a.V > 10;
   const put = [`${Math.round(input.throttle * 100)} %`, Number.isFinite(agl) ? `${Math.round(agl / 0.3048).toLocaleString("en-GB")} ft` : "--", air ? deg(a.alpha) : "--", air ? deg(a.beta) : "--", `${nz.toFixed(2)} g`, deg(input.trim), S.gearUp ? "up" : "down", S.park ? "parked" : input.brake > 0 ? "on" : "off"];
   COUNT.forEach((e, i) => { if (e.textContent !== put[i]) e.textContent = put[i]; });
   COUNT[7].classList.toggle("lit", S.park || input.brake > 0); COUNT[6].classList.toggle("lit", S.gearUp);
@@ -556,11 +565,11 @@ function frame(now) {
     if (ev === "sound") setSound();
     if (ev === "flapsDown" || ev === "flapsUp") flaps(ev === "flapsDown" ? 1 : -1);
     if (ev === "autopilot") { S.apOn ? apDisengage(false) : apEngage(); apButtons(); }
-    if (ev === "mouse") flash(input.mouseYoke ? "Mouse yoke ON" : "Mouse yoke off", input.mouseYoke ? "Stick follows the mouse pointer from the middle of the view" : "", 2.5, "#061a38");
+    if (ev === "mouse") flash(input.mouseYoke ? "Mouse yoke ON" : "Mouse yoke off", input.mouseYoke ? "Stick follows the mouse pointer from the middle of the view" : "", 2.5, "#1f2a1b");
   }
   // pilot override: stick moved beyond 0.35 disconnects the AP (flight director stays on)
   if (S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
-  if (S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; flash("Parking brake released", "", 2, "#061a38"); }
+  if (S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; flash("Parking brake released", "", 2, "#1f2a1b"); }
   if (!S.paused && !S.crashed) {
     S.acc += dtReal;
     let n = 0;
@@ -632,7 +641,7 @@ function frame(now) {
     fd: apG && (S.fdOn || S.apOn) && S.ap.lat !== "ROLLOUT" ? { phi: S.ap.phi_cmd, theta: S.ap.vert === "PIT" ? S.ap.th_hold : S.ap.th_cmd } : null,
     apDisc: performance.now() - S.apDiscAt < 4000 ? (performance.now() - S.apDiscAt) % 500 < 330 : false,
     message: msg ? msg.msg : (S.paused ? "Paused" : null), submessage: msg ? msg.sub : (S.paused ? (hud.touch ? "Tap Pause to continue" : "Press P to continue") : null),
-    messageColor: msg && msg.color ? msg.color : "#061a38",
+    messageColor: msg && msg.color ? msg.color : "#1f2a1b",
     warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   hud.draw(shown);
@@ -646,35 +655,49 @@ document.querySelectorAll("[data-wingwright]").forEach(a => { a.href = WINGWRIGH
 if (design) {
   document.body.classList.add("design"); document.title = `${design.name} · 6-DOF flight simulator`;
   $("acName").textContent = design.name; $("acSub").textContent = ready ? `${mine.role}, flown on published data and Wingwright's own analysis` : "Your Wingwright design, flown in real time";
-  $("editLink").href = design.editUrl; $("helpTitle").textContent = "Flying your design";
+  $("editLink").href = design.editUrl; const at = design.editUrl.indexOf("#"); if (at > 0) document.querySelectorAll('a[href*="?view="]').forEach(a => a.setAttribute("href", a.getAttribute("href") + design.editUrl.slice(at)));   // the other sections open with this design $("helpTitle").textContent = "Flying your design";
   $("selSpd").min = AP_SPD[0]; $("selSpd").max = AP_SPD[1];
   if (!design.retract) S.fixedGear = true; gearButton();
   if (ready) { document.body.classList.add("ready"); $("cardFrom").textContent = "Calculated"; $("credit").href = `aircraft/${design.model}/README.md`; }
   document.body.classList.toggle("braked", design.airbrake); document.body.classList.toggle("glider", glider);
   if (glider) { $("btnRunway").textContent = "After the tow"; $("mRun").textContent = "Start after the tow"; $("mRunNote").textContent = "600 m above the runway, without an engine"; }
 }
-if (mine) { $("mTitle").textContent = `Take the ${mine.short} up`; $("mIntro").textContent = `${mine.text} Go now, or scroll to choose where and when.`; $("helpTitle").textContent = `Flying the ${mine.short}`; }
+if (ready || !design) try { localStorage.setItem("sixdof-aircraft", ready ? design.model : "navion"); } catch { /* private window: starts with the Cessna next time */ }
+if (challenge) { $("mTitle").textContent = challenge.name; $("mIntro").textContent = challenge.brief; $("mGo").dataset.start = "task"; $("mGo").textContent = "Start"; $("toTasks").textContent = "Other challenges"; $("helpTitle").textContent = `Flying the ${mine.short}`; }
+else if (mine) { $("mTitle").textContent = `Take the ${mine.short} up`; $("mIntro").textContent = `${mine.text} Go now, or scroll to choose where and when.`; $("helpTitle").textContent = `Flying the ${mine.short}`; }
 else { $("mTitle").textContent = "Take your design up"; $("mIntro").textContent = "It flies on the stability, drag and structure that Wingwright worked out for it."; }
+// the challenges in the menu
+for (const c of CHALLENGES) {
+  const e = document.createElement("a"), best = store.get(`sixdof-challenge-${c.id}`), m = medal(best); e.className = "task"; e.href = `./#challenge=${c.id}`; if (c === challenge) e.setAttribute("aria-current", "true");
+  e.innerHTML = `<img src="aircraft/pictures/${c.plane}.webp" width="640" height="400" alt="" loading="lazy" draggable="false"><b></b><span></span><em></em>`; e.children[1].textContent = c.name; e.children[2].textContent = c.facts;
+  e.children[3].innerHTML = m ? `<i class="coin c${m}"></i>${MEDALS[m - 1][0]}, ${best} points` : best ? `${best} points` : `Bronze from ${MEDALS[0][1]} points`; $("mTasks").append(e);
+  e.onclick = ev => { if (c === challenge && task) { ev.preventDefault(); pages.scrollTo({ top: 0 }); } };
+}
+/** Choosing the place, the weather or the start oneself ends the challenge. */
+function freeFlight() { if (!task) return; task = null; $("mTitle").textContent = `Take the ${mine.short} up`; $("mIntro").textContent = `${mine.text}`; $("mGo").dataset.start = "air"; $("mGo").textContent = "Fly now"; $("toTasks").textContent = "Take a challenge"; }
 // the line of aircraft in the menu
 for (const a of HANGAR) {
-  const e = document.createElement("a"); e.href = a.key ? `./#aircraft=${a.key}` : "./"; if (a === mine) e.setAttribute("aria-current", "true");
-  e.innerHTML = `<img src="aircraft/pictures/${a.key || "navion"}.webp" width="640" height="400" alt="" loading="lazy" draggable="false"><b></b><span></span><dl><div><dt>Top speed</dt><dd></dd></div><div><dt>Wingspan</dt><dd></dd></div><div><dt>Weight</dt><dd></dd></div></dl>`;
-  e.children[1].textContent = a.name; e.children[2].textContent = a === mine ? "You are flying this one" : a.role; e.querySelectorAll("dd").forEach((d, i) => { d.textContent = a.facts[i]; }); $("line").append(e);
-  e.onclick = ev => { if (a === mine) { ev.preventDefault(); pages.scrollTo({ top: 0 }); } else if (!a.key && location.hash) { ev.preventDefault(); history.pushState(null, "", location.pathname + location.search); location.reload(); } };
+  const e = document.createElement("a"); e.href = `./#aircraft=${a.key}`; if (a === mine && !challenge) e.setAttribute("aria-current", "true");
+  e.innerHTML = `<img src="aircraft/pictures/${a.key}.webp" width="640" height="400" alt="" loading="lazy" draggable="false"><b></b><span></span><dl><div><dt>Top speed</dt><dd></dd></div><div><dt>Wingspan</dt><dd></dd></div><div><dt>Weight</dt><dd></dd></div></dl>`;
+  e.children[1].textContent = a.name; e.children[2].textContent = a === mine && !challenge ? "You are flying this one" : a.role; e.querySelectorAll("dd").forEach((d, i) => { d.textContent = a.facts[i]; }); $("line").append(e);
+  e.onclick = ev => { if (a === mine && !challenge) { ev.preventDefault(); pages.scrollTo({ top: 0 }); } };
 }
 const slide = d => $("line").scrollBy({ left: d * $("line").clientWidth * 0.8, behavior: still ? "auto" : "smooth" }), ends = () => { const l = $("line"); $("lineBack").disabled = l.scrollLeft < 4; $("lineOn").disabled = l.scrollLeft > l.scrollWidth - l.clientWidth - 4; };
 $("lineBack").onclick = () => slide(-1); $("lineOn").onclick = () => slide(1); $("line").addEventListener("scroll", ends, { passive: true }); addEventListener("resize", ends); ends();
 const toPlanes = () => { pages.scrollTo({ top: $("mPlane").offsetTop, behavior: still ? "auto" : "smooth" }); };
-$("toPlanes").onclick = e => { e.preventDefault(); toPlanes(); }; document.querySelectorAll("[data-planes]").forEach(b => { b.onclick = () => { openMenu(); toPlanes(); }; });
+$("toPlanes").onclick = e => { e.preventDefault(); toPlanes(); }; $("toTasks").onclick = e => { e.preventDefault(); pages.scrollTo({ top: $("mTask").offsetTop, behavior: still ? "auto" : "smooth" }); }; document.querySelectorAll("[data-planes]").forEach(b => { b.onclick = () => { openMenu(); toPlanes(); }; });
 if (design && !ready && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
 layout();
 // a click leaves no focus on the board, so the space bar stays the wheel brake
 $("board").addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
-weather(design ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
-setAirport(0);
+weather(challenge ? challenge.air : design && !ready ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
+if (challenge) { $("airport").value = AIRPORTS.findIndex(a => a.icao === challenge.place); menu.own = true; S.end = challenge.end ?? 0; }
+setAirport(+$("airport").value); if (challenge) clock(challenge.time);
 setCam("chase");
 if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
 if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");
-requestAnimationFrame(frame);
+{ const on = () => !!document.fullscreenElement, full = document.querySelectorAll("[data-full]"); full.forEach(f => { f.hidden = !document.fullscreenEnabled; f.onclick = () => (on() ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
+  document.addEventListener("fullscreenchange", () => full.forEach(f => { f.textContent = on() ? "Leave full screen" : "Full screen"; })); }
+requestAnimationFrame(t => { frame(t); requestAnimationFrame(() => document.body.classList.add("ready-to-fly")); });
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
 window.__sim = S; window.__input = input; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks

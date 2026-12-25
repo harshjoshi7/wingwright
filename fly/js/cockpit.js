@@ -69,7 +69,7 @@ export function buildCabin(eye, cx, W) {
       lever.position.z = Z + 0.02 - 0.07 * state.throttle;
       const key = info.flat().join("|"); if (key === last) return; last = key;
       const c = radio.c, b = c.getContext("2d"), n = info.length, H = c.height / n; b.clearRect(0, 0, c.width, c.height); b.textBaseline = "middle";
-      info.forEach(([name, value], i) => { b.fillStyle = "#0b0e11"; b.beginPath(); b.roundRect(3, i * H + 5, c.width - 6, H - 10, 12); b.fill(); b.fillStyle = "#b9c4cd"; b.textAlign = "left"; b.font = `600 ${H * 0.27}px "Hanken Grotesk", sans-serif`; b.fillText(name, 26, (i + 0.5) * H); b.fillStyle = "#ffb648"; b.textAlign = "right"; b.font = `700 ${H * 0.42}px "Hanken Grotesk", sans-serif`; b.fillText(value, c.width - 26, (i + 0.5) * H); });
+      info.forEach(([name, value], i) => { b.fillStyle = "#0b0e11"; b.beginPath(); b.roundRect(3, i * H + 5, c.width - 6, H - 10, 12); b.fill(); b.fillStyle = "#b9c4cd"; b.textAlign = "left"; b.font = `600 ${H * 0.27}px Saira, sans-serif`; b.fillText(name, 26, (i + 0.5) * H); b.fillStyle = "#ffb648"; b.textAlign = "right"; b.font = `700 ${H * 0.42}px Saira, sans-serif`; b.fillText(value, c.width - 26, (i + 0.5) * H); });
       radio.map.needsUpdate = true;
     },
   };

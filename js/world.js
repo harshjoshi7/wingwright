@@ -216,8 +216,8 @@ export function createWorld(view) {
   }
   return {
     TREE,
-    /** Highest camera position under the roof, above the floor. */
-    headroom: (x, z) => (z < Z0 ? 12 : roofY(Math.min(HW, Math.abs(x))) - 0.9),
+    /** Is a camera at x, y, z in the hangar, clear of walls, roof and floor? With door it may also stand outside, looking in. */
+    inside: (x, y, z, floor, door) => Math.abs(x) <= HW - 1 && z <= Z1 - 1.5 && z >= (door ? -30 : Z0 + 0.8) && y - floor >= 0.35 && y - floor <= roofY(x) - 0.9,
     hangar(floorY) { cache.hangar = cache.hangar || buildHangar(); place('hangar', cache.hangar, floorY); },
     field(kind, strip, floorY) { const id = kind + strip; cache[id] = cache[id] || buildField(kind, strip); place(kind, cache[id], floorY); return now; },
     sky(kind) { const id = 'sky' + kind; cache[id] = cache[id] || buildSky(kind); place(kind, cache[id], 0); return now; },

@@ -13,8 +13,8 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
-<meta name="theme-color" content="#061a38">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1f2a1b">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script src="js/files.js"></script>
@@ -26,6 +26,7 @@
 <link rel="modulepreload" href="js/aplogic.js">
 <link rel="modulepreload" href="js/assist.js">
 <link rel="modulepreload" href="js/autopilot.js">
+<link rel="modulepreload" href="js/challenges.js">
 <link rel="modulepreload" href="js/cockpit.js">
 <link rel="modulepreload" href="js/controls.js">
 <link rel="modulepreload" href="js/design.js">
@@ -49,9 +50,9 @@
 <div id="out">
   <div id="view"></div>
   <p id="no3d" role="status" hidden>This browser cannot show the scenery because WebGL is off. The aircraft still flies: use the instruments below.</p>
-  <div id="attrib">Contains modified Copernicus Sentinel data 2025, 2026. © OpenStreetMap contributors, Overture Maps Foundation. <a href="scenery/LICENCE.md">All sources</a><span id="esri" hidden>. Close-up photos © Esri, Maxar, Earthstar Geographics</span></div>
   <canvas id="hud"></canvas>
 </div>
+<div id="attrib">Contains modified Copernicus Sentinel data 2025, 2026. © OpenStreetMap contributors, Overture Maps Foundation. <a href="scenery/LICENCE.md">All sources</a><span id="esri" hidden>. Close-up photos © Esri, Maxar, Earthstar Geographics</span></div>
 <div id="board">
   <div id="instr">
     <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
@@ -73,6 +74,7 @@
     <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
   </div>
 </div>
+<div id="splash" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b></div>
 <div id="load" role="status" hidden><i></i><span></span></div>
 <div id="keys" class="flight-only" role="group" aria-label="Controls to hold down. They light up while they act">
   <button type="button" data-hold="KeyQ"><b>Q</b><span>Rudder left</span></button><button type="button" data-hold="ArrowUp"><b>&uarr;</b><span>Nose down</span></button><button type="button" data-hold="KeyE"><b>E</b><span>Rudder right</span></button>
@@ -82,13 +84,17 @@
 </div>
 <div id="acts" class="flight-only" role="group" aria-label="Controls to press once"></div>
 <div id="score" role="status" hidden>
-  <p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
+  <i id="scoreM" class="coin" hidden></i><p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
   <div><button id="scoreAgain">Land again</button><button id="scoreNext">Next airport</button><button id="scoreClose">Close</button></div>
 </div>
 <div id="menu">
+  <header class="bar"><a class="mark" href="../"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><span>Wingwright</span></a>
+    <nav aria-label="Sections"><a href="../?view=hangar">Hangar</a><a href="../?view=lab">Test lab</a><a href="../?view=bench"><span>Engineering bench</span></a><a href="#menu" aria-current="page" id="navTop">Simulator</a></nav>
+    <button type="button" class="full" data-full hidden>Full screen</button></header>
   <section id="mFly"><h1 id="mTitle">Take the Navion up</h1>
-    <div class="line"><p id="mIntro">It flies on published stability data for the real aircraft, over real terrain. Go now, or scroll to choose where and when.</p><button class="go" data-start="air">Fly now</button></div>
-    <p class="pick"><a href="#mPlane" id="toPlanes">Choose another aircraft</a><a href="../">Design your own</a></p></section>
+    <div class="line"><p id="mIntro">It flies on published stability data for the real aircraft, over real terrain. Go now, or scroll to choose where and when.</p><button class="go" id="mGo" data-start="air">Fly now</button></div>
+    <p class="pick"><a href="#mTask" id="toTasks">Take a challenge</a><a href="#mPlane" id="toPlanes">Choose another aircraft</a><a href="../?view=hangar">Design your own</a></p></section>
+  <section id="mTask"><div class="line"><h2>Six landings to win</h2><p>Up to 100 points each, for the spot, the touch and the roll-out.</p></div><nav id="mTasks" aria-label="Challenges"></nav></section>
   <section id="mPlane"><div class="line"><h2>Pick your aircraft</h2><div class="turn"><button id="lineBack" aria-label="Show the aircraft before these">&larr;</button><button id="lineOn" aria-label="Show more aircraft">&rarr;</button></div></div><nav id="line" aria-label="Aircraft"></nav></section>
   <section id="mPlace"><div class="line"><h2>Where to?</h2><p id="mNote" role="status"></p></div><div class="tiles" id="mTiles" role="group" aria-label="Airport"></div></section>
   <section id="mSky"><h2>Set the sky</h2>

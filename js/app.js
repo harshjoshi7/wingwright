@@ -725,8 +725,8 @@ import { createScene } from './scene3d.js?v=20261225f';
     function draw() {
       const w = cvs.width, h = cvs.height, pad = 4;
       ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = '#3a414b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, h / 2 + 0.5); ctx.lineTo(w, h / 2 + 0.5); ctx.stroke();
-      ['#ff7a3d', '#8fb4d6'].forEach((col, i) => {
+      ctx.strokeStyle = '#46543f'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, h / 2 + 0.5); ctx.lineTo(w, h / 2 + 0.5); ctx.stroke();
+      ['#c5cd4d', '#8fc1e6'].forEach((col, i) => {
         const tr = trace[i]; if (!tr) return;
         ctx.strokeStyle = col; ctx.lineWidth = i ? 1.4 : 1.8; ctx.setLineDash(i ? [4, 3] : []); ctx.beginPath();
         tr.ys.forEach((y, k) => { const X = k / (tr.ys.length - 1) * w, Y = h / 2 - y * (h / 2 - pad); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
@@ -734,7 +734,7 @@ import { createScene } from './scene3d.js?v=20261225f';
       });
       ctx.setLineDash([]);
       const cx = Math.min(1, t / T) * w;
-      ctx.strokeStyle = '#e8eaed'; ctx.beginPath(); ctx.moveTo(cx + 0.5, 0); ctx.lineTo(cx + 0.5, h); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(cx + 0.5, 0); ctx.lineTo(cx + 0.5, h); ctx.stroke();
     }
     function show() {
       if (!H) return;
@@ -1298,7 +1298,7 @@ import { createScene } from './scene3d.js?v=20261225f';
           <h2>Checks</h2><ul class="r-checks">${checks}</ul></section>
         </div>
         <h2>Modifications</h2><table class="r-t"><thead><tr><th>Input</th><th>Unit</th><th class="n">Baseline</th><th class="n">Modified</th></tr></thead><tbody>${modRows}</tbody></table>
-        <h2>Charts</h2><p class="r-note">Orange solid: modified design. Blue dashed: baseline. Thin dotted lines are limits or reference curves named on the chart.</p><div class="r-charts">${charts}</div>
+        <h2>Charts</h2><p class="r-note">Red solid: modified design. Blue dashed: baseline. Thin dotted lines are limits or reference curves named on the chart.</p><div class="r-charts">${charts}</div>
         <h2>Datasheet</h2><table class="r-t r-ds"><thead><tr><th>Quantity</th><th class="n">Baseline</th><th class="n">Modified</th><th class="n">Δ</th></tr></thead><tbody>${ds}</tbody></table>
         <h2 class="r-break">Validation of the stock C172S preset</h2><p class="r-note">${esc(document.querySelector('.val-note').textContent)}</p>
         ${$('valtable').outerHTML.replace('id="valtable"', '').replace('class="datasheet compact"', 'class="r-t"')}`;
@@ -1321,7 +1321,7 @@ import { createScene } from './scene3d.js?v=20261225f';
     list.addEventListener('click', (e) => {
       const b = e.target.closest('[data-act]'); if (!b) return;
       openMenu(false);
-      ({ link: copyLink, report: printReport, json: exportJson, csv: exportCsv, ofl: exportOpenFlight, open: () => $('file-open').click() })[b.dataset.act]();
+      ({ link: copyLink, report: printReport, json: exportJson, csv: exportCsv, ofl: exportOpenFlight, open: () => $('file-open').click(), about: () => $('about').showModal() })[b.dataset.act]();
     });
     $('file-open').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importJson(f); e.target.value = ''; });
 

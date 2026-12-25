@@ -13,7 +13,9 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="description" content="Shape an aircraft in the hangar, test its airfoil, air loads and wing structure, then fly it over real terrain. All in the browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315181c'/%3E%3Cpath d='M15 4h2v24h-2zM4 12h24v4H4zM10 24h12v2H10z' fill='%23e5530f'/%3E%3C/svg%3E">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1f2a1b">
   <link rel="stylesheet" href="css/style.css?v=20261225f">
   <link rel="stylesheet" href="css/hangar.css?v=20261225f">
   <link rel="stylesheet" href="css/lab.css?v=20261225f">
@@ -29,51 +31,57 @@
   <link rel="modulepreload" href="js/lab-wing.js?v=20261225f">
 </head>
 <body class="hangar">
+  <div id="splash" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b><p>Opening the hangar</p></div>
+  <noscript><p class="nojs">Wingwright runs in the browser and needs JavaScript. Switch it on for this site, then load the page again.</p></noscript>
   <header class="topbar">
-    <div class="brand">
-      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg>
-      <h1>Wingwright</h1>
-      <span class="brand-sub">Light-aircraft modification bench</span>
-    </div>
-    <div class="modes" role="group" aria-label="View">
+    <h1 class="brand"><button type="button" id="btn-home" title="Start screen"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><span>Wingwright</span></button></h1>
+    <nav class="modes" aria-label="Sections">
       <button type="button" data-mode="hangar" aria-pressed="true">Hangar</button>
       <button type="button" data-mode="lab" aria-pressed="false">Test lab</button>
       <button type="button" data-mode="bench" aria-pressed="false">Engineering bench</button>
-    </div>
-    <div class="top-controls">
-      <label class="field-inline" for="preset">Aircraft</label>
-      <select id="preset"></select>
-      <span class="sep" aria-hidden="true"></span>
-      <button type="button" class="btn primary" id="btn-rebase" title="Use the current numbers as the new comparison baseline">Lock as baseline</button>
-      <button type="button" class="btn" id="btn-reset" title="Discard modifications and return to the baseline">Undo all mods</button>
-    </div>
+      <a href="fly/" id="nav-fly">Simulator</a>
+    </nav>
     <div class="tools">
+      <button type="button" class="btn icon" id="btn-bare" aria-pressed="false" title="Hide the panels (H)" aria-label="Hide the panels">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4C5.500 4 2.200 7 .8 10c1.400 3 4.700 6 9.200 6s7.800-3 9.200-6C17.800 7 14.500 4 10 4zm0 10a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-6.200a2.200 2.200 0 1 0 0 4.400 2.200 2.200 0 0 0 0-4.400z"/></svg>
+      </button>
+      <button type="button" class="btn icon" id="btn-full" aria-pressed="false" title="Full screen" aria-label="Full screen" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h5v2H5v3H3zM12 3h5v5h-2V5h-3zM3 12h2v3h3v2H3zM15 12h2v5h-5v-2h3z"/></svg>
+      </button>
+      <div class="menu" id="filemenu">
+        <button type="button" class="btn icon" id="btn-file" title="Share, save and open" aria-label="Share, save and open" aria-haspopup="true" aria-expanded="false" aria-controls="filemenu-list">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l4 4-1.400 1.400L11 5.800V13H9V5.800L7.400 7.400 6 6zM3 11h2v5h10v-5h2v7H3z"/></svg>
+        </button>
+        <ul class="menu-list" id="filemenu-list" role="menu" hidden>
+          <li role="none"><button type="button" role="menuitem" data-act="link">Copy link to this design</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="report">Print or save report (PDF)</button></li>
+          <li role="none" class="msep"></li>
+          <li role="none"><button type="button" role="menuitem" data-act="json">Download design (.json)</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="open">Open design (.json)</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="csv">Download datasheet (.csv)</button></li>
+          <li role="none"><button type="button" role="menuitem" data-act="ofl">Download for OpenFLIGHT simulator (.yaml)</button></li>
+          <li role="none" class="msep"></li>
+          <li role="none"><button type="button" role="menuitem" data-act="about">About, methods and sources</button></li>
+        </ul>
+        <input type="file" id="file-open" accept=".json,application/json" hidden>
+      </div>
+      <a class="btn primary" id="btn-fly" href="fly/" aria-label="Fly this design" title="Fly this design in the flight simulator">Fly<span class="wide">&nbsp;this design</span></a>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </header>
+
+  <main class="ws">
+    <div class="benchbar" role="group" aria-label="Design">
+      <select id="preset" aria-label="Aircraft"></select>
+      <button type="button" class="btn" id="btn-rebase" title="Compare with the current numbers from now on">Lock as baseline</button>
+      <button type="button" class="btn" id="btn-reset" title="Discard the modifications and return to the baseline">Undo all changes</button>
       <button type="button" class="btn icon" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3 1.5 7l4 4V8.2h4.2a2.8 2.8 0 0 1 0 5.6H8v1.7h1.7a4.5 4.5 0 0 0 0-9H5.5z"/></svg>
       </button>
       <button type="button" class="btn icon" id="btn-redo" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l4 4-4 4V8.2H6.3a2.8 2.8 0 0 0 0 5.6H8v1.7H6.3a4.5 4.5 0 0 1 0-9h4.2z"/></svg>
       </button>
-      <a class="btn primary" id="btn-fly" href="fly/" aria-label="Fly this design" title="Fly this design in the 6-DOF flight simulator">Fly<span class="wide">&nbsp;this design</span></a>
-      <div class="menu" id="filemenu">
-        <button type="button" class="btn" id="btn-file" aria-haspopup="true" aria-expanded="false" aria-controls="filemenu-list">Share &amp; export</button>
-        <ul class="menu-list" id="filemenu-list" role="menu" hidden>
-          <li role="none"><button type="button" role="menuitem" data-act="link">Copy link to this design</button></li>
-          <li role="none"><button type="button" role="menuitem" data-act="report">Print or save report (PDF)…</button></li>
-          <li role="none" class="msep"></li>
-          <li role="none"><button type="button" role="menuitem" data-act="json">Download design (.json)</button></li>
-          <li role="none"><button type="button" role="menuitem" data-act="open">Open design (.json)…</button></li>
-          <li role="none"><button type="button" role="menuitem" data-act="csv">Download datasheet (.csv)</button></li>
-          <li role="none" class="msep"></li>
-          <li role="none"><button type="button" role="menuitem" data-act="ofl">Download for OpenFLIGHT simulator (.yaml)</button></li>
-        </ul>
-        <input type="file" id="file-open" accept=".json,application/json" hidden>
-      </div>
     </div>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  </header>
-
-  <main class="ws">
     <aside class="params" aria-label="Modifications">
       <div class="pane-head">
         <h2>Modifications</h2>
@@ -139,7 +147,7 @@
 
     <section class="play" aria-label="Hangar">
       <div id="grips" class="grips" hidden></div>
-      <div id="tag" class="tag-card"><span class="hole" aria-hidden="true"></span><div id="tag-body" aria-live="polite"></div>
+      <div id="tag" class="tag-card"><span class="hole" aria-hidden="true"></span><button type="button" class="fold" data-fold aria-label="Fold this card"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 10.500 8 5.500l5 5" fill="none" stroke="currentColor" stroke-width="2.200"/></svg></button><div id="tag-body" aria-live="polite"></div>
         <div class="tag-act"><button type="button" class="b-run" id="run">Run the test</button><button type="button" class="b-board" id="btn-board">All jobs</button></div>
       </div>
       <div class="side">
@@ -156,20 +164,26 @@
       <div class="fade" id="fade"></div>
       <div class="lab" id="lab" hidden>
         <canvas id="lab-cv" role="img" aria-label="Wind tunnel"></canvas>
-        <div class="stations" id="stations" role="group" aria-label="Test">
+        <div class="lab-top"><div class="stations" id="stations" role="group" aria-label="Test">
           <button type="button" data-st="foil">Airfoil</button><button type="button" data-st="air">Whole aircraft</button><button type="button" data-st="wing">Wing structure</button>
-        </div>
-        <div class="tag-card" id="lab-tag"><span class="hole" aria-hidden="true"></span><div id="lab-read" aria-live="polite"></div><div class="tag-act" id="lab-act"></div></div>
-        <button type="button" class="b-smoke lab-more" id="lab-more" aria-expanded="false" aria-controls="lab-side">Charts</button>
+        </div><button type="button" class="b-smoke lab-more" id="lab-more" aria-expanded="false" aria-controls="lab-side">Charts</button></div>
+        <div class="tag-card" id="lab-tag"><span class="hole" aria-hidden="true"></span><button type="button" class="fold" data-fold aria-label="Fold this card"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 10.500 8 5.500l5 5" fill="none" stroke="currentColor" stroke-width="2.200"/></svg></button><div id="lab-read" aria-live="polite"></div><div class="tag-act" id="lab-act"></div></div>
         <div class="lab-ck" id="lab-key" hidden></div>
         <div class="lab-side" id="lab-side"></div>
         <div class="tray lab-tray" id="lab-tray"></div>
+      </div>
+      <div class="home" id="home" hidden>
+        <div class="home-head"><h2>Design an aircraft, then fly it.</h2><p>Shape it in the hangar, test its air loads and wing structure, and take it up over real terrain. It all runs in your browser.</p></div>
+        <div class="doors">
+          <button type="button" class="door" id="door-job"><b>Take a job</b><span>Six jobs, from a short farm strip to the North Atlantic. Reshape the aircraft until it can do the work, and win bronze, silver or gold.</span><i>See the jobs</i></button>
+          <button type="button" class="door" id="door-free"><b>Design freely</b><span>Pull the wing, the tail and the control surfaces into shape and watch the numbers follow. Test the result in the lab.</span><i>Open the hangar</i></button>
+          <a class="door now" href="fly/" id="door-fly"><b>Fly now</b><span>Eleven ready aircraft, from a Piper Cub to an F-16. Pick one, an airport and the weather. Nothing to design first.</span><i>Open the simulator</i></a>
+        </div>
       </div>
       <div class="board" id="board" role="dialog" aria-labelledby="board-h" hidden>
         <div class="board-in"><div class="board-head"><div><h2 id="board-h">Pick a job. Build the aircraft that can do it.</h2><p id="tally"></p></div><button type="button" id="board-x">Close</button></div>
           <ul id="cards"></ul>
           <div class="board-free"><span>Or build freely, starting from</span><div id="frees"></div></div>
-          <div class="board-free board-fly"><span>Or just fly, nothing to build</span><div><a class="pill" href="fly/#choose">Eleven ready aircraft</a></div></div>
         </div>
       </div>
     </section>
@@ -316,9 +330,27 @@
     </section>
   </main>
 
+  <dialog id="about" aria-labelledby="about-h">
+    <form method="dialog"><button class="btn" aria-label="Close">Close</button></form>
+    <h2 id="about-h">About Wingwright</h2>
+    <p>Wingwright designs a light aircraft, analyses it and flies it. All calculations run in this page, nothing is uploaded, and your designs stay in this browser unless you share a link.</p>
+    <h3>How the numbers are made</h3>
+    <dl>
+      <div><dt>Performance and stability</dt><dd>Lifting-line wing, blade-element propeller, drag build-up and linear stability equations. Checked against the Cessna 172S handbook in the Validation tab of the bench.</dd></div>
+      <div><dt>Airfoil</dt><dd>NeuralFoil by Peter Sharpe, a neural network trained on XFOIL.</dd></div>
+      <div><dt>Whole aircraft</dt><dd>Vortex lattice with the airfoil's drag and stall on top.</dd></div>
+      <div><dt>Wing structure</dt><dd>Finite elements for skin, spars, ribs and strut, with buckling and flutter. Within 3 % of beam theory.</dd></div>
+      <div><dt>Simulator</dt><dd>Six degrees of freedom, 240 steps a second, over terrain from Copernicus Sentinel-2, OpenStreetMap and Overture Maps.</dd></div>
+    </dl>
+    <p><b>These are conceptual-design estimates. Do not use them for flight planning, building or certification.</b></p>
+    <h3>Code and sources</h3>
+    <p>The program is open source under the MIT licence: <a href="https://github.com/harshjoshi7/wingwright">code, methods and limits on GitHub</a>. The aircraft models in the simulator are the work of others and keep their own licences (GPL and AGPL), named in each <a href="https://github.com/harshjoshi7/wingwright/tree/main/fly/aircraft">aircraft's folder</a>. The landscape data is listed under <a href="fly/scenery/LICENCE.md">scenery sources</a>. 3D drawing by <a href="https://threejs.org/">three.js</a>. Inspired by <a href="https://github.com/saxenatrishir9/planemod-pro">PlaneMod Pro</a> by Trishir Saxena.</p>
+  </dialog>
+
   <article id="report" class="report" aria-hidden="true"></article>
 
   <script src="js/physics.js?v=20261225f"></script>
+  <script>setTimeout(() => { if (!document.body.classList.contains('loaded')) document.querySelector('#splash p').innerHTML = 'This takes longer than usual. Check the connection, then <a href="">load the page again</a>.'; }, 15000);</script>
   <script src="js/presets.js?v=20261225f"></script>
   <script src="js/airfoils.js?v=20261225f"></script>
   <script src="js/airfoil.js?v=20261225f"></script>

@@ -243,9 +243,8 @@ export function createWing(ctx) {
   /** After an edit: a quick answer while the ruler moves, the full one when it rests. */
   function changed() { if (!on || !App.result) return; build(); if (designKey() === key && res) { paint(); readout(); return; } analyse(true); key = ''; clearTimeout(calmDown); calmDown = setTimeout(() => { if (on) analyse(false).then(side); }, 160); }
   /** Looks down on the near wing, clear of the panels at the sides and above. */
-  function camera(cut) {
-    const a = App.current, wide = ctx.view.camera.aspect > 1.15, big = Math.max(a.span, a.fusLength * 1.2), D = big * (wide ? 1.22 : 1.65), c = wide ? new THREE.Vector3(0.17 * a.span, 0.115 * big, 0.36 * a.fusLength) : new THREE.Vector3(0, 0.6, 0.36 * a.fusLength), from = wide ? new THREE.Vector3(0.72, 0.8, -0.86) : new THREE.Vector3(-0.3, 0.36, -1);
-    ctx.view.camera.fov = wide ? 38 : 68; ctx.view.camera.updateProjectionMatrix(); ctx.flyTo({ pos: c.clone().add(from.normalize().multiplyScalar(D)), tgt: c }, cut);
+  /** The near wing from tip to root with the cabin; the far wing may run out of the window. */
+  function camera(cut) { const far = -0.16 * App.current.span; ctx.frame({ from: [0.72, 0.8, -0.86], door: ctx.door(), part: (p) => (p.x < far ? p.clone().setX(far) : p) }, cut);
   }
   return {
     open() { on = true; broken = pulling = null; key = ''; ctx.world.dim(true); ctx.view.setOption('liftMode', 'off'); controls(); camera(false); ctx.read.innerHTML = '<h2>Building the wing</h2>'; setTimeout(() => { if (on) analyse(false).then(side); }, 30); raf = requestAnimationFrame(tick); canvas().addEventListener('pointermove', point); canvas().addEventListener('pointerleave', point); },

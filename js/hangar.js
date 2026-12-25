@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { createWorld } from './world.js?v=20261225f';
 import { createSmoke } from './smoke.js?v=20261225f';
+import { createFraming } from './framing.js?v=20261225f';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -13,11 +14,11 @@ const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minim
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
 
-if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then(start); else document.body.classList.add('no-hangar');
+if (App && App.scene) document.fonts.load('700 40px Saira').catch(() => {}).then(start); else document.body.classList.add('no-hangar', 'loaded');
 
 function start() {
   const view = App.scene, world = createWorld(view), smoke = createSmoke(view), body = document.body, stageEl = $('stage');
-  let job = null, begin = null, verdict = null, runNow = null, smokeOn = false, ctlOn = false, drag = null, shownWorld = '';
+  let job = null, begin = null, verdict = null, runNow = null, smokeOn = false, ctlOn = false, drag = null, shownWorld = '', lab = false;
   let won = store.get('ww-jobs', {});            // { jobId: { medal, value, design } }
 
   // ---------------------------------------------------------------- jobs
@@ -117,9 +118,24 @@ function start() {
   }
   function openBoard() { if (runNow) return; drawBoard(); $('board').hidden = false; body.classList.add('board-open'); const f = $('cards').querySelector('button'); if (f) f.focus({ preventScroll: true }); }
   function closeBoard() { $('board').hidden = true; body.classList.remove('board-open'); store.set('ww-seen', 1); }
+  // ----------------------------------------------------------- start screen
+  let homeOn = false;
+  function openHome() { if (runNow) return; if (lab || body.classList.contains('bench')) mode('hangar'); stopSmoke(); stopControls(); bare(false); closeBoard(); homeOn = true; $('home').hidden = false; body.classList.add('home-open'); lookAt('home'); }
+  function closeHome() { if (!homeOn) return; homeOn = false; $('home').hidden = true; body.classList.remove('home-open'); once.set(); lookAt('iso'); }
+  const once = { get: () => { try { return sessionStorage.getItem('ww-home'); } catch (e) { return null; } }, set: () => { try { sessionStorage.setItem('ww-home', '1'); } catch (e) { /* private window */ } } };
+  $('btn-home').addEventListener('click', () => (homeOn ? closeHome() : openHome())); $('door-free').addEventListener('click', closeHome); $('door-job').addEventListener('click', () => { closeHome(); openBoard(); });
+  $('door-fly').addEventListener('click', once.set); $('nav-fly').addEventListener('click', once.set);
+  // ------------------------------------------- folded cards, hidden panels, full screen
+  function fold(on) { body.classList.toggle('folded', on); store.set('ww-fold', on); document.querySelectorAll('[data-fold]').forEach((b) => { b.setAttribute('aria-expanded', !on); b.setAttribute('aria-label', on ? 'Unfold this card' : 'Fold this card'); }); eye.again(); }
+  document.querySelectorAll('[data-fold]').forEach((b) => b.addEventListener('click', () => fold(!body.classList.contains('folded'))));
+  function bare(on) { if (body.classList.contains('bare') === on) return; body.classList.toggle('bare', on); const b = $('btn-bare'), t = on ? 'Show the panels' : 'Hide the panels'; b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', t); b.title = `${t} (H)`; eye.again(); }
+  $('btn-bare').addEventListener('click', () => bare(!body.classList.contains('bare')));
+  const full = $('btn-full'); full.hidden = !document.fullscreenEnabled; full.addEventListener('click', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
+  document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; full.setAttribute('aria-pressed', on); full.title = on ? 'Leave full screen' : 'Full screen'; full.setAttribute('aria-label', full.title); });
+  document.addEventListener('keydown', (e) => { if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' || runNow || homeOn || !body.classList.contains('hangar') || !$('board').hidden || document.querySelector('dialog[open]')) return; bare(!body.classList.contains('bare')); });
   $('btn-board').addEventListener('click', openBoard); $('board-x').addEventListener('click', closeBoard);
   $('board').addEventListener('click', (e) => { const a = e.target.closest('[data-job]'), f = e.target.closest('[data-free]'); if (a) openJob(a.dataset.job, (won[a.dataset.job] || {}).design); else if (f) openFree(f.dataset.free); else if (e.target.id === 'board') closeBoard(); });
-  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('board').hidden) closeBoard(); else if (runNow) endRun(); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('board').hidden) closeBoard(); else if (runNow) endRun(); else if (homeOn) closeHome(); else if (body.classList.contains('bare')) bare(false); });
 
   // ------------------------------------------------------------------ dials
   const DIAL = {
@@ -220,22 +236,13 @@ function start() {
   }
 
   // ----------------------------------------------------------------- camera
-  let cam = null;
-  function shot(name) {
-    const a = App.current, S = Math.max(a.span, a.fusLength * 1.25), asp = view.camera.aspect, wide = asp > 1.15, k = wide ? 1 : 0.88 / Math.min(1, asp * 1.15), c = new THREE.Vector3(0, 0.3, 0.45 * a.fusLength);
-    const at = { iso: [-0.62, 0.30, -0.98, 1.22], top: [-0.001, 1, 0.02, 1.35], side: [-1, 0.1, 0.02, 1.1], front: [0.03, 0.14, -1, 1.25], smoke: [-0.62, 0.34, 0.95, 1.25], ctl: [-0.5, 0.62, 0.95, 1.18] }[name], d = new THREE.Vector3(at[0], at[1], at[2]).normalize().multiplyScalar(at[3] * S * k), pos = c.clone().add(d);
-    if (name !== 'top') { pos.x = clamp(pos.x, -16.5, 16.5); } pos.z = Math.min(pos.z, 17.5); pos.y = Math.max(view.craft ? view.craft.Lo.groundY + 0.6 : 0, pos.y);
-    view.camera.near = 0.5; view.camera.far = 9000; view.camera.fov = wide ? 38 : 56; view.camera.updateProjectionMatrix(); return { pos, tgt: c };
-  }
-  function lookAt(name, cut) { if (!view.craft) return; flyTo(shot(name), cut); }
-  function flyTo(s, cut) { if (cut || calm) { view.camera.position.copy(s.pos); view.controls.target.copy(s.tgt); cam = null; } else cam = { t: performance.now(), p0: view.camera.position.clone(), q0: view.controls.target.clone(), p1: s.pos, q1: s.tgt }; }
+  const eye = createFraming(view, world, stageEl, calm);
+  const LOOKS = { iso: [-0.62, 0.34, -0.98], top: [-0.001, 1, 0.02], side: [-1, 0.1, 0.02], front: [0.03, 0.14, -1], home: [-0.5, 0.2, -1], smoke: [-0.62, 0.34, 0.95], ctl: [-0.5, 0.62, 0.95] };
+  /** Standing room outside the open door is only used by narrow windows, which need the distance. */
+  const door = () => stageEl.clientWidth < 1.15 * stageEl.clientHeight;
+  function lookAt(name, cut) { eye.frame({ from: LOOKS[name], pad: body.classList.contains('hangar') && !lab ? 44 : 26, door: door() }, cut); }
   document.querySelectorAll('[data-look]').forEach((b) => b.addEventListener('click', () => lookAt(b.dataset.look)));
-  /** Move the picture's centre into the space the tag and the dials leave free. */
-  function offset() {
-    const w = stageEl.clientWidth, h = stageEl.clientHeight; if (!w) return; view.camera.aspect = w / h;
-    if (!body.classList.contains('hangar')) { view.camera.clearViewOffset(); view.camera.updateProjectionMatrix(); return; }
-    const big = w > 900; view.camera.setViewOffset(w, h, runNow || lab ? 0 : big ? -w * 0.1 : 0, runNow ? 0 : big ? h * 0.055 : h * 0.02, w, h);
-  }
+  function offset() { if (runNow) eye.centre(); else eye.again(true); }
   new ResizeObserver(offset).observe(stageEl);
 
   // --------------------------------------------------------------- test runs
@@ -357,43 +364,53 @@ function start() {
   let marksOn = null, ghostOn = null;
 
   function enter() {
-    body.classList.add('hangar'); view.setStage(false); view.setPropRate(0); view.controls.minDistance = 5; view.controls.maxDistance = 24; view.controls.enablePan = false; view.controls.maxPolarAngle = Math.PI * 0.56;
+    body.classList.remove('bench'); body.classList.add('hangar'); room(); view.setPropRate(0);
     view.setOption('ghost', false); view.setOption('liftMode', 'off'); marksOn = ghostOn = null; $('btn-fly').classList.add('go');
-    if (shownWorld !== 'hangar') { world.hangar(view.craft.Lo.groundY); shownWorld = 'hangar'; } offset();
+  }
+  /** The aircraft parked in the hangar, with the camera's limits. */
+  function room() {
+    view.setStage(false); view.controls.minDistance = 4; view.controls.maxDistance = 34; view.controls.enablePan = false; view.controls.maxPolarAngle = Math.PI * 0.5;
+    if (shownWorld !== 'hangar') { world.hangar(view.craft.Lo.groundY); shownWorld = 'hangar'; }
   }
   let benchDrawn = false;
-  function leave() {
-    stopSmoke(); stopControls(); closeBoard(); body.classList.remove('hangar', 'marks'); shownWorld = ''; world.bench(); view.setPropRate(0.35);
-    view.camera.near = 0.1; view.camera.far = 500; view.camera.fov = 35; view.controls.minDistance = 4; view.controls.maxDistance = 80; view.controls.enablePan = true; view.controls.maxPolarAngle = Math.PI * 0.495; view.camera.clearViewOffset(); view.camera.updateProjectionMatrix();
-    view.setOption('paint', null); view.setOption('paint2', null); view.setOption('markers', $('opt-markers').checked); view.setOption('ghost', $('opt-ghost').checked);
-    const on = document.querySelector('[data-lift].on'); view.setOption('liftMode', on ? on.dataset.lift : 'cruise'); view.setStage(true);
-    App.render(); if (!benchDrawn) { benchDrawn = true; App.drawValidation(); } scrollTo(0, 0);
+  /** The engineering bench: the same aircraft in the same hangar, in a pane between the numbers. */
+  function bench() {
+    stopSmoke(); stopControls(); closeBoard(); body.classList.remove('hangar', 'marks'); body.classList.add('bench'); room(); view.setPropRate(0);
+    view.setOption('markers', $('opt-markers').checked); view.setOption('ghost', $('opt-ghost').checked); const on = document.querySelector('[data-lift].on'); view.setOption('liftMode', on ? on.dataset.lift : 'cruise');
+    App.render(); if (!benchDrawn) { benchDrawn = true; App.drawValidation(); } scrollTo(0, 0); view.setView('iso', true);
   }
+  view.setView = (name, cut) => eye.frame({ from: LOOKS[name] || LOOKS.iso, pad: 30, door: door() }, cut);
+  // a stability mode plays in the air, where it belongs
+  const pose = view.setPose; view.setPose = (p) => { const to = p ? 'air' : 'hangar'; if (body.classList.contains('bench') && shownWorld !== to) { shownWorld = to; if (p) world.sky('farm'); else world.hangar(view.craft.Lo.groundY); } pose(p); };
   // the test lab (lab.js) is drawn over the hangar and shares its camera and light
-  let lab = false; const tellLab = (on) => { lab = on; offset(); body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
-  function mode(m) { if (runNow) return; stopControls(); if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') leave(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
+  const tellLab = (on) => { lab = on; body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
+  function mode(m) { if (runNow) return; closeHome(); bare(false); stopControls(); const anim = $('mode-sel'); if (anim.value) { anim.value = ''; anim.dispatchEvent(new Event('change')); } if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') bench(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => mode(b.dataset.mode)));
 
-  let last = 0, gy = 0;
+  let last = 0, gy = 0, framed = App.presetKey;
   view.onFrame((now) => {
     if (runNow) { runNow.dt = Math.min(0.05, (now - last) / 1000); runFrame(now); }
-    else if (body.classList.contains('hangar')) {
-      if (cam) { const t = Math.min(1, (now - cam.t) / 900), e = ease(t); view.camera.position.lerpVectors(cam.p0, cam.p1, e); view.controls.target.lerpVectors(cam.q0, cam.q1, e); if (t >= 1) cam = null; }
-      const c = view.camera.position, f = view.craft && view.craft.Lo.groundY; c.set(clamp(c.x, -17, 17), clamp(c.y, f + 0.35, f + world.headroom(c.x, c.z)), clamp(c.z, -30, 18)); view.camera.lookAt(view.controls.target);
-      if (f !== gy && shownWorld === 'hangar') { gy = f; world.hangar(f); } world.follow(view.rig.position); if (ctlOn) wave(now); placeGrips();
+    else if (shownWorld === 'air') eye.tick(now, true, true);
+    else {
+      if (App.presetKey !== framed) { framed = App.presetKey; eye.again(); }
+      eye.tick(now, door()); if (homeOn) eye.drift(now); const f = view.craft && view.craft.Lo.groundY;
+      if (f !== gy && shownWorld === 'hangar') { gy = f; world.hangar(f); } world.follow(view.rig.position); if (ctlOn) wave(now); if (body.classList.contains('hangar')) placeGrips();
     }
     if (smokeOn && !calm) smoke.tick(now); last = now;
   });
-  stageEl.addEventListener('pointerdown', () => { cam = null; });
 
   // open where the visitor left off: a shared design opens as it was sent, a new visitor sees the job board
   const jid = store.get('ww-job', null), known = J.JOBS.find((j) => j.id === jid);
   begin = App.baseline;
   if (App.fromLink) { if (known && App.presetKey === known.preset && J.hours(J.startOf(known, P), App.baseline) < 1e-6) { job = known; begin = J.startOf(known, P); } }
   else { job = known || J.JOBS[0]; begin = J.startOf(job, P); const w = won[job.id]; App.load(job.preset, begin, w ? Object.assign({}, begin, w.design) : begin); }
-  window.WWHangar = { openJob, openFree, startRun, endRun, mode, view, world, lookAt, flyTo, get verdict() { return verdict; }, get running() { return runNow; } };
-  mode(store.get('ww-mode', 'hangar') === 'bench' ? 'bench' : 'hangar');
+  window.WWHangar = { openJob, openFree, startRun, endRun, mode, view, world, lookAt, eye, door, get verdict() { return verdict; }, get running() { return runNow; } };
+  // ?view=hangar, lab or bench opens that section; the simulator links here that way
+  const asked = new URLSearchParams(location.search).get('view'), views = ['hangar', 'lab', 'bench']; if (views.includes(asked)) { once.set(); history.replaceState(null, '', location.pathname + location.hash); }
+  mode(views.includes(asked) ? asked : store.get('ww-mode', 'hangar') === 'bench' ? 'bench' : 'hangar');
+  body.classList.toggle('folded', !!store.get('ww-fold', false)); if (body.classList.contains('folded')) fold(true);
   body.classList.add('ready');
-  if (!store.get('ww-seen', 0) && !App.fromLink) openBoard();
+  if (!once.get() && !App.fromLink) openHome();
   document.dispatchEvent(new CustomEvent('ww:hangar'));
+  requestAnimationFrame(() => requestAnimationFrame(() => body.classList.add('loaded')));
 }

@@ -239,7 +239,7 @@ export function createAir(ctx) {
     const step = (t) => { if (!on) return; s.alpha = Math.min(22, s.alpha + Math.min(0.05, (t - last) / 1000) * 3.2); last = t; run(); const w = lat.strips.map((q, i) => i).filter((i) => lat.strips[i].name === 'wing'); if (s.alpha < 22 && w.filter((i) => r.stalled[i]).length / w.length < 0.2) slowing = requestAnimationFrame(step); };
     slowing = requestAnimationFrame(step);
   }
-  function camera(cut) { const a = App.current, S = Math.max(a.span, a.fusLength * 1.25), wide = ctx.view.camera.aspect > 1.15, k = wide ? 1 : 1.35, c = new THREE.Vector3(0, 0.7, 0.42 * a.fusLength); ctx.view.camera.fov = wide ? 38 : 56; ctx.view.camera.updateProjectionMatrix(); ctx.flyTo({ pos: c.clone().add(new THREE.Vector3(-0.58, 0.55, -0.92).normalize().multiplyScalar(1.42 * S * k)), tgt: c }, cut); }
+  function camera(cut) { ctx.frame({ from: [-0.58, 0.5, -0.92], door: ctx.door() }, cut); }
   return {
     open() {
       on = true; ctx.world.dim(true); ctx.view.setOption('liftMode', 'off'); controls(); camera(false); ctx.read.innerHTML = '<h2>Building the panels</h2>';

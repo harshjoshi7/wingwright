@@ -4,7 +4,7 @@ import * as THREE from "three";
 
 const D2R = Math.PI / 180, wrap = d => ((d % 360) + 360) % 360, off = (a, b) => ((a - b + 540) % 360) - 180, pad = (v, n) => String(Math.round(v)).padStart(n, "0");
 const C = { sky: "#1f8fd8", ground: "#8a5a26", white: "#f2f5f7", green: "#33e36b", cyan: "#39d5ff", yellow: "#ffe14a", amber: "#ffab2e", grey: "#4b545e", dark: "#20262d", pink: "#e06cff" };
-const font = (g, px, w = 600) => { g.font = `${w} ${px}px "Hanken Grotesk", system-ui, sans-serif`; };
+const font = (g, px, w = 600) => { g.font = `semi-condensed ${w} ${px}px Saira, system-ui, sans-serif`; };
 const text = (g, t, x, y, px, color = C.white, align = "center") => { font(g, px); g.fillStyle = color; g.textAlign = align; g.textBaseline = "middle"; g.fillText(t, x, y); };
 const line = (g, pts, color, w = 3) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
 const shape = (g, pts, fill) => { g.fillStyle = fill; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
