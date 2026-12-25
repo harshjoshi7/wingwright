@@ -107,7 +107,7 @@ const AIRCRAFT = {
     from: { 'size, weight, thrust, speeds': 'https://booksite.elsevier.com/9780340741528/appendices/data%2Da/table-1/table.htm', 'clean stall speed, take-off speed': 'https://aircraftinvestigation.info/airplanes/Airbus_A320-200_V2500.html', 'inertias in roll and pitch': 'https://github.com/legoboyvdlp/A320-family' },
     m: 64500, S: 122.4, b: 33.91, len: 37.57, w: 3.95, taper: 0.24, sweep: 25, wash: -4, inc: 3, naca: '2412', dihedral: 5, cg: 0.33, e: 0.8,
     tail: { S: 31, b: 12.45, inc: -1 }, fin: { S: 21.5, h: 6.26 }, surf: [0.78, 0.96, 0.25, 0.35, 0.3], travel: [28, 25, 25], inertia: [709691 * SLUG, 1837076 * SLUG],
-    look: { eye: [-16.193, 1.403, 0.45, -13], cut: [5.2, 11.5], back: 62, closed: true },
+    look: { eye: [-16.193, 1.403, 0.45, -13], cut: [7.2, 11.5], back: 62, closed: true },
     model: { nose: -18.8, wing: -6, tail: 15.4, up: -0.2, wheels: [[-13.65, -3.51], [-1.13, 3.87, -3.56]] },
     thrust: (V, h) => { const i = W.isa(h), M = V / i.a; return 2 * 111200 * Math.pow(i.rho / 1.225, 0.7) * (1 - 0.95 * M + 0.32 * M * M); }, Mcr: 0.755,
     // the published clean stall speed (165 kt) is taken at the largest weight, 73.5 t, the one with flaps (109 kt) at the largest landing weight

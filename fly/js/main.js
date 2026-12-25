@@ -511,7 +511,7 @@ function menuCamera(dt) {
   const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
   camera.position.set(p.x + Math.sin(psi) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.cos(psi) * Math.cos(el) * d);
   const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x); camera.position.y = Math.max(camera.position.y, gh + 1.2);
-  camera.lookAt(p); camera.rotateX(-up * (camera.aspect < 0.8 ? 1.7 : 1) * camera.fov * D2R);
+  camera.lookAt(p); camera.rotateX(-(camera.aspect < 0.8 ? Math.min(0.3, up * 1.7) : up) * camera.fov * D2R);
 }
 
 // ------------------------------------------------------------------ main loop

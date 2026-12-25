@@ -299,6 +299,7 @@ class Model:
         if name in s.map:
             m = s.map[name]
             if isinstance(m, (int, float)): return float(m)
+            if isinstance(m, dict): s.used[name] = "rule"; return m
             m = (m,) if isinstance(m, str) else m; s.used[name] = m[0]; e = {"v": m[0]}
             if len(m) > 1 and m[1] != 1: e["f"] = m[1]
             if len(m) > 2 and m[2]: e["o"] = m[2]
@@ -449,9 +450,12 @@ class Model:
         """(centre, axis, name of the object that marked it), in the model's axes."""
         ax = a.at("axis"); hidden = None; c = None
         if ax is not None and ax.get("object-name"):
-            hidden = ax.get("object-name"); ln = find_line(group, hidden)
+            # the line that marks an axis disappears with its first use, and counts from its end to its start
+            hidden = ax.get("object-name"); seen = group.__dict__.setdefault("lines", {}); ln = seen.get(hidden)
+            if ln is None: ln = find_line(group, hidden)
+            if ln is not None: seen[hidden] = ln
             if ln is None: v = np.array([0., 0, 1]); c = np.zeros(3)
-            else: v = ln[1] - ln[0]; c = (ln[0] + ln[1]) / 2
+            else: v = ln[0] - ln[1]; c = (ln[0] + ln[1]) / 2
         elif ax is not None and (ax.at("x1-m") is not None or ax.at("x2-m") is not None or ax.at("y1-m") is not None or ax.at("z1-m") is not None):
             p1, p2 = [to_gl([ax.num(f"{k}{j}-m") for k in "xyz"]) for j in (1, 2)]; v = p2 - p1; c = (p1 + p2) / 2
         elif ax is not None: v = to_gl([ax.num("x"), ax.num("y"), ax.num("z")])
