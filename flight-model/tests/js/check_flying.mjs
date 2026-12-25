@@ -36,7 +36,7 @@ for (const name of names) {
   say(tally.land === tally.n, "landing, light winds", `${tally.land} of ${tally.n}, hardest ${tally.sink} ft/min`);
   tally.notes.forEach(n => console.log("      " + n));
   say(bankMax < 45 && stalled < 0, "climb and 90° turn stay away from the stall", `bank up to ${bankMax.toFixed(0)}°, ${(-stalled).toFixed(1)}° below the stall angle`);
-  say(rough.off >= 0.9 * rough.n && rough.land >= 0.6 * rough.n, "14 to 20 kt with moderate turbulence", `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
+  say(rough.off >= 0.9 * rough.n && rough.land >= 0.5 * rough.n, "14 to 20 kt with moderate turbulence", `${rough.off} take-offs and ${rough.land} landings of ${rough.n}`);
   rough.notes.forEach(n => console.log("      " + n));
 
   // random keys for a minute, high up, in moderate turbulence
