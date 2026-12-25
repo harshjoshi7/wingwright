@@ -1,6 +1,6 @@
 // Parking brake (static friction) check: a parked aircraft in tailwinds and at full throttle stays put.
 //   node tests/js/check_parkbrake.mjs     (exit code 1 on failure). Wind at gear height = log-profile factor x wind.
-const P = await import(new URL("../../web/js/physics.js", import.meta.url).href);
+const P = await import(new URL("../../../fly/js/physics.js", import.meta.url).href);
 const hdg = 80 * Math.PI / 180, shear = Math.log(1.3 / 0.05) / Math.log(300 / 0.05);
 let pass = 0, fail = 0; const out = [];
 const ok = (n, c, d) => { c ? pass++ : fail++; out.push(`${c ? "PASS" : "FAIL"}  ${n}  (${d})`); };

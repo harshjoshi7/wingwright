@@ -22,7 +22,7 @@ track, v to its right, w down), as is usual for flight simulation. Only the tran
 components are modelled; the rotational (p, q, r) gust terms of the standard are omitted.
 
 Random numbers come from mulberry32 with the Box-Muller transform, the same generator as
-web/js/aplogic.js, so a seed reproduces the same turbulence in Python and in the browser.
+fly/js/aplogic.js, so a seed reproduces the same turbulence in Python and in the browser.
 
 Wind shear (MIL-F-8785C, Category C flight phases, z0 = 0.15 ft):
     W(h) = W20 ln(h / z0) / ln(20 ft / z0)
@@ -39,7 +39,7 @@ H20 = 20 * FT           # reference height of W20 [m]
 
 
 class Mulberry32:
-    """Seedable uniform generator, bit-for-bit the mulberry32 of web/js/aplogic.js."""
+    """Seedable uniform generator, bit-for-bit the mulberry32 of fly/js/aplogic.js."""
 
     def __init__(self, seed):
         self.a = int(seed) & 0xFFFFFFFF

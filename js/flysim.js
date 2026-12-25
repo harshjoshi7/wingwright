@@ -1,6 +1,6 @@
 /*
  * "Fly this design": the current design as an aircraft record for the 6-DOF flight simulator
- * (harshjoshi7.github.io/aircraft-6dof-sim, js/design.js reads it).
+ * in fly/ (fly/js/design.js reads it).
  *
  * The record travels in the link itself (after #, so it is never sent to a server). It holds:
  *   - mass, inertias, reference sizes and the stability and control derivatives at the cruise point,
@@ -16,7 +16,7 @@
 (function (root) {
   'use strict';
   const OF = typeof module !== 'undefined' && module.exports ? require('./openflight.js') : root.WWOpenFlight;
-  const SIM_URL = 'https://harshjoshi7.github.io/aircraft-6dof-sim/';
+  const SIM_URL = 'fly/';
   const V_GRID = [0, 10, 20, 30, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 120], H_GRID = [0, 1500, 3000, 4500, 6000];
 
   // least squares for y = a + b x

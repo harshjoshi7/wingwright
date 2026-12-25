@@ -1,7 +1,8 @@
-# Aircraft 6-DOF flight simulator (North American Navion)
+# Flight simulator and flight model
 
-**[Live 3D Simulator](https://harshjoshi7.github.io/aircraft-6dof-sim/)** ·
-**[Telemetry Replay Viewer](https://harshjoshi7.github.io/aircraft-6dof-sim/replay.html)**
+Part of [Wingwright](../README.md). This page covers the simulator in [`fly/`](../fly/) and the Python model it is checked against, which lives in this folder.
+
+**[Fly it](https://harshjoshi7.github.io/wingwright/fly/)** · **[Telemetry replay](https://harshjoshi7.github.io/wingwright/fly/replay.html)**
 
 A nonlinear six-degree-of-freedom flight simulator that you can **fly yourself in 3D** over real
 terrain, from real runways. The flight model is verified against exact solutions and an
@@ -19,7 +20,7 @@ independent textbook linear model.
   ALT, autothrottle, flight director) and a crosswind ILS autoland: press **3 mile final**,
   then **Fly the ILS**, and it flies the approach, flare, decrab, touchdown and rollout hands-off.
 - **Analyse it (Python):** trim, numerical linearisation, modal analysis and scripted
-  manoeuvres, with a [replay page](web/replay.html) for the validated time histories.
+  manoeuvres, with a [replay page](../fly/replay.html) for the validated time histories.
 - **Stress it:** Dryden turbulence, MIL-standard wind shear and 1-cosine gusts (validated
   against the analytic spectra), and a 150-run Monte Carlo study of the autoland in crosswind
   and turbulence ([results](#robustness-monte-carlo-autoland-study)).
@@ -34,26 +35,27 @@ stability derivatives published in Nelson's *Flight Stability and Automatic Cont
 
 ## Quick start
 
+Run these in the `flight-model` folder.
+
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe -m pip install -e .   # optional: installs the sixdof package (pyproject.toml)
 .venv\Scripts\python.exe validate.py        # verification cases, modes -> results/validation.md
 .venv\Scripts\python.exe -m pytest -q       # the same cases as automated tests
-.venv\Scripts\python.exe run_scenarios.py   # fly the manoeuvres -> results/*.csv, web/data.js
+.venv\Scripts\python.exe run_scenarios.py   # fly the manoeuvres -> results/*.csv, fly/data.js
 .venv\Scripts\python.exe run_montecarlo.py  # autoland Monte Carlo study (about 8 min) -> results/montecarlo_autoland.*
 ```
 
-**Fly the simulator.** The page uses JavaScript modules, so serve the `web` folder rather than
+**Fly the simulator.** The page uses JavaScript modules, so serve the whole repository rather than
 opening the file directly:
 
 ```powershell
-.venv\Scripts\python.exe -m http.server 8767 --bind 127.0.0.1 --directory web
+.venv\Scripts\python.exe -m http.server 8767 --bind 127.0.0.1 --directory ..
 ```
 
-Then open http://127.0.0.1:8767 in Edge or Chrome. The live version is at
-https://harshjoshi7.github.io/aircraft-6dof-sim/ (the `gh-pages` branch, published from `web/` with
-`git subtree push --prefix web origin gh-pages`).
+Then open http://127.0.0.1:8767/fly/ in Edge or Chrome. The live version is at
+https://harshjoshi7.github.io/wingwright/fly/.
 Internet access is needed for the map tiles. Without satellite pictures the ground is coloured from the height data. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
@@ -206,7 +208,7 @@ Navion modes at sea level, 53.38 m/s (from the linearised nonlinear model):
 
 All modes are stable, and the spiral is very slowly convergent.
 
-Scenarios flown by `run_scenarios.py` (nonlinear; telemetry in `results/*.csv` and `web/data.js`, all seven viewable in the [replay page](web/replay.html)):
+Scenarios flown by `run_scenarios.py` (nonlinear; telemetry in `results/*.csv` and `fly/data.js`, all seven viewable in the [replay page](../fly/replay.html)):
 
 | Scenario | Duration | Key results |
 |---|---|---|
@@ -223,8 +225,8 @@ Scenarios flown by `run_scenarios.py` (nonlinear; telemetry in `results/*.csv` a
 ## Flight control system
 
 [`sixdof/autopilot.py`](sixdof/autopilot.py) is the reference implementation;
-[`web/js/autopilot.js`](web/js/autopilot.js) is a line-by-line port. The plant code
-(`sixdof/model.py`, `web/js/physics.js`) is unchanged open loop: the autopilot only reads a
+[`fly/js/autopilot.js`](../fly/js/autopilot.js) is a line-by-line port. The plant code
+(`sixdof/model.py`, `fly/js/physics.js`) is unchanged open loop: the autopilot only reads a
 sensor set (attitude, rates, airspeed, inertial velocity, position, main-wheel height) and
 writes elevator, aileron, rudder, throttle and brake. It is a cascaded inner/outer-loop design
 in the style of Nelson Ch. 8:
@@ -285,7 +287,7 @@ The autoland ends ("Autoland complete", AP and FD off, reported once) when all t
 have been on the ground continuously for 2 s with a ground speed below 0.3 m/s. Ground speed is
 used, not airspeed, so a steady wind does not hold the AP in ROLLOUT. A bounce restarts the 2 s
 hold. A stop off the paved runway is reported as "Stopped off the runway" instead. The rule is
-in `web/js/aplogic.js` and is tested by `tests/js/check_aplogic.mjs`.
+in `fly/js/aplogic.js` and is tested by `tests/js/check_aplogic.mjs`.
 
 **Tailwind on the ground is outside the flight model.** Once the aircraft is slower than the tailwind, the air reaches it from behind. The aerodynamic model (Nelson's linear stability derivatives) is then evaluated near an angle of attack of 180°. There it gives CL ≈ 14 and CD ≈ 18, pushing the aircraft forward with about 2 kN; a real 20 kt tailwind pushes a stopped light aircraft with roughly 0.1–0.2 kN. The smoothed tyre friction (no static friction) can only resist that push while sliding, so with 20 kt from behind and autoland braking the aircraft creeps at about 0.37 m/s and does not stop. This is a model-validity limit, not a measured behaviour.
 
@@ -370,7 +372,7 @@ turbulence is translational Dryden at the centre of gravity with quasi-steady ae
 
 ### What is added for piloted flight
 
-The browser model (`web/js/physics.js`) is the Python model plus the items below. These are
+The browser model (`fly/js/physics.js`) is the Python model plus the items below. These are
 **assumptions** needed to fly from a runway; they are not from Nelson and are not validated
 against Navion data.
 
@@ -379,7 +381,7 @@ against Navion data.
 | Engine and propeller | Thrust = throttle x min(static cap x sigma, eta_p P lapse / V), with Gagg-Ferrar power lapse sigma - (1 - sigma)/7.55 | P = 205 hp (Continental E-185 take-off rating), eta_p = 0.80, static thrust 2.9 kN |
 | Landing gear | Three spring-damper struts with tanh-smoothed rolling, braking and side friction; nose-wheel steering linked to the rudder pedals | Nose 1.9 m ahead of the CG, mains 0.35 m behind, track 2.6 m, 1.15 m below the CG; k = 40/70 kN/m; mu = 0.025 rolling, 0.55 braking, 0.7 side |
 | Control travel | Elevator +/-25 deg, aileron +/-15 deg, rudder +/-25 deg; elevator trim +/-10 deg | |
-| Wind and turbulence | The wind slider sets the wind at 20 ft (W20); the MIL-F-8785C log profile scales it with height (1.8 x W20 at 300 m). Turbulence is the validated Dryden model of `sixdof/turbulence.py` (`web/js/turbulence.js`), with light, moderate and severe meaning the standard's 15, 30 and 45 kt reference winds. The wind is held linear over each RK4 step, and alpha-dot uses the air-relative acceleration including the gust rate | Before this change the wind was referred to 300 m (about 0.4 x the slider value near the runway) and the turbulence was a simplified first-order gust model |
+| Wind and turbulence | The wind slider sets the wind at 20 ft (W20); the MIL-F-8785C log profile scales it with height (1.8 x W20 at 300 m). Turbulence is the validated Dryden model of `sixdof/turbulence.py` (`fly/js/turbulence.js`), with light, moderate and severe meaning the standard's 15, 30 and 45 kt reference winds. The wind is held linear over each RK4 step, and alpha-dot uses the air-relative acceleration including the gust rate | Before this change the wind was referred to 300 m (about 0.4 x the slider value near the runway) and the turbulence was a simplified first-order gust model |
 | Crash and touchdown logic | Checked at every 1/240 s physics step, so independent of the display refresh rate. Crash if airframe points touch the ground or sink rate exceeds 3.6 m/s (about 700 ft/min) at gear contact. Touchdowns are graded by the peak sink rate of the wheel(s) that touched first, over the first 0.25 s of contact, and by position relative to the aiming point | |
 | Integration | Classical RK4 at a fixed 1/240 s step, in real time | |
 
@@ -389,7 +391,7 @@ where the linear model stops being credible.
 
 ### Flying a Wingwright design
 
-[Wingwright](https://harshjoshi7.github.io/wingwright/) (my aircraft design app) has a *Fly this design* button that opens this simulator with the user's own aircraft. The aircraft is in the link (`#design=...`); `web/js/design.js` range-checks every number and refuses damaged or implausible links. Without a design the simulator is the Navion, unchanged.
+[Wingwright](https://harshjoshi7.github.io/wingwright/) has a *Fly this design* button that opens this simulator with the user's own aircraft. The aircraft is in the link (`#design=...`); `fly/js/design.js` range-checks every number and refuses damaged or implausible links. Without a design the simulator is the Navion, unchanged.
 
 What a design brings: mass, inertias and all derivatives (Wingwright's textbook estimates), a drag polar, full-throttle thrust against speed and density from a blade-element propeller, wheel positions and dimensions for the 3D model. What is **assumed** here:
 
@@ -495,31 +497,31 @@ sixdof/rigidbody.py    quaternion kinematics and 6-DOF equations
 sixdof/model.py        stability-derivative aerodynamics, alpha-dot handling
 sixdof/analysis.py     trim, linearisation, analytic linear model, modes, integration
 sixdof/autopilot.py    flight control system: yaw damper, attitude, HDG, ALT, SPD, ILS autoland
-sixdof/engine.py       engine/propeller thrust (as web/js/physics.js), closed-loop runs only
+sixdof/engine.py       engine/propeller thrust (as ../fly/js/physics.js), closed-loop runs only
 sixdof/turbulence.py   Dryden turbulence, wind shear, 1-cosine gust (MIL-HDBK-1797 / MIL-F-8785C)
 sixdof/montecarlo.py   autoland Monte Carlo runs and landing criteria
 sixdof/validation.py   verification cases
-run_scenarios.py       manoeuvres -> CSV, web/data.js, plots
+run_scenarios.py       manoeuvres -> CSV, fly/data.js, plots
 run_montecarlo.py      autoland Monte Carlo study -> results/montecarlo_autoland.*
-web/index.html         interactive 3D simulator (Three.js)
-web/js/physics.js      browser flight model (port of sixdof/ + engine, gear, wind)
-web/js/autopilot.js    browser flight control system (port of sixdof/autopilot.py)
-web/js/turbulence.js   browser turbulence and wind shear (port of sixdof/turbulence.py)
-web/js/terrain.js      streamed elevation + imagery quadtree
-web/js/runway.js       runway geometry, markings, lights, PAPI, terrain flattening
-web/js/sky.js          sky, sun, clouds
-web/js/aircraft3d.js   Navion 3D model with moving control surfaces
-web/js/cockpit.js      the cabin seen from the pilot's seat
-web/js/hud.js          six dials, messages, autopilot lights, flight director
-web/js/controls.js     keyboard, mouse-yoke, gamepad and touch input
-web/replay.html        replay viewer for the validated Python scenarios
+../fly/index.html      interactive 3D simulator (Three.js)
+../fly/js/physics.js       browser flight model (port of sixdof/ + engine, gear, wind)
+../fly/js/autopilot.js     browser flight control system (port of sixdof/autopilot.py)
+../fly/js/turbulence.js    browser turbulence and wind shear (port of sixdof/turbulence.py)
+../fly/js/terrain.js       streamed elevation + imagery quadtree
+../fly/js/runway.js        runway geometry, markings, lights, PAPI, terrain flattening
+../fly/js/sky.js           sky, sun, clouds
+../fly/js/aircraft3d.js    Navion 3D model with moving control surfaces
+../fly/js/cockpit.js       the cabin seen from the pilot's seat
+../fly/js/hud.js           six dials, messages, autopilot lights, flight director
+../fly/js/controls.js      keyboard, mouse-yoke, gamepad and touch input
+../fly/replay.html     replay viewer for the validated Python scenarios
 tests/js/check_model.mjs  browser model vs Python model
 tests/js/check_design.mjs Wingwright designs flown headless
 pyproject.toml         package metadata (pip install -e .) and pytest settings
-.github/workflows/ci.yml  runs pytest and the browser-model check on push and pull request
+../.github/workflows/ci.yml  runs these checks and the Wingwright ones on push and pull request
 ```
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). It does not cover the satellite imagery (Esri and partners) that the simulator loads and
-that appears in the preview picture. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`web/fonts/`).
+MIT, see [LICENSE](../LICENSE). It does not cover the satellite imagery (Esri and partners) that the simulator loads and
+that appears in the preview picture. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`fly/fonts/`).

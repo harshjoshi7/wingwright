@@ -27,7 +27,7 @@ vanishes; the hat-rate and sideslip normalisations then use a unit speed instead
 nonzero airspeed the arithmetic is unchanged.
 
 Optional steady wind: ctrl["wind"] = NED velocity of the air [m/s] (exogenous input, as in
-web/js/physics.js). Aerodynamics then use the air-relative velocity v - C w, and alpha_dot
+fly/js/physics.js). Aerodynamics then use the air-relative velocity v - C w, and alpha_dot
 uses the air-relative accelerations v_dot + omega x (C w). Without the key the code path and
 results are exactly those of the still-air model.
 Time-varying wind (turbulence, gusts, shear): ctrl["wind_rate"] = dW/dt in NED [m/s^2]; the

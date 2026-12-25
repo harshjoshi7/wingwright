@@ -1,5 +1,5 @@
-/* Writes the design records the 6-DOF simulator's tests fly (aircraft-6dof-sim, tests/js/designs.json):
- *   node tests/make_sim_designs.js > designs.json */
+/* Writes the design records the 6-DOF simulator's tests fly (flight-model/tests/js/designs.json):
+ *   node tests/make_sim_designs.js > flight-model/tests/js/designs.json */
 const path = require('path');
 const js = (f) => require(path.join(__dirname, '..', 'js', f));
 const W = js('physics.js'), P = js('presets.js'), F = js('flysim.js');

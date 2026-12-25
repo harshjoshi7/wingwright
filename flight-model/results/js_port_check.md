@@ -40,14 +40,14 @@
 | Steady 15 m/s wind, 60 deg bank release, 60 s: attitude vs still air | 3.2155408e-11 | 0.0000000 | 3.22e-11 deg | 0.000001 | PASS | Galilean invariance |
 | Steady 15 m/s wind, 60 deg bank release, 60 s: air-relative velocity vs still air | 1.5744204e-11 | 0.0000000 | 1.57e-11 m/s | 0.000001 | PASS | Galilean invariance |
 | Autopilot HDG +30 / ALT +50 (closed loop, 1/240 s): samples compared | 2401.0000 | 2401.0000 | 0.00e+0  | 0 | PASS | 120 s at 20 Hz |
-| Autopilot HDG/ALT: max attitude error | 4.6185278e-14 | 0.0000000 | 4.62e-14 deg | 0.000001 | PASS | web/js/autopilot.js vs sixdof/autopilot.py |
+| Autopilot HDG/ALT: max attitude error | 4.6185278e-14 | 0.0000000 | 4.62e-14 deg | 0.000001 | PASS | fly/js/autopilot.js vs sixdof/autopilot.py |
 | Autopilot HDG/ALT: max airspeed error | 3.5527137e-14 | 0.0000000 | 3.55e-14 m/s | 1e-7 | PASS |  |
 | Autopilot HDG/ALT: max height error | 1.0658141e-14 | 0.0000000 | 1.07e-14 m | 0.000001 | PASS |  |
 | Autopilot HDG/ALT: max horizontal position error | 5.7126929e-13 | 0.0000000 | 5.71e-13 m | 0.00001 | PASS |  |
 | Autopilot HDG/ALT: max surface command error | 1.6542323e-14 | 0.0000000 | 1.65e-14 deg | 0.000001 | PASS | de, da, dr |
 | ILS crosswind autoland (closed loop, 1/240 s): samples compared | 3189.0000 | 3189.0000 | 0.00e+0  | 0 | PASS | 3 nm final to main-wheel contact, 20 Hz |
 | ILS autoland: samples in JS run equal Python | 3189.0000 | 3189.0000 | 0.00e+0  | 0 | PASS |  |
-| ILS autoland: max attitude error | 2.1437074e-11 | 0.0000000 | 2.14e-11 deg | 0.000001 | PASS | web/js/autopilot.js vs sixdof/autopilot.py |
+| ILS autoland: max attitude error | 2.1437074e-11 | 0.0000000 | 2.14e-11 deg | 0.000001 | PASS | fly/js/autopilot.js vs sixdof/autopilot.py |
 | ILS autoland: max airspeed error | 1.4019008e-11 | 0.0000000 | 1.40e-11 m/s | 1e-7 | PASS |  |
 | ILS autoland: max height error | 1.6200374e-11 | 0.0000000 | 1.62e-11 m | 0.000001 | PASS |  |
 | ILS autoland: max horizontal position error | 1.6099797e-10 | 0.0000000 | 1.61e-10 m | 0.00001 | PASS |  |
@@ -55,7 +55,7 @@
 | ILS autoland (JS): centreline offset at touchdown | 0.97439865 | 0.0000000 | 9.74e-1 m | 3 | PASS | requirement < 3 m |
 | ILS autoland (JS): sink rate at touchdown | 0.82470115 | 0.0000000 | 8.25e-1 m/s | 1.5 | PASS | requirement < 1.5 m/s |
 | Turbulent ILS autoland (closed loop, 1/240 s): samples in JS run equal Python | 3169.0000 | 3169.0000 | 0.00e+0  | 0 | PASS | W20 10 kt, seed 3, Dryden + shear + 1-cosine gust |
-| Turbulent autoland: max attitude error | 2.6471270e-11 | 0.0000000 | 2.65e-11 deg | 0.000001 | PASS | web/js/turbulence.js vs sixdof/turbulence.py |
+| Turbulent autoland: max attitude error | 2.6471270e-11 | 0.0000000 | 2.65e-11 deg | 0.000001 | PASS | fly/js/turbulence.js vs sixdof/turbulence.py |
 | Turbulent autoland: max airspeed error | 1.3777424e-11 | 0.0000000 | 1.38e-11 m/s | 1e-7 | PASS |  |
 | Turbulent autoland: max height error | 1.8076207e-11 | 0.0000000 | 1.81e-11 m | 0.000001 | PASS |  |
 | Turbulent autoland: max horizontal position error | 1.8210570e-10 | 0.0000000 | 1.82e-10 m | 0.00001 | PASS |  |

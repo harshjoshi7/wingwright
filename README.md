@@ -1,12 +1,24 @@
 # Wingwright
 
-A light-aircraft modification bench in the browser. Start from a baseline aircraft, change the wing, tail, mass, engine, propeller or cruise condition, and watch a 3D model of the aircraft reshape while stall speed, climb, ceiling, range, endurance, take-off and landing distances, weight and balance, trim, the V-n diagram, static stability and the dynamic modes update. Every result is shown next to the baseline value with the change.
+Design a light aircraft in the browser, then fly it. Pull on the wings, tail and propeller in the hangar, see at once how stall speed, climb, range and stability change, and take the result up in a six-degree-of-freedom flight simulator over real terrain.
 
-Live: https://harshjoshi7.github.io/wingwright/
+**[Open the hangar](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)**
 
 ![The hangar: a light aircraft with round handles on its wing, tail and propeller, and a job tag showing the distance to beat](docs/hangar.jpg)
 
 It is plain HTML, CSS and JavaScript with no build step. The only library is [three.js](https://threejs.org/) (r187, MIT), vendored unmodified in `vendor/three/` for the 3D view. All calculations run in the page.
+
+## How it fits together
+
+| Part | What it does | Where |
+|---|---|---|
+| Hangar and engineering bench | Shape the aircraft, compare it with the original and run six test jobs | [`index.html`](index.html), [`js/`](js/), [`css/`](css/) |
+| Flight simulator | Fly the design, or a Navion, from real runways with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
+| Flight model in Python | The reference the simulator is checked against, with validation and a 150-run autoland study | [`flight-model/`](flight-model/README.md) |
+
+**Fly this design** passes the mass, inertias, stability derivatives, propeller thrust and dimensions to the simulator. The simulator shows Wingwright's predictions next to what you measure in flight, and **Edit in Wingwright** brings you back with the same design.
+
+![The simulator on a three-mile final to runway 08 at Innsbruck](flight-model/results/simulator_innsbruck.png)
 
 ## The hangar
 
@@ -54,7 +66,7 @@ Switch to **Engineering bench** at the top for the full tool, with the same desi
   - *Files:* download the design as JSON and open it again later (same range checks), or download the full datasheet, baseline against modified, as CSV.
   - *Report:* a printable A4 report (save as PDF from the print dialog) with the 3D view, key results, checks, the list of modifications, the main charts, the full datasheet and the C172S validation table.
   - *Undo/redo* (buttons, or Ctrl+Z / Ctrl+Y outside a text box) steps through the last 100 design states, including preset changes and baseline locks.
-  - *Fly this design* (top bar): opens the design in my [6-DOF flight simulator](https://harshjoshi7.github.io/aircraft-6dof-sim/), in the browser, with nothing to install. The aircraft travels inside the link: mass, inertias, derivatives, propeller thrust against speed and altitude, trimmed C_L,max, gear and outline dimensions (`js/flysim.js`). The simulator shows a flight-test card with Wingwright's predictions next to what you fly. Both use the same estimates, so a match shows that the design flies as calculated, not that the calculation is right for a real aircraft. The control-surface assumptions are those of the OpenFLIGHT export below.
+  - *Fly this design* (top bar): opens the design in the [flight simulator](fly/), in the browser, with nothing to install. The aircraft travels inside the link: mass, inertias, derivatives, propeller thrust against speed and altitude, trimmed C_L,max, gear and outline dimensions (`js/flysim.js`). The simulator shows a flight-test card with Wingwright's predictions next to what you fly. Both use the same estimates, so a match shows that the design flies as calculated, not that the calculation is right for a real aircraft. The control-surface assumptions are those of the OpenFLIGHT export below.
   - *Fly it in OpenFLIGHT:* download the design as an aircraft file for [OpenFLIGHT](https://github.com/Openflight-sim/OpenFLIGHT_2026_v4), a separate open-source Julia and browser flight simulator, and fly it in its linear-aerodynamics mode. The file holds the take-off mass, inertias, geometry and every stability and control derivative of the linear model at the cruise point; its header says where to put it and which mission settings to use. See *OpenFLIGHT export* below for what is assumed.
 - **Key results:** stall speed, best climb, cruise L/D, range, service ceiling and static margin, each with its change from the baseline. The checks list underneath shows envelope and stability flags.
 - **Modifications panel:** every input has a number box and a slider, shows the baseline value, and reports the change in %.
@@ -210,7 +222,10 @@ Serve the folder with any static web server (for example `npx serve .` or `pytho
 ```
 node tests/validate.js
 node tests/missions.js
+node tests/flysim.js
 ```
+
+The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 
 Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 

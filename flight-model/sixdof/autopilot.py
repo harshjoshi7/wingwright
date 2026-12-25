@@ -1,6 +1,6 @@
 """Classical flight control system for the Navion: stability augmentation, autopilot modes
 and an ILS approach with flare, decrab and rollout. Reference implementation; ported line by
-line to web/js/autopilot.js and checked against it by tests/js/check_model.mjs.
+line to fly/js/autopilot.js and checked against it by tests/js/check_model.mjs.
 
 Structure (cascaded inner/outer loops, Nelson Ch. 8 / Stevens, Lewis & Johnson Ch. 4):
 
@@ -85,7 +85,7 @@ def euler(x):
 
 
 def dcm(x):
-    """Row-major C (9 values) with v_body = C v_ned, as web/js/physics.js dcm()."""
+    """Row-major C (9 values) with v_body = C v_ned, as fly/js/physics.js dcm()."""
     q0, q1, q2, q3 = x[9], x[10], x[11], x[12]
     n = math.sqrt(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3)
     q0, q1, q2, q3 = q0 / n, q1 / n, q2 / n, q3 / n
@@ -324,7 +324,7 @@ class Autopilot:
 
 # ---------------------------------------------------------------------- closed-loop runs
 def rk4(model, x, ctrl, dt):
-    """Classical RK4 step, as web/js/physics.js rk4()."""
+    """Classical RK4 step, as fly/js/physics.js rk4()."""
     k1 = model.derivative(0.0, x, ctrl)
     k2 = model.derivative(0.0, x + dt / 2 * k1, ctrl)
     k3 = model.derivative(0.0, x + dt / 2 * k2, ctrl)

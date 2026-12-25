@@ -1,12 +1,12 @@
 // Flies Wingwright designs headless in the browser flight model and compares with Wingwright's predictions.
 //   node tests/js/check_design.mjs [design ...]     (default: all; exit code 1 on any failure)
 // designs.json holds the records Wingwright writes (js/flysim.js) for its four presets and three changed
-// designs; regenerate it with: node <wingwright>/tests/make_sim_designs.js > tests/js/designs.json
+// designs; regenerate it with: node ../tests/make_sim_designs.js > tests/js/designs.json
 import fs from "node:fs";
-import { NAVION, AC, GEAR, LIMITS, setAircraft, aero, gearForces, rk4, thrust, isa, trimLevel, quatFromEuler, eulerFromQuat, dcm, G0 } from "../../web/js/physics.js";
-import { Autopilot, measure } from "../../web/js/autopilot.js";
-import { readDesign, setupDesign, check as checkRecord } from "../../web/js/design.js";
-import { FlightTest } from "../../web/js/flighttest.js";
+import { NAVION, AC, GEAR, LIMITS, setAircraft, aero, gearForces, rk4, thrust, isa, trimLevel, quatFromEuler, eulerFromQuat, dcm, G0 } from "../../../fly/js/physics.js";
+import { Autopilot, measure } from "../../../fly/js/autopilot.js";
+import { readDesign, setupDesign, check as checkRecord } from "../../../fly/js/design.js";
+import { FlightTest } from "../../../fly/js/flighttest.js";
 
 const D2R = Math.PI / 180, DT = 1 / 240;
 let pass = 0, fails = 0;
@@ -102,7 +102,7 @@ refuses("non-link characters refused", () => readDesign("#design=<script>"));
 refuses("impossible mass refused", () => checkRecord({ ...good, m: -5 }));
 refuses("missing derivative refused", () => checkRecord({ ...good, aero: { ...good.aero, Cma: undefined } }));
 refuses("broken thrust table refused", () => checkRecord({ ...good, thrust: { ...good.thrust, T: [[1]] } }));
-say(setupDesign({ ...good, link: '#p=x"><img src=x onerror=1>' }).editUrl === "https://harshjoshi7.github.io/wingwright/", "unsafe edit link dropped");
+say(setupDesign({ ...good, link: '#p=x"><img src=x onerror=1>' }).editUrl === "../", "unsafe edit link dropped");
 
 console.log(`\n${pass} passed, ${fails} failed.`);
 process.exit(fails ? 1 : 0);

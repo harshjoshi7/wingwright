@@ -1,4 +1,4 @@
-// Loads an aircraft designed in Wingwright (harshjoshi7.github.io/wingwright, js/flysim.js) from the
+// Loads an aircraft designed in Wingwright (js/flysim.js one folder up) from the
 // page link, #design=<base64url JSON>, and turns it into the setup setAircraft() needs. The link can be
 // edited by anyone, so every number is range-checked; anything missing or implausible rejects the design.
 // No DOM: used by main.js and tested in Node (tests/js/check_design.mjs).
@@ -26,7 +26,7 @@ const listOrNull = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v 
 const rising = a => a.every((v, i) => i === 0 || v > a[i - 1]);
 
 /** Where Wingwright lives; every link to it on the page uses this. */
-export const WINGWRIGHT = "https://harshjoshi7.github.io/wingwright/";
+export const WINGWRIGHT = "../";
 
 /** Design record from location.hash: null when there is none; throws with a readable reason when it is bad. */
 export function readDesign(hash) {

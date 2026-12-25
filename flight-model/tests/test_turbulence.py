@@ -9,7 +9,7 @@ from sixdof.montecarlo import classify, SINK_LIMIT, wilson
 
 
 def test_mulberry32_matches_browser_generator():
-    # first values of web/js/aplogic.js seededRandom(42), printed by Node.js
+    # first values of fly/js/aplogic.js seededRandom(42), printed by Node.js
     r = Mulberry32(42)
     assert [round(r.random(), 12) for _ in range(4)] == [0.60110375192, 0.448290558998, 0.85246579349, 0.669734041439]
 

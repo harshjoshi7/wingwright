@@ -1,6 +1,6 @@
-// Regression checks for web/js/aplogic.js: autoland completion rule and AP target-field parsing.
+// Regression checks for fly/js/aplogic.js: autoland completion rule and AP target-field parsing.
 //   node tests/js/check_aplogic.mjs     (exit code 1 on failure)
-import { AUTOLAND_STOP, stopTimer, AP_TARGET, parseTarget, REVERSED_FLOW, reversedFlowTimer, seededRandom } from "../../web/js/aplogic.js";
+import { AUTOLAND_STOP, stopTimer, AP_TARGET, parseTarget, REVERSED_FLOW, reversedFlowTimer, seededRandom } from "../../../fly/js/aplogic.js";
 
 let fails = 0, n = 0;
 const ok = (c, name) => { n++; if (!c) fails++; console.log(`${c ? "PASS" : "FAIL"}  ${name}`); };

@@ -1,4 +1,4 @@
-"""Engine and propeller thrust, identical to web/js/physics.js (ENGINE, thrust()).
+"""Engine and propeller thrust, identical to fly/js/physics.js (ENGINE, thrust()).
 
 Used only by the closed-loop (autothrottle) simulations; the open-loop verification cases
 keep the constant trim thrust of the Nelson reference condition. ASSUMED values (not from

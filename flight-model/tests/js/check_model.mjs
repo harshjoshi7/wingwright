@@ -1,8 +1,8 @@
-// Checks the browser flight model (web/js/physics.js) against the validated Python model.
+// Checks the browser flight model (fly/js/physics.js) against the validated Python model.
 //   node tests/js/check_model.mjs        (exit code 1 on any failure)
 // Writes results/js_port_check.md, or the path given as an argument.
 import fs from "node:fs";
-import { NAVION, trimLevel, rk4, rk4Wind, quatFromEuler, eulerFromQuat, aero, gearForces, GEAR, thrust, isa, G0, dcm as dcmOf } from "../../web/js/physics.js";
+import { NAVION, trimLevel, rk4, rk4Wind, quatFromEuler, eulerFromQuat, aero, gearForces, GEAR, thrust, isa, G0, dcm as dcmOf } from "../../../fly/js/physics.js";
 
 const D2R = Math.PI / 180;
 const rows = [];
@@ -15,7 +15,7 @@ function check(name, got, ref, tol, unit = "", note = "") {
 }
 
 // 1. trim at the Python reference condition (sea level, CL = CL0)
-const sim = JSON.parse(fs.readFileSync("web/data.js", "utf8").replace(/^[^=]*=\s*/s, "").replace(/;\s*$/, ""));
+const sim = JSON.parse(fs.readFileSync("../fly/data.js", "utf8").replace(/^[^=]*=\s*/s, "").replace(/;\s*$/, ""));
 const V = sim.trim.V;
 const tr = trimLevel(V, 0);
 check("Trim thrust [N]", tr.thrust, sim.trim.thrust_N, 1e-6, "N", "Python trim_level");
@@ -106,11 +106,11 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
   check("Steady 15 m/s wind, 60 deg bank release, 60 s: air-relative velocity vs still air", eVa, 0, 1e-6, "m/s", "Galilean invariance");
 }
 
-// 2c. closed-loop parity: the autopilot heading + altitude capture flown with web/js/autopilot.js
+// 2c. closed-loop parity: the autopilot heading + altitude capture flown with fly/js/autopilot.js
 // and the browser physics, against sixdof/autopilot.py (results/autopilot_hdg_alt.csv, written by
 // run_scenarios.py). Same structure in both: measure, AP update, engine thrust, RK4 at 1/240 s.
 {
-  const AP = await import("../../web/js/autopilot.js");
+  const AP = await import("../../../fly/js/autopilot.js");
   const dt = 1 / 240, n = Math.round(120 / dt);
   let x = tr.x.slice();
   const ap = new AP.Autopilot();
@@ -137,7 +137,7 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
     eC = Math.max(eC, Math.abs(c.de / D2R - r.de), Math.abs(c.da / D2R - r.da), Math.abs(c.dr / D2R - r.dr));
   }
   check("Autopilot HDG +30 / ALT +50 (closed loop, 1/240 s): samples compared", Math.min(py.length, js.length), 2401, 0, "", "120 s at 20 Hz");
-  check("Autopilot HDG/ALT: max attitude error", eAng, 0, 1e-6, "deg", "web/js/autopilot.js vs sixdof/autopilot.py");
+  check("Autopilot HDG/ALT: max attitude error", eAng, 0, 1e-6, "deg", "fly/js/autopilot.js vs sixdof/autopilot.py");
   check("Autopilot HDG/ALT: max airspeed error", eV, 0, 1e-7, "m/s");
   check("Autopilot HDG/ALT: max height error", eh, 0, 1e-6, "m");
   check("Autopilot HDG/ALT: max horizontal position error", eP, 0, 1e-5, "m");
@@ -147,7 +147,7 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
 // 2d. closed-loop parity on the crosswind ILS approach (LOC/GS, flare, decrab, autothrottle,
 // steady 10 kt crosswind), to main-wheel contact; results/ils_crosswind_autoland.csv.
 {
-  const AP = await import("../../web/js/autopilot.js");
+  const AP = await import("../../../fly/js/autopilot.js");
   const dt = 1 / 240, rho = isa(0).rho, Vapp = 70 * 0.514444, wind = [0, -10 * 0.514444, 0];
   const d0 = 3 * 1852, tra = trimLevel(Vapp, 0);   // sea-level density, as the Python run
   let x = tra.x.slice(); x[0] = -d0; x[2] = -d0 * Math.tan(AP.GS_ANGLE);
@@ -182,7 +182,7 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
   }
   check("ILS crosswind autoland (closed loop, 1/240 s): samples compared", Math.min(py.length, js.length), py.length, 0, "", "3 nm final to main-wheel contact, 20 Hz");
   check("ILS autoland: samples in JS run equal Python", js.length, py.length, 0);
-  check("ILS autoland: max attitude error", eAng, 0, 1e-6, "deg", "web/js/autopilot.js vs sixdof/autopilot.py");
+  check("ILS autoland: max attitude error", eAng, 0, 1e-6, "deg", "fly/js/autopilot.js vs sixdof/autopilot.py");
   check("ILS autoland: max airspeed error", eV, 0, 1e-7, "m/s");
   check("ILS autoland: max height error", eh, 0, 1e-6, "m");
   check("ILS autoland: max horizontal position error", eP, 0, 1e-5, "m");
@@ -192,12 +192,12 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
 }
 
 // 2e. closed-loop parity with Dryden turbulence, log wind shear and a 1-cosine gust
-// (web/js/turbulence.js vs sixdof/turbulence.py, same seed), 3 nm final to main-wheel contact;
+// (fly/js/turbulence.js vs sixdof/turbulence.py, same seed), 3 nm final to main-wheel contact;
 // results/ils_turbulence_autoland.csv from sixdof.montecarlo.run_case.
 {
-  const AP = await import("../../web/js/autopilot.js");
-  const T = await import("../../web/js/turbulence.js");
-  const { seededRandom } = await import("../../web/js/aplogic.js");
+  const AP = await import("../../../fly/js/autopilot.js");
+  const T = await import("../../../fly/js/turbulence.js");
+  const { seededRandom } = await import("../../../fly/js/aplogic.js");
   const meta = sim.scenarios.find(s => s.key === "ils_turbulence_autoland").meta;
   const dt = 1 / 240, rho = isa(0).rho, V = 70 * 0.514444, d0 = 3 * 1852, KT = 0.514444;
   const g = seededRandom(meta.seed + 100000);                       // as sixdof.montecarlo.disturbances
@@ -239,7 +239,7 @@ for (const [dt, label] of [[0.005, "dt 5 ms"], [1 / 240, "dt 1/240 s (real-time 
   }
   const note = `W20 ${meta.W20_kt} kt, seed ${meta.seed}, Dryden + shear + 1-cosine gust`;
   check("Turbulent ILS autoland (closed loop, 1/240 s): samples in JS run equal Python", js.length, py.length, 0, "", note);
-  check("Turbulent autoland: max attitude error", eAng, 0, 1e-6, "deg", "web/js/turbulence.js vs sixdof/turbulence.py");
+  check("Turbulent autoland: max attitude error", eAng, 0, 1e-6, "deg", "fly/js/turbulence.js vs sixdof/turbulence.py");
   check("Turbulent autoland: max airspeed error", eV, 0, 1e-7, "m/s");
   check("Turbulent autoland: max height error", eh, 0, 1e-6, "m");
   check("Turbulent autoland: max horizontal position error", eP, 0, 1e-5, "m");
