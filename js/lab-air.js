@@ -1,10 +1,13 @@
 /*
  * Test lab, station 2: air loads on the whole aircraft. The panel model of lattice.js at any angle, sideslip and aileron,
- * with the drag and stall of the wing section from airfoil.js, drawn on the aircraft in the hangar.
+ * with the drag and stall of the wing section from airfoil.js, drawn on the aircraft in the hangar. The contours show
+ * pressure, speed and temperature at the design's cruise height: on wing, tail and fin from the section flow of every
+ * strip (field.js), on the fuselage from source panels in the wash of the wing (body.js), and in a cut through the wing.
  */
 import * as THREE from 'three';
+import * as Ink from './contour.js?v=20261225c';
 
-const D2R = Math.PI / 180, KT = 0.514444, G0 = 9.80665, RHO0 = 1.225, NC = 12;      // NC: colour steps along the chord
+const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
 // lift pulls up: blue; pressed down: red; no load: light grey (two hues round a neutral middle)
 const UP = [col(0xe4e6de), col(0x8fbfe4), col(0x2f7fc0), col(0x0d4377)], DOWN = [col(0xe4e6de), col(0xf0a48f), col(0xd8492e), col(0x8c1c0e)], USED = [col(0xf3eecb), col(0xf0c25a), col(0xe2762c), col(0xb3261a)];
@@ -13,23 +16,44 @@ const css = (list) => list.map((c) => '#' + c.getHexString()).join(',');
 const FULL = 2.4;                 // pressure difference (in dynamic pressures) with the full colour
 
 export function createAir(ctx) {
-  const { App, $, nf } = ctx, W = window.WW, AF = window.WWAirfoil, L = window.WWLattice, A = window.WWAnalysis, frame = ctx.perFrame();
-  let net = null, on = false, key = '', lat = null, sec = null, r = null, start = null, grp = null, job = 0, der = null, curve = null, colour = 'load';
+  const { App, $, nf } = ctx, W = window.WW, AF = window.WWAirfoil, L = window.WWLattice, A = window.WWAnalysis, F = window.WWField, F2 = window.WWFlow2D, B = window.WWBody, frame = ctx.perFrame();
+  let net = null, on = false, key = '', lat = null, sec = null, r = null, start = null, grp = null, job = 0, der = null, curve = null, colour = 'field';
   const s = { alpha: 4, beta: 0, da: 0 };
+  let what = 'pressure', hold = true, cut = 0.45, air = null, cps = null, hull = null, wash = null, scale = null, mat = null, slice = null, settle = 0, bodyCp = null, sea = null, chord = null;
+  const flows = {}, shapes = {}, tip = document.createElement('div'); tip.className = 'tip air-tip'; tip.hidden = true;
 
   // --------------------------------------------------------------- numbers
   /** Rebuilds the panel model when the design has changed. */
   function model() {
     const ac = App.current, k = JSON.stringify(ac); if (k === key && lat) return; key = k; const res = App.result, at = W.isa(ac.altitude);
-    lat = A.lattice(ac, res); sec = L.sections(lat, AF, net, A.sectionOf(ac), ac.cruiseTAS, at.mu / at.rho, { hTc: ac.hTc, vTc: ac.vTc, clmaxFactor: AF.CLMAX_FACTOR, xtr: 0.05 }); start = null; curve = null; der = null;
+    lat = A.lattice(ac, res); sec = L.sections(lat, AF, net, A.sectionOf(ac), ac.cruiseTAS, at.mu / at.rho, { hTc: ac.hTc, vTc: ac.vTc, clmaxFactor: AF.CLMAX_FACTOR, xtr: 0.05 }); start = null; curve = null; der = null; sea = null;
+    // sections of wing, tail and fin with their panel flows, and the panels of the fuselage
+    const thin = (t) => AF.naca('00' + String(Math.max(4, Math.min(30, Math.round(t * 100)))).padStart(2, '0')), k3 = { wing: A.sectionOf(ac), tail: thin(ac.hTc || 0.09), fin: thin(ac.vTc || 0.09) };
+    Object.entries(k3).forEach(([n, w]) => { const id = w.join(); if (shapes[n] && shapes[n].id === id) return; shapes[n] = { id, k: w }; flows[n] = F2.create(AF, w, { n: 32, grid: false }); if (n === 'wing') slice = null; });
+    const hk = [ac.fusLength, ac.fusWidth].join(), sk = ctx.view.craft && ctx.view.craft.skin; if (sk && (!hull || hull.key !== hk)) { hull = B.create((i, j) => { const p = sk.hull(Math.min(1, Math.pow(Math.min(i, NI - 1) / (NI - 1), 1.3)), 2 * Math.PI * (j % NJ) / NJ, 0); if (i === NI) { const q = sk.hull(1, 2 * Math.PI * (j % NJ) / NJ + Math.PI, 0); p.add(q).multiplyScalar(0.5); } return [p.z, p.x, p.y]; }, NI, NJ); hull.key = hk; }
+    wash = hull ? lat.wash(hull.panels.map((p) => p.c), 0.3 * res.model.geom.mac) : null;
   }
+  const NI = 30, NJ = 20;
+  /** Level flight at this angle and at the design's height: how fast, and the air there. */
+  const levelAir = (CL, h) => { const at = W.isa(h), V = CL > 0.05 ? Math.sqrt(2 * App.result.model.mass * G0 / (at.rho * App.current.area * CL)) : App.current.cruiseTAS; return F.air(W, h, Math.min(V, 0.75 * at.a)); };
+  /** Angle of attack at which the wing carries the aircraft at its cruise speed, at height h. */
+  function cruiseAngle(h) { const at = W.isa(h), CL = App.result.model.mass * G0 / (0.5 * at.rho * App.current.cruiseTAS ** 2 * App.current.area); let a = s.alpha, v; for (let i = 0; i < 6; i++) { v = solve(a, {}); const d = (CL - v.CL) / 0.09; if (Math.abs(d) < 0.03) break; a += Math.max(-4, Math.min(4, d)); if (a > 16) return null; } return a; }
+  const section = (rr, q) => F.skin(AF, net, lat, rr, q, { wing: shapes.wing.k, tail: shapes.tail.k, fin: shapes.fin.k }, flows, { xtrU: 0.05, xtrL: 0.05 });
+  /** Pressure coefficient of every fuselage panel in the free stream and the wash of the wing. */
+  function overHull(rr) { if (!hull) return null; const v = wash(rr.gamma), a = s.alpha * D2R, b = s.beta * D2R, d = [Math.cos(a) * Math.cos(b), -Math.sin(b), Math.sin(a) * Math.cos(b)]; for (let i = 0; i < v.length; i++) v[i] += d[i % 3]; return hull.solve(v).speed.map((q) => 1 - q * q); }
   /** Drag area of what the panels leave out (fuselage, gear, struts, leaks), from the bench's build-up. */
   function rest() { return App.result.cruise.parts.filter((x) => !/^(Wing|Horizontal tail|Vertical tail)/.test(x.name)).reduce((t, x) => t + x.DA, 0) / App.current.area; }
   function solve(a, o) { const v = lat.runViscous(Object.assign({ alpha: a * D2R, trim: true }, o), sec, o && o.beta ? null : start); if (!o || !o.beta) start = v; v.CD = v.CDi + v.CDp + rest(); return v; }
   function run(rebuilt) {
-    if (!on || !net || !App.result) return; model(); r = solve(s.alpha, { beta: s.beta * D2R, da: s.da * D2R });
-    ctx.view.setFlight({ theta: s.alpha * D2R, psi: 0, phi: 0, up: 0.35 + Math.max(0, Math.sin(s.alpha * D2R)) * App.current.hArm * 0.85 }); draw(); readout(); span(); if (!curve) sweep(); else polars();
+    if (!on || !net || !App.result) return; model(); if (hold) { const a = cruiseAngle(App.current.altitude); if (a == null) { hold = false; toggles(); ctx.toast('The wing cannot carry the aircraft at its cruise speed up here.'); } else s.alpha = Math.round(a * 100) / 100; } r = solve(s.alpha, { beta: s.beta * D2R, da: s.da * D2R });
+    ctx.view.setFlight({ theta: s.alpha * D2R, psi: 0, phi: 0, up: 0.35 + Math.max(0, Math.sin(s.alpha * D2R)) * App.current.hArm * 0.85 }); air = levelAir(r.CL, App.current.altitude); if (colour === 'field') { cps = section(r, air); bodyCp = overHull(r); }
+    draw(); readout(); if (colour === 'field') { compare(); clearTimeout(settle); settle = setTimeout(seaLevel, 120); } else span(); if (!curve) sweep(); else polars();
   }
+  /** The same aircraft at sea level: at its cruise speed when that is held, else at the same angle. */
+  function seaLevel() {
+    if (!on || colour !== 'field' || !r) return; const st = start; let a = s.alpha; if (hold) { a = cruiseAngle(0); if (a == null) return; } const v = solve(a, { beta: s.beta * D2R, da: s.da * D2R }); start = st; const q = levelAir(v.CL, 0); sea = { a, q, low: wingLow(section(v, q)) }; compare();
+  }
+  const wingLow = (c) => Math.min(...c.strips.filter((q, i) => lat.strips[i].name === 'wing').flatMap((q) => q.up.concat(q.lo).map((p) => p[1])));
   /** Trimmed polar and derivatives, a few points per frame so that the page stays quick. */
   function sweep() {
     cancelAnimationFrame(job); const pts = [], angles = []; for (let a = -3; a <= 22; a += 1.25) angles.push(a); let st = null, i = 0; const mine = lat;
@@ -39,9 +63,9 @@ export function createAir(ctx) {
   }
 
   // -------------------------------------------------------------- the picture
-  function clear() { if (!grp) return; grp.removeFromParent(); grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); grp = null; }
+  function clear() { if (!grp) return; grp.removeFromParent(); grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== mat) o.material.dispose(); }); grp = null; }
   function draw() {
-    clear(); const craft = ctx.view.craft; if (!craft) return; grp = new THREE.Group(); const pos = [], cols = [], idx = [], edge = [];
+    clear(); tip.hidden = true; const craft = ctx.view.craft; if (!craft) return; grp = new THREE.Group(); if (colour === 'field') { contours(craft); craft.grp.add(grp); return; } const pos = [], cols = [], idx = [], edge = [];
     // pressure difference along the chord of a strip, from its panels
     const load = (st, u) => { const v = st.n * u - 0.5, i = Math.max(0, Math.min(st.n - 2, Math.floor(v))), f = Math.max(-0.3, Math.min(1, v - i)), p = r.dcp[st.first + i], q = r.dcp[st.first + i + 1]; return p + f * (q - p); };
     const names = ['wing', 'tail', 'fin'];
@@ -65,6 +89,72 @@ export function createAir(ctx) {
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(edge, 3)); grp.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1f2a1b, transparent: true, opacity: 0.32 })));
     arrows(craft); wake(craft); craft.grp.add(grp);
   }
+  // ------------------------------------------------- contours on the skin and in the cut
+  const st0 = {}, value = (cp, slow) => F.SHOW[what].get(F.state(air, cp, slow, st0));
+  /** Mesh coloured by the shown quantity. cp and slow are kept for the reading under the pointer. */
+  function field(pos, idx, cp, slow) {
+    const g = new THREE.BufferGeometry(), v = new Float32Array(cp.length); for (let i = 0; i < v.length; i++) v[i] = value(cp[i], slow ? slow[i] : 1);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('val', new THREE.BufferAttribute(v, 1)); g.setIndex(idx); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData = { cp, slow }; grp.add(m); return m;
+  }
+  function contours(craft) {
+    const S = F.SHOW[what], low = Math.min(-0.4, cps.low), lo = low > -1.5 ? low : -1.5 + 0.35 * (low + 1.5), a = value(lo, 1), b = value(1, 1), free = S.free(air); scale = Ink.scaleOf(F, what === 'speed' || what === 'mach' ? 0 : Math.min(a, b), free, Math.max(a, b), 22);
+    mat = mat || Ink.material(); mat.userData.set(scale); ctx.key.querySelector('.ck').innerHTML = Ink.key(scale, S, nf);
+    ['wing', 'tail', 'fin'].forEach((name) => {
+      const strips = lat.strips.filter((q) => q.name === name), i0 = lat.strips.indexOf(strips[0]), n = strips.length, fin = name === 'fin', on3 = craft.skin[name], base = fin ? strips[0].L.z : 0, top = fin ? App.current.vHeight / (strips[n - 1].R.z - base) : 1, M = 26, pos = [], idx = [], cp = [];
+      [1, -1].forEach((side) => {
+        const o = pos.length / 3; for (let j = 0; j <= n; j++) for (let c = 0; c <= M; c++) {
+          const u = (1 - Math.cos(Math.PI * c / M)) / 2, e = j < n ? strips[j].L : strips[n - 1].R, p = on3(fin ? Math.max(0, (e.z - base) * top) : e.y, u, side, 0.012); pos.push(p.x, p.y, p.z); cp.push((cps.at(i0 + Math.max(0, j - 1), u, side) + cps.at(i0 + Math.min(n - 1, j), u, side)) / 2);
+          if (j < n && c < M) { const q = o + j * (M + 1) + c; idx.push(q, q + 1, q + M + 1, q + 1, q + M + 2, q + M + 1); }
+        }
+      });
+      field(pos, idx, cp);
+    });
+    if (bodyCp) {
+      const nt = 72, na = 44, pos = [], idx = [], cp = [], at = (i, j) => bodyCp[Math.max(0, Math.min(NI - 2, i)) * NJ + ((j % NJ) + NJ) % NJ];
+      for (let i = 0; i <= nt; i++) for (let j = 0; j <= na; j++) {
+        const t = Math.pow(i / nt, 1.3), ang = 2 * Math.PI * j / na, p = craft.skin.hull(t, ang, 0.018), x = i / nt * (NI - 1) - 0.5, y = j / na * NJ - 0.5, i1 = Math.floor(x), j1 = Math.floor(y), f = x - i1, g = y - j1; pos.push(p.x, p.y, p.z); cp.push((1 - f) * ((1 - g) * at(i1, j1) + g * at(i1, j1 + 1)) + f * ((1 - g) * at(i1 + 1, j1) + g * at(i1 + 1, j1 + 1)));
+        if (i < nt && j < na) { const q = i * (na + 1) + j; idx.push(q, q + 1, q + na + 1, q + 1, q + na + 2, q + na + 1); }
+      }
+      field(pos, idx, cp);
+    }
+    plane(craft);
+  }
+  /** Half the fuselage as a share of the half span: the cut starts outside it. */
+  const inside = () => App.current.fusWidth / App.current.span + 0.02;
+  /** The air in a plane through the port wing, on a grid that starts at the surface. */
+  function plane(craft) {
+    chord = null; if (cut < inside()) return; const y = -cut * App.current.span / 2; let i = lat.strips.findIndex((q) => q.name === 'wing' && y >= q.L.y && y < q.R.y); if (i < 0) i = lat.strips.findIndex((q) => q.name === 'wing');
+    const j = lat.strips[i].y < y ? i + 1 : i - 1, q = lat.strips[i], q2 = lat.strips[j] && lat.strips[j].name === 'wing' ? j : i, f = q2 === i ? 0 : Math.max(0, Math.min(1, (y - q.y) / (lat.strips[q2].y - q.y))), mix = (v) => v[i] + f * (v[q2] - v[i]), al = mix(r.ae) / D2R, cl = mix(r.cl), c = q.c + f * (lat.strips[q2].c - q.c), k = shapes.wing.k, be = Math.sqrt(1 - air.M * air.M);
+    slice = slice || F2.create(AF, k, { n: 42 }); const op = AF.evaluate(net, k, al, Math.max(5e4, air.rho * air.V * c / air.mu), { mach: air.M, bl: true, xtrU: 0.05, xtrL: 0.05 }), sol = slice.solve({ alpha: al, bl: op, cl: cl * be }), sec2 = F.section(AF, k, slice, sol, op, al), out = {}, U = [], V = 24, H = 0.85;
+    for (let a = 0; a < 16; a++) U.push(-0.75 * Math.pow(1 - a / 16, 1.7)); for (let a = 0; a <= 40; a++) U.push((1 - Math.cos(Math.PI * a / 40)) / 2); for (let a = 1; a <= 26; a++) U.push(1 + 1.1 * Math.pow(a / 26, 1.5));
+    [1, -1].forEach((side) => {
+      const pos = [], idx = [], cp = [], slow = []; U.forEach((u, a) => { const y0 = u <= 0 ? 0 : u >= 1 ? sec2.trail(u) : AF.surface(k, u, side); for (let b = 0; b <= V; b++) { const t = Math.pow(b / V, 2.1), v = y0 + (side * H - y0) * t, p = craft.skin.plane(y, u, v); sec2.at(u, v + (u > 0 && u < 1 && b === 0 ? side * 2e-3 : 0), out); pos.push(p.x, p.y, p.z); cp.push(out.in ? sol.cp[0] : out.cp); slow.push(b === 0 && u > 0 && u < 1 ? 0 : out.slow); if (a < U.length - 1 && b < V) { const o = a * (V + 1) + b; idx.push(o, o + 1, o + V + 1, o + 1, o + V + 2, o + V + 1); } } });
+      field(pos, idx, cp, slow);
+    });
+    const rim = [[-0.75, -H], [2.1, -H], [2.1, H], [-0.75, H], [-0.75, -H]].map(([u, v]) => craft.skin.plane(y, u, v)); grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(rim), new THREE.LineBasicMaterial({ color: 0x1f2a1b })));
+    const rib = AF.coords(k, 40).map((p) => craft.skin.plane(y, p[0], p[1])); grp.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(rib), new THREE.LineBasicMaterial({ color: 0x1f2a1b })));
+    const N = slice.panels.length, line = (from) => { const l = []; for (let a = 0; a < N / 2; a++) { const m = from > 0 ? N / 2 - 1 - a : N / 2 + a; l.push([100 * slice.panels[m].cx, sol.cp[m]]); } return l; }; chord = { y: -y, al, up: line(1), lo: line(-1) };
+  }
+  /** What a probe under the pointer would read. */
+  const ray = new THREE.Raycaster(), spot = new THREE.Vector2(), look = ctx.perFrame();
+  function probe(e) { if (colour !== 'field' || e.buttons || e.pointerType === 'touch') { tip.hidden = true; return; } const x = e.clientX, y = e.clientY; look(() => reading(x, y)); }
+  function reading(x, y) {
+    tip.hidden = true; if (!on || !grp || colour !== 'field') return; const cv = ctx.view.renderer.domElement, b = cv.getBoundingClientRect(); spot.set(2 * (x - b.left) / b.width - 1, 1 - 2 * (y - b.top) / b.height); ray.setFromCamera(spot, ctx.view.camera);
+    const h = ray.intersectObjects(grp.children.filter((o) => o.isMesh), false)[0]; if (!h) return; const g = h.object.geometry.attributes.position, P = (i) => new THREE.Vector3().fromBufferAttribute(g, i), w = THREE.Triangle.getBarycoord(h.object.worldToLocal(h.point.clone()), P(h.face.a), P(h.face.b), P(h.face.c), new THREE.Vector3()); if (!w) return;
+    const mix = (v, d) => (v ? w.x * v[h.face.a] + w.y * v[h.face.b] + w.z * v[h.face.c] : d), t = F.state(air, mix(h.object.userData.cp, 0), mix(h.object.userData.slow, 1)), dp = (t.p - air.p) / 100; tip.hidden = false;
+    tip.innerHTML = `<p>${h.object.userData.slow ? 'In the air' : 'Just off the surface'}</p><ul>${[['Speed', `${nf(t.V / KT)} kt`], ['Pressure', `${nf(t.p / 100, 1)} hPa`], ['Against outside', `${dp < 0 ? '−' : '+'}${nf(Math.abs(dp), 1)} hPa`], ['Temperature', `${nf(t.T - 273.15, 1)} °C`], ['Mach number', nf(t.M, 3)]].map(([l, v]) => `<li><span>${l}</span><b>${v}</b></li>`).join('')}</ul>`;
+    const o = $('lab').getBoundingClientRect(); tip.style.left = `${Math.min(o.width - tip.offsetWidth - 8, x - o.left + 18)}px`; tip.style.top = `${Math.max(8, y - o.top - tip.offsetHeight / 2)}px`;
+  }
+  /** Side panel of the contour view. */
+  function compare() {
+    const el = $('air-alt'); if (!el || !cps) return; const S = F.SHOW[what], here = { a: s.alpha, q: air, low: wingLow(cps) }, peak = (o) => F.state(o.q, o.low, 1), row = (l, f, d) => `<tr><th>${l}</th><td>${sea ? nf(f(sea), d) : ''}</td><td>${nf(f(here), d)}</td></tr>`;
+    el.innerHTML = `<table class="lab-table"><thead><tr><th>Level flight, ${hold ? 'cruise speed' : 'same angle'}</th><td>Sea level</td><td>${nf(air.h / FT)} ft</td></tr></thead><tbody>${row('True airspeed, kt', (o) => o.q.V / KT, 0)}${row('Indicated airspeed, kt', (o) => o.q.V * Math.sqrt(o.q.rho / 1.225) / KT, 0)}${row('Angle of attack, °', (o) => o.a, 1)}${row('Outside pressure, hPa', (o) => o.q.p / 100, 0)}${row('Outside temperature, °C', (o) => o.q.T - 273.15, 1)}${row('Mach number', (o) => o.q.M, 3)}${row('Strongest suction, hPa', (o) => (peak(o).p - o.q.p) / 100, 1)}${row('Fastest air, kt', (o) => peak(o).V / KT, 0)}${row('Coldest air, °C', (o) => peak(o).T - 273.15, 1)}</tbody></table>`;
+    const fig = $('air-chord'); if (!fig || !fig.clientWidth) return; fig.closest('figure').hidden = !chord; $('air-chordkey').hidden = !chord; if (!chord) return;
+    const press = what === 'pressure', get = (v) => (press ? (air.p - F.state(air, v, 1).p) / 100 : value(v, 1)), up = chord.up.map(([x, v]) => [x, get(v)]), low = chord.lo.map(([x, v]) => [x, get(v)]), all = up.concat(low).map((p) => p[1]).concat(press ? 0 : S.free(air)), a = Math.min(...all), b = Math.max(...all), m = 0.06 * (b - a);
+    $('air-chord-h').textContent = `${press ? 'Suction' : S.name} along the chord${press ? ', hPa' : S.unit ? `, ${S.unit}` : ''}, ${nf(chord.y, 1)} m out`; const span = b - a;
+    ctx.plot(fig, { title: $('air-chord-h').textContent, left: 40, x: { min: 0, max: 100, n: 4, d: 0, unit: ' % chord', name: 'At' }, y: { min: a - m, max: b + m, n: 4, d: span < 1 ? 2 : span < 6 ? 1 : 0, f: (v) => `${nf(v, press ? 1 : S.d)} ${S.unit}`, name: S.name }, series: [{ name: 'Upper side', cls: 'new', pts: up }, { name: 'Lower side', cls: 'old', pts: low }], refs: [{ y: press ? 0 : S.free(air), text: '' }] });
+  }
+
   /** Lift per metre of span as arrows, and the elliptic distribution of the same lift. */
   function arrows(craft) {
     const mac = App.result.model.geom.mac, K = 1.05 * App.current.span / 11, pos = [], cols = [], good = col(0xf4f6ea), bad = col(0xff6a45), tail = col(0x9fd0f2);
@@ -89,15 +179,15 @@ export function createAir(ctx) {
 
   // -------------------------------------------------------------- read-outs
   function readout() {
-    if (!r) return; const ac = App.current, res = App.result, m = res.model.mass, w = lat.strips.map((q, i) => i).filter((i) => lat.strips[i].name === 'wing'), area = (f) => w.reduce((t, i) => t + (f(i) ? lat.strips[i].area : 0), 0) / w.reduce((t, i) => t + lat.strips[i].area, 0), st = area((i) => r.stalled[i]), first = w.filter((i) => r.stalled[i]).map((i) => Math.abs(lat.strips[i].eta)), V = r.CL > 0.05 ? Math.sqrt(2 * m * G0 / (RHO0 * ac.area * r.CL)) : NaN;
+    if (!r) return; const ac = App.current, res = App.result, m = res.model.mass, w = lat.strips.map((q, i) => i).filter((i) => lat.strips[i].name === 'wing'), area = (f) => w.reduce((t, i) => t + (f(i) ? lat.strips[i].area : 0), 0) / w.reduce((t, i) => t + lat.strips[i].area, 0), st = area((i) => r.stalled[i]), first = w.filter((i) => r.stalled[i]).map((i) => Math.abs(lat.strips[i].eta)), V = r.CL > 0.05 ? air.V : NaN;
     const e = r.CDi > 1e-5 ? r.CL * r.CL / (Math.PI * ac.span * ac.span / ac.area * r.CDi) : NaN, de = r.de / D2R, far = Math.abs(de) > 28; ctx.tag.classList.toggle('grounded', st > 0.02 || far);
     let turn = ''; if ((s.beta || s.da) && der && Number.isFinite(V) && st < 0.02) { const p = -r.Cl / der.Clp * 2 * V / ac.span / D2R; turn = `${nf(Math.abs(p))}°/s ${p > 0 ? 'right' : 'left'}`; }
-    ctx.read.innerHTML = `<h2>${Number.isFinite(V) ? `Level at ${nf(V / KT)} kt` : 'No level flight'}</h2><p class="t-place">Sea level, ${nf(m)} kg, elevator in balance</p>` +
+    ctx.read.innerHTML = `<h2>${Number.isFinite(V) ? `Level at ${nf(V / KT)} kt` : 'No level flight'}</h2><p class="t-place">${nf(air.h / FT)} ft, ${nf(m)} kg, elevator in balance</p>` +
       (st > 0.02 ? `<p class="t-fault">${nf(100 * st)} % of the wing has stalled, ${Math.max(...first) > 0.75 ? 'out to the ailerons. Roll control suffers.' : 'the inner part first. The ailerons still work.'}</p>` : '') + (far ? '<p class="t-fault">The elevator cannot reach this angle.</p>' : '') +
       `<div class="t-score"><span>Lift / drag</span><strong>${nf(r.CL / r.CD, 1)}</strong></div>` +
       ctx.rows([['Lift coefficient', nf(r.CL, 2)], ['Drag coefficient', nf(r.CD, 4)], ['Drag due to lift', nf(r.CDi, 4)], ['Elevator', `${nf(Math.abs(de), 1)}°`, de > 0.05 ? 'down' : de < -0.05 ? 'up' : ''], ['Span efficiency', nf(e, 2)]].concat(turn ? [['Rolls at', turn]] : s.beta || s.da ? [['Rolling moment', nf(r.Cl, 4)]] : []));
     const set = (id, v, t) => { const i = $(id); if (!i) return; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = t; i.setAttribute('aria-valuetext', t); };
-    const way = (v) => (v > 0 ? ' right' : v < 0 ? ' left' : ''); set('air-a', s.alpha, `${nf(s.alpha, 1)}°`); set('air-b', s.beta, `${nf(Math.abs(s.beta))}°${s.beta ? ' from the' + way(s.beta) : ''}`); set('air-d', s.da, `${nf(Math.abs(s.da))}°${way(s.da)}`); set('air-w', ac.washoutDeg, `${nf(ac.washoutDeg, 1)}°`); set('air-t', ac.taper, nf(ac.taper, 2));
+    const way = (v) => (v > 0 ? ' right' : v < 0 ? ' left' : ''); set('air-a', s.alpha, `${nf(s.alpha, 1)}°`); set('air-b', s.beta, `${nf(Math.abs(s.beta))}°${s.beta ? ' from the' + way(s.beta) : ''}`); set('air-d', s.da, `${nf(Math.abs(s.da))}°${way(s.da)}`); set('air-w', ac.washoutDeg, `${nf(ac.washoutDeg, 1)}°`); set('air-t', ac.taper, nf(ac.taper, 2)); set('air-h', ac.altitude, `${nf(ac.altitude / FT)} ft`); set('air-c', cut, cut < inside() ? 'none' : `${nf(cut * ac.span / 2, 1)} m out`);
   }
   function span() {
     const el = $('air-span'); if (!el || !el.clientWidth) return; const mac = App.result.model.geom.mac, b2 = App.current.span / 2, pts = [], id = []; let lift = 0;
@@ -115,24 +205,37 @@ export function createAir(ctx) {
   }
 
   function controls() {
-    const ac = App.current;
-    ctx.tray.innerHTML = `<div class="lab-dials"><ul>${ctx.dial('air-a', 'Angle of attack', -3, 22, 0.1)}${ctx.dial('air-b', 'Sideslip, wind', -15, 15, 1)}${ctx.dial('air-d', 'Aileron, roll', -20, 20, 1)}${ctx.dial('air-w', 'Wing twist at the tip', -6, 2, 0.1)}${ctx.dial('air-t', 'Tip chord / root chord', 0.25, 1, 0.01)}</ul>
-      <div class="fix" role="group" aria-label="Colour"><button type="button" data-air="load">Pressure</button><button type="button" data-air="stall">Stall</button></div></div>`;
-    ctx.act.innerHTML = '<button type="button" class="b-run" id="air-stall">Slow down to the stall</button>';
-    ctx.side.innerHTML = `<div class="lab-ramp" id="air-ramp"></div>${ctx.legend([['new', 'This wing'], ['old', 'Ellipse, least drag']])}${ctx.figure('air-span', 'Lift along the span', 150)}${ctx.legend([['new', 'Panel model'], ['old', 'Handbook estimate']])}${ctx.figure('air-polar', 'Lift against drag, whole aircraft', 165)}<details class="lab-more-d"><summary>Stability numbers</summary><div id="air-der"></div></details>`;
-    const live = (id, k) => $(id).addEventListener('input', (e) => frame(() => { s[k] = +e.target.value; run(); })); live('air-a', 'alpha'); live('air-b', 'beta'); live('air-d', 'da');
-    [['air-w', 'washoutDeg'], ['air-t', 'taper']].forEach(([id, k]) => { $(id).addEventListener('input', (e) => frame(() => App.set({ [k]: +e.target.value }, true))); $(id).addEventListener('change', (e) => { frame(null); App.set({ [k]: +e.target.value }, false); }); });
-    ctx.tray.addEventListener('click', press); $('air-stall').addEventListener('click', slow); $('air-b').addEventListener('dblclick', () => { s.beta = 0; run(); }); $('air-d').addEventListener('dblclick', () => { s.da = 0; run(); }); paintKey();
+    ctx.key.innerHTML = `<div class="fix" role="group" aria-label="Contours of">${Object.entries(F.SHOW).map(([id, q]) => `<button type="button" data-what="${id}">${q.brief || q.name}</button>`).join('')}</div><div class="ck"></div>`;
+    ctx.act.innerHTML = '<button type="button" class="b-run" id="air-stall">Slow down to the stall</button><button type="button" class="b-board b-level" id="air-hold" aria-pressed="false">Angle for cruise speed</button>';
+    $('air-stall').addEventListener('click', slow); $('air-hold').addEventListener('click', () => { if (!net) return; cancelAnimationFrame(slowing); hold = !hold; toggles(); run(); });
+    ctx.tray.addEventListener('click', press); ctx.key.addEventListener('click', press); $('lab').appendChild(tip); const cv = ctx.view.renderer.domElement; cv.addEventListener('pointermove', probe); cv.addEventListener('pointerleave', probe); panel();
   }
-  function press(e) { const b = e.target.closest('[data-air]'); if (!b) return; colour = b.dataset.air; paintKey(); draw(); }
-  function paintKey() {
-    document.querySelectorAll('[data-air]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.air === colour)); const el = $('air-ramp'); if (!el) return;
+  /** Dials and side panel belong to what is shown. */
+  function panel() {
+    const field = colour === 'field';
+    ctx.tray.innerHTML = `<div class="lab-dials"><ul>${ctx.dial('air-a', 'Angle of attack', -3, 22, 0.1)}${field ? ctx.dial('air-h', 'Height', 0, H_TOP, 50) + ctx.dial('air-c', 'Cut through the wing', 0, 0.97, 0.01) : ''}${ctx.dial('air-b', 'Sideslip, wind', -15, 15, 1)}${ctx.dial('air-d', 'Aileron, roll', -20, 20, 1)}${field ? '' : ctx.dial('air-w', 'Wing twist at the tip', -6, 2, 0.1) + ctx.dial('air-t', 'Tip chord / root chord', 0.25, 1, 0.01)}</ul>
+      <div class="fix" role="group" aria-label="Show"><button type="button" data-air="field">Contours</button><button type="button" data-air="load">Lift</button><button type="button" data-air="stall">Stall</button></div></div>`;
+    ctx.side.innerHTML = field ? `<div id="air-alt" class="tight"></div><div class="lab-gap"></div>${ctx.figure('air-chord', '<span id="air-chord-h"></span>', 150)}<div id="air-chordkey">${ctx.legend([['new', 'Upper side'], ['old', 'Lower side']])}</div><p class="lab-note">In level flight at the same angle the pressure differences are the same at every height. The thinner the air, the faster the aircraft has to fly for them. Propeller wash and separation on the fuselage are left out.</p>`
+      : `<div class="lab-ramp" id="air-ramp"></div>${ctx.legend([['new', 'This wing'], ['old', 'Ellipse, least drag']])}${ctx.figure('air-span', 'Lift along the span', 150)}${ctx.legend([['new', 'Panel model'], ['old', 'Handbook estimate']])}${ctx.figure('air-polar', 'Lift against drag, whole aircraft', 165)}<details class="lab-more-d"><summary>Stability numbers</summary><div id="air-der"></div></details>`;
+    const live = (id, k) => { const i = $(id); if (i) i.addEventListener('input', (e) => { const v = +e.target.value; if (k === 'alpha') { cancelAnimationFrame(slowing); if (hold) { hold = false; toggles(); } } frame(() => { s[k] = v; run(); }); }); }; live('air-a', 'alpha'); live('air-b', 'beta'); live('air-d', 'da');
+    [['air-w', 'washoutDeg'], ['air-t', 'taper'], ['air-h', 'altitude']].forEach(([id, k]) => { const i = $(id); if (!i) return; i.addEventListener('input', (e) => { const v = +e.target.value; frame(() => App.set({ [k]: v }, true)); }); i.addEventListener('change', (e) => { frame(null); App.set({ [k]: +e.target.value }, false); }); });
+    if (field) $('air-c').addEventListener('input', (e) => { const v = +e.target.value; frame(() => { cut = v; if (r && cps) { draw(); readout(); compare(); } }); });
+    $('air-b').addEventListener('dblclick', () => { s.beta = 0; run(); }); $('air-d').addEventListener('dblclick', () => { s.da = 0; run(); }); toggles();
+  }
+  function press(e) {
+    const b = e.target.closest('[data-air]'), w = e.target.closest('[data-what]'); if (w) { what = w.dataset.what; toggles(); if (r && cps) { draw(); compare(); } return; } if (!b || b.dataset.air === colour) return;
+    show(b.dataset.air); run(); if (colour !== 'field') { polars(); numbers(); }
+  }
+  /** Changes the picture: 'field' contours, 'load' lift, 'stall' share of the stall angle used. */
+  function show(c) { colour = c; tip.hidden = true; panel(); }
+  function toggles() {
+    document.querySelectorAll('[data-air]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.air === colour)); document.querySelectorAll('[data-what]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.what === what)); ctx.key.hidden = colour !== 'field'; const h = $('air-hold'); if (h) h.setAttribute('aria-pressed', hold); const el = $('air-ramp'); if (!el) return;
     el.innerHTML = colour === 'load' ? `<p>Pressure difference across the surface</p><i style="background:linear-gradient(90deg,${css(DOWN.slice().reverse())},${css(UP.slice(1))})"></i><p><span>pressed down</span><span>none</span><span>pulled up</span></p>` : `<p>Share of the stall angle used by each strip</p><i style="background:linear-gradient(90deg,${css(USED)})"></i><p><span>0 %</span><span>50 %</span><span>stalled</span></p>`;
   }
   let slowing = 0;
   /** Raises the angle until a fifth of the wing has let go. */
   function slow() {
-    cancelAnimationFrame(slowing); colour = 'stall'; paintKey(); s.alpha = Math.min(s.alpha, 5); s.beta = s.da = 0; let last = performance.now(); if (ctx.calm) s.alpha = 12;
+    cancelAnimationFrame(slowing); hold = false; if (colour !== 'stall') { show('stall'); polars(); numbers(); } toggles(); s.alpha = Math.min(s.alpha, 5); s.beta = s.da = 0; let last = performance.now(); if (ctx.calm) s.alpha = 12;
     const step = (t) => { if (!on) return; s.alpha = Math.min(22, s.alpha + Math.min(0.05, (t - last) / 1000) * 3.2); last = t; run(); const w = lat.strips.map((q, i) => i).filter((i) => lat.strips[i].name === 'wing'); if (s.alpha < 22 && w.filter((i) => r.stalled[i]).length / w.length < 0.2) slowing = requestAnimationFrame(step); };
     slowing = requestAnimationFrame(step);
   }
@@ -142,8 +245,8 @@ export function createAir(ctx) {
       on = true; ctx.world.dim(true); ctx.view.setOption('liftMode', 'off'); controls(); camera(false); ctx.read.innerHTML = '<h2>Building the panels</h2>';
       ctx.net().then((n) => { net = n; if (on) setTimeout(() => { if (on) run(); }, 30); }).catch(() => { ctx.read.innerHTML = '<h2>No airfoil data</h2><p class="t-fault">Check the connection, then open this station again.</p>'; });
     },
-    close() { on = false; cancelAnimationFrame(slowing); clear(); ctx.world.dim(false); ctx.view.setFlight(null); ctx.tray.removeEventListener('click', press); },
-    changed() { if (on && net) run(); }, redraw() { if (on && r) { span(); polars(); } },
-    get state() { return { s, r, der, curve }; }, set(o) { Object.assign(s, o); run(); },
+    close() { on = false; cancelAnimationFrame(slowing); clearTimeout(settle); clear(); tip.remove(); ctx.key.hidden = true; ctx.key.removeEventListener('click', press); const cv = ctx.view.renderer.domElement; cv.removeEventListener('pointermove', probe); cv.removeEventListener('pointerleave', probe); ctx.world.dim(false); ctx.view.setFlight(null); ctx.tray.removeEventListener('click', press); },
+    changed() { if (on && net) run(); }, redraw() { if (on && r) { if (colour === 'field') compare(); else { span(); polars(); } } },
+    get state() { return { s, r, der, curve, air, cps, bodyCp, sea, chord, scale, hold }; }, set(o) { hold = false; toggles(); Object.assign(s, o); run(); },
   };
 }

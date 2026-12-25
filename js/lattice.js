@@ -200,7 +200,15 @@
       r.de = s.de || 0; r.CDp = CDp / ref.S; r.Cm += Cm / (ref.S * ref.c); r.decamber = th; r.iterations = it; r.residual = err;
       return r;
     }
-    return { strips, panels: P, n, m, ref, mach, run, runViscous };
+    /**
+     * Wash of the whole lattice at other points, such as the fuselage skin: pts = [[x, y, z], ...], core = smoothing radius [m].
+     * Returns f(gamma) -> velocity over the free stream, 3 numbers a point.
+     */
+    function wash(pts, core) {
+      const N = pts.length, M = new Float64Array(3 * N * n); pts.forEach((p, i) => { for (let j = 0; j < n; j++) { const q = P[j], o = 3 * (i * n + j); horseshoe(p[0] / beta, p[1], p[2], q.ax / beta, q.ay, q.az, q.bx / beta, q.by, q.bz, true, core * core); M[o] = V3[0] / beta; M[o + 1] = V3[1]; M[o + 2] = V3[2]; } });
+      return (g) => { const v = new Float64Array(3 * N); for (let i = 0, o = 0; i < N; i++) { let a = 0, b = 0, c = 0; for (let j = 0; j < n; j++, o += 3) { a += M[o] * g[j]; b += M[o + 1] * g[j]; c += M[o + 2] * g[j]; } v[3 * i] = a; v[3 * i + 1] = b; v[3 * i + 2] = c; } return v; };
+    }
+    return { strips, panels: P, n, m, ref, mach, run, runViscous, wash };
   }
 
   // -------------------------------------------------------------- whole aircraft

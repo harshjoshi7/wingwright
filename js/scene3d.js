@@ -427,8 +427,12 @@ function buildAircraft(a, res, opts) {
   const symmetric = (tc) => (u) => 5 * tc * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
   const lower = (u) => (foil ? window.WWAirfoil.surface(foil.k, u, -1) : upper(u) - 2 * symmetric(af.t)(u));
   const between = (list, s) => { let i = 0; while (i < list.length - 2 && s > list[i + 1].s) i++; const p = list[i], q = list[i + 1], f = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s))), m = (k) => p[k] + f * (q[k] - p[k]); return { chord: m('chord'), zLE: m('zLE'), h: m('h') }; };
-  const skin = {
+  const L0 = a.fusLength, skin = {
     wing(s, u, side, off) { const st = station(s), c = st.chord, th = st.twist, uq = (u - 0.25) * c, vv = (side > 0 ? upper(u) : lower(u)) * c + side * off; return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), a.xWing + uq * Math.cos(th) + vv * Math.sin(th)); },
+    /** Point of the plane that cuts the wing at s: u along the chord, v above the chord line, both in chords. */
+    plane(s, u, v) { const st = station(s), c = st.chord, th = st.twist, uq = (u - 0.25) * c, vv = v * c; return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), a.xWing + uq * Math.cos(th) + vv * Math.sin(th)); },
+    /** Fuselage: t from the tip of the nose (0) to the tail (1), angle a round it (pi / 2 on top). */
+    hull(t, a, off) { return new THREE.Vector3(...S.point(t * L0, a, off)); },
     tail(s, u, side, off) { const st = between(hst, s); return new THREE.Vector3(s, st.h + side * (symmetric(a.hTc)(u) * st.chord + off), st.zLE + u * st.chord); },
     fin(s, u, side, off) { const st = between(vst, s); return new THREE.Vector3(side * (symmetric(a.vTc)(u) * st.chord + off), Lo.finBase + s, st.zLE + u * st.chord); },
   };

@@ -31,7 +31,7 @@ function ticks(a, b, n) {
  * dots: [{ x, y, cls }], refs: [{ x | y, text }], by: 'y' to read along the vertical axis, title }.
  */
 function plot(el, c) {
-  const W = el.clientWidth || 300, H = el.clientHeight || 180, m = { l: 34, r: 16, t: 10, b: 24 }, w = W - m.l - m.r, h = H - m.t - m.b;
+  const W = el.clientWidth || 300, H = el.clientHeight || 180, m = { l: c.left || 34, r: 16, t: 10, b: 24 }, w = W - m.l - m.r, h = H - m.t - m.b;
   const X = (v) => m.l + (v - c.x.min) / (c.x.max - c.x.min) * w, Y = (v) => m.t + h - (v - c.y.min) / (c.y.max - c.y.min) * h, T = (a) => (v) => nf(v, a.d || 0), F = (a) => a.f || T(a);
   const inX = (v) => v >= c.x.min - 1e-9 && v <= c.x.max + 1e-9, inY = (v) => v >= c.y.min - 1e-9 && v <= c.y.max + 1e-9;
   const path = (p) => { let s = '', pen = false; p.forEach(([x, y]) => { if (!Number.isFinite(x + y) || !inX(x) || !inY(y)) { pen = false; return; } s += `${pen ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(y).toFixed(1)}`; pen = true; }); return s; };
@@ -62,7 +62,7 @@ const rows = (list) => `<dl class="t-read">${list.map(([l, v, u, d]) => `<div><d
 const dial = (id, label, min, max, step) => `<li><label for="${id}">${label}</label><output id="${id}-o" for="${id}"></output><input type="range" id="${id}" min="${min}" max="${max}" step="${step}"></li>`;
 
 function start() {
-  const H = window.WWHangar, lab = $('lab'), ctx = { App, $, nf, calm, store, net, toast, perFrame, plot, figure, legend, rows, dial, view: H.view, world: H.world, flyTo: H.flyTo, read: $('lab-read'), act: $('lab-act'), side: $('lab-side'), tray: $('lab-tray'), tag: $('lab-tag'), cv: $('lab-cv'), go: (name) => show(name) };
+  const H = window.WWHangar, lab = $('lab'), ctx = { App, $, nf, calm, store, net, toast, perFrame, plot, figure, legend, rows, dial, view: H.view, world: H.world, flyTo: H.flyTo, read: $('lab-read'), act: $('lab-act'), side: $('lab-side'), tray: $('lab-tray'), key: $('lab-key'), tag: $('lab-tag'), cv: $('lab-cv'), go: (name) => show(name) };
   const made = {}, make = { foil: createFoil, air: createAir, wing: createWing }; let now = null;
   function show(name) {
     if (!make[name]) name = 'foil'; if (now === name) return;

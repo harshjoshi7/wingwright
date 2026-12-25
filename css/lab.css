@@ -47,3 +47,15 @@
   .lab-row { justify-content: flex-start; } .foil-own { display: none; } .foil-lib button { width: 104px; } .lab-dials { gap: 12px; overflow-x: auto; align-items: center; } .lab-dials ul { flex: none; overflow: visible; }
 }
 @media (max-width: 520px) { .hangar .brand h1 { display: none; } .hangar .brand .mark { display: block; } .hangar .brand { padding: 7px 10px; } }
+
+/* contours: what is shown, and the colour key */
+.lab-ck { position: absolute; left: 50%; top: 140px; transform: translateX(-50%); width: min(520px, calc(100% - 720px)); min-width: 380px; background: linear-gradient(#f4f5ef, #e6e9df); padding: 8px 12px 6px; pointer-events: auto; z-index: 1; } .lab-ck[hidden] { display: none; }
+.lab-ck .fix { display: flex; background: #fff; width: 100%; } .lab-ck .fix button { flex: 1; } .ck { padding: 8px 4px 0; font-size: 13.5px; font-variant-numeric: tabular-nums; } .ck-head { display: none; }
+.ck-bar { position: relative; height: 14px; } .ck-bar i { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--deep); }
+.ck-num { position: relative; height: 18px; font-weight: 600; } .ck-num span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .ck-num .first { transform: none; } .ck-num .last { transform: translateX(-100%); } .ck-word { font-weight: 500; color: #46513f; height: 17px; }
+.lab-gap { height: 12px; } .lab-table thead td { white-space: nowrap; }
+.lab .tag-act { flex-wrap: wrap; } .b-level { flex-basis: 100%; }
+.lab .b-level[aria-pressed=true] { background: var(--deep); color: #fff; }
+.tight .lab-table :is(th, td) { padding: 2.5px 0; }
+@media (max-width: 900px), (max-height: 620px) { .lab-ck { left: 10px; right: 10px; top: auto; bottom: 224px; transform: none; width: auto; min-width: 0; padding: 6px 8px 4px; } .lab.charts .lab-ck { display: none; } }
+.air-tip { min-width: 190px; pointer-events: none !important; } .air-tip li { justify-content: space-between; }
