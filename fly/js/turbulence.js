@@ -12,7 +12,8 @@ export function drydenScales(h, W20) {
   const Lu = hf / k ** 1.2 * FT, sw = 0.1 * W20, su = sw / k ** 0.4;
   return { Lu, Lv: Lu, Lw: hf * FT, su, sv: su, sw };
 }
-export const shearFactor = h => Math.log(Math.max(h, 2 * Z0) / Z0) / Math.log(H20 / Z0);
+// The profile holds up to 1000 ft above the ground; higher up the wind stays at its 1000 ft value.
+export const shearFactor = h => Math.log(Math.min(Math.max(h, 2 * Z0), 1000 * FT) / Z0) / Math.log(H20 / Z0);
 export const gust1cos = (s, d, A) => (s >= 0 && s <= 2 * d ? 0.5 * A * (1 - Math.cos(Math.PI * s / d)) : 0);
 
 // sum_{k>=m} x^k / k! without cancellation at small x (as sixdof/turbulence._tail)

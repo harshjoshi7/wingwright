@@ -25,6 +25,8 @@ const list = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => ok(
 const listOrNull = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => v === null || ok(v, r));
 const rising = a => a.every((v, i) => i === 0 || v > a[i - 1]);
 
+const FLAPS = { dCL: [0, 3], cdTO: [0, 0.2], cdL: [0, 0.4] };     // optional: links made before the simulator had flaps lack it
+
 /** Where Wingwright lives; every link to it on the page uses this. */
 export const WINGWRIGHT = "../";
 
@@ -53,6 +55,7 @@ export function check(d) {
   if (!g || !list(g.nose, 2, [-5, 12]) || !list(g.main, 3, [-5, 8]) || g.nose[0] < 0.2 || g.main[0] > -0.1 || g.main[1] < 0.3 || g.nose[1] < 0.3 || g.main[2] < 0.3) bad("gear");
   if (!p || !Array.isArray(p.h) || p.h.length < 2 || !list(p.h, p.h.length, [-500, 12000]) || !rising(p.h)) bad("predict");
   if (!listOrNull(p.roc, p.h.length, [-50, 50]) || !listOrNull(p.vy, p.h.length, [5, 200]) || !listOrNull(p.vmax, p.h.length, [5, 200]) || !listOrNull(p.toRoll, p.h.length, [1, 1e5])) bad("predict");
+  if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
   if (!ok(p.vsEAS, [5, 100]) || !ok(p.vLof, [5, 120])) bad("predict");
 }
 
@@ -61,7 +64,7 @@ const densityISA = h => 1.225 * Math.pow(1 - 0.0065 * h / 288.15, G0 / (287.0528
 /** Everything the simulator needs to fly the record. */
 export function setupDesign(d) {
   const a = d.aero, g = d.geom;
-  const ac = { ...a, m: d.m, W: d.m * G0, S: d.S, b: d.b, c: d.c, Ix: d.Ix, Iy: d.Iy, Iz: d.Iz, Ixz: 0, CLmax: d.CLmax };
+  const ac = { ...a, m: d.m, W: d.m * G0, S: d.S, b: d.b, c: d.c, Ix: d.Ix, Iy: d.Iy, Iz: d.Iz, Ixz: 0, CLmax: d.CLmax, flaps: d.flaps && d.flaps.dCL > 0 ? { ...d.flaps } : null };
   // Stall angle: where the lift with the elevator that trims it reaches Wingwright's trimmed CL,max, so the
   // 1 g stall speed is Wingwright's. Inverted stall at -0.8 CL,max (assumed).
   const slope = a.CLa - a.CLde * a.Cma / a.Cmde;
@@ -90,6 +93,6 @@ export function setupDesign(d) {
     ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, retract: !!d.gear.retract,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+-]*$/.test(d.link || "") ? d.link : ""),
     gains: scaledGains(ref, ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],
-    vApp: 1.3 * vs, vRotate: d.predict.vLof,    // m/s EAS, flaps up (the simulator has no flaps)
+    vApp: 1.3 * vs, vRotate: d.predict.vLof,    // m/s EAS, flaps up
   };
 }

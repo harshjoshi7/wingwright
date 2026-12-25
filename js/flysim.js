@@ -7,7 +7,7 @@
  *     in the simulator's (Nelson's) signs: +de trailing edge down, +da rolls left, +dr yaws left;
  *   - a drag polar CD = CDp + K CL^2 fitted to level flight from 1.1 V_s to maximum speed;
  *   - full-throttle thrust against speed and altitude from the blade-element propeller;
- *   - the trimmed clean CL,max, gear and outline geometry;
+ *   - the trimmed clean CL,max, the flaps' extra lift and drag, gear and outline geometry;
  *   - Wingwright's predictions, for the simulator's flight-test card.
  * Aileron and rudder effectiveness come from openflight.js (see there for how they are estimated).
  *
@@ -55,6 +55,7 @@
         Cnb: lat.Cnb, Cnp: lat.Cnp, Cnr: lat.Cnr, Cnda: 0, Cndr: -rt.Cn_dr_per_deg / DEG,
       },
       CLmax: m.CLmaxTrim,
+      flaps: { dCL: m.trim.airplaneCL(m.CLmaxClean + ac.flapDCLmax) - m.CLmaxTrim, cdTO: W.flapCD0(W.FIELD.flapTO), cdL: W.flapCD0(W.FIELD.flapLand) },
       thrust: { h: H_GRID, V: V_GRID, T: thrust },
       gear: { nose: [x - 0.95 * ac.fusLength / 8.28, zGear], main: [x - xMain, 1.27 * sw, zGear], retract: ac.gearDA <= 0.02 },
       geom: {

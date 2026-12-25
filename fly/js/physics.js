@@ -121,14 +121,29 @@ function tableThrust(t, V, rho) {
 // the attached-flow lift stops growing and is blended over 8 deg into flat-plate lift and drag, and roll
 // damping fades. The stall ANGLE follows from Wingwright's trimmed CL,max; the post-stall shape is ASSUMED.
 const STALL_BLEND = 8 * Math.PI / 180, CL_PLATE = 1.1, CD_PLATE = 1.6;
-function stallBlend(ac, alpha) {
+function stallBlend(ac, alpha, alphaStall) {
   if (ac.alphaStall === undefined) return 0;
-  const over = alpha > 0 ? alpha - ac.alphaStall : -alpha + ac.alphaStallNeg;
+  const over = alpha > 0 ? alpha - alphaStall : -alpha + ac.alphaStallNeg;
   const t = Math.min(1, Math.max(0, over / STALL_BLEND));
   return t * t * (3 - 2 * t);
 }
 
-// ---- aerodynamics, as AircraftModel.aero. ctrl: {de, da, dr, thrust} (rad, N). wind: NED [m/s]
+// Flaps (aircraft with ac.flaps only): f is the share of the full lift increment, 0 up, TO_FLAP for take-off, 1 for landing.
+// The lift curve shifts up by f dCL and the stall angle moves by f dAlpha; drag is read between the two settings.
+export const TO_FLAP = 0.4;
+function flapEffect(ac, f) {
+  const F = ac.flaps;
+  if (!F || !f) return { CL: 0, CD: 0, Cm: 0, dAlpha: 0 };
+  const CD = f < TO_FLAP ? F.cdTO * f / TO_FLAP : F.cdTO + (F.cdL - F.cdTO) * (f - TO_FLAP) / (1 - TO_FLAP);
+  return { CL: f * F.dCL, CD, Cm: f * (F.dCm || 0), dAlpha: f * (F.dAlpha || 0) };
+}
+/** Largest lift coefficient of the aircraft with the flaps at f. */
+export const maxLift = (f = 0) => (AC.CLmax ?? AC.CL0 + AC.CLa * 12 * Math.PI / 180) + (AC.flaps ? f * (AC.flaps.dCLmax ?? AC.flaps.dCL) : 0);
+/** Stall angle with the flaps at f (undefined for the Navion, whose model has no stall). */
+export const stallAngle = (f = 0) => (AC.alphaStall === undefined ? undefined : AC.alphaStall + flapEffect(AC, f).dAlpha);
+
+// ---- aerodynamics, as AircraftModel.aero. ctrl: {de, da, dr, thrust} (rad, N), optional flap 0..1. wind: NED [m/s]
+// env.induced: ground-effect factor on the induced drag (flight.js), 1 when absent.
 export function aero(x, ctrl, adot, env) {
   const ac = AC;
   let u = x[3], v = x[4], w = x[5];
@@ -145,15 +160,16 @@ export function aero(x, ctrl, adot, env) {
   const beta = V > 1e-9 ? Math.asin(Math.max(-1, Math.min(1, v / V))) : 0;
   const ph = p * ac.b / (2 * Vr), qh = q * ac.c / (2 * Vr), rh = r * ac.b / (2 * Vr), adh = adot * ac.c / (2 * Vr);
   const { de, da, dr } = ctrl;
-  const st = stallBlend(ac, alpha);
-  const al = ac.alphaStall === undefined ? alpha : Math.min(ac.alphaStall, Math.max(ac.alphaStallNeg, alpha));
-  let CL = ac.CL0 + ac.CLa * al + ac.CLq * qh + ac.CLadot * adh + ac.CLde * de;
-  let CD = ac.CDp + ac.K * CL * CL;
+  const fl = flapEffect(ac, ctrl.flap), aS = ac.alphaStall + fl.dAlpha;
+  const st = stallBlend(ac, alpha, aS);
+  const al = ac.alphaStall === undefined ? alpha : Math.min(aS, Math.max(ac.alphaStallNeg, alpha));
+  let CL = ac.CL0 + fl.CL + ac.CLa * al + ac.CLq * qh + ac.CLadot * adh + ac.CLde * de;
+  let CD = ac.CDp + fl.CD + ac.K * CL * CL * (env && env.induced !== undefined ? env.induced : 1);
   if (st > 0) {
     CL = (1 - st) * CL + st * CL_PLATE * Math.sin(2 * alpha);
-    CD = (1 - st) * CD + st * (ac.CDp + CD_PLATE * Math.sin(alpha) ** 2);
+    CD = (1 - st) * CD + st * (ac.CDp + fl.CD + CD_PLATE * Math.sin(alpha) ** 2);
   }
-  const Cm = ac.Cm0 + ac.Cma * alpha + ac.Cmq * qh + ac.Cmadot * adh + ac.Cmde * de;
+  const Cm = ac.Cm0 + fl.Cm + ac.Cma * alpha + ac.Cmq * qh + ac.Cmadot * adh + ac.Cmde * de;
   const CY = ac.CYb * beta + ac.CYp * ph + ac.CYr * rh + ac.CYdr * dr;
   const Cl = ac.Clb * beta + ac.Clp * (1 - 0.8 * st) * ph + ac.Clr * rh + ac.Clda * da + ac.Cldr * dr;
   const Cn = ac.Cnb * beta + ac.Cnp * ph + ac.Cnr * rh + ac.Cnda * da + ac.Cndr * dr;
@@ -187,7 +203,7 @@ export function gearForces(x, ctrl, env) {
     const vn = mulCT(C, vb);                                // point velocity, NED
     const vUp = -vn[2];
     const Fn = Math.max(0, g.k * pen - g.c * vUp);
-    const steer = g.steer ? -ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max : 0;
+    const steer = !g.steer ? 0 : ctrl.steer !== undefined ? ctrl.steer : -ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max;   // right +
     const wh = hdg + steer;
     const ex = [Math.cos(wh), Math.sin(wh)], ey = [-Math.sin(wh), Math.cos(wh)];
     const vl = vn[0] * ex[0] + vn[1] * ex[1], vs = vn[0] * ey[0] + vn[1] * ey[1];
@@ -291,11 +307,11 @@ export function rk4Wind(x, ctrl, env, dt, W0, rate) {
 
 // Steady level-flight trim at speed V and altitude h (solves alpha, elevator, thrust by Newton
 // iteration on u_dot = w_dot = q_dot = 0), as sixdof/analysis.trim_level.
-export function trimLevel(V, h, heading = 0) {
+export function trimLevel(V, h, heading = 0, flap = 0) {
   let al = 0.02, de = 0, T = 1500;
   const mk = (al, de, T) => {
     const x = [0, 0, -h, V * Math.cos(al), 0, V * Math.sin(al), 0, 0, 0, ...quatFromEuler(0, al, heading)];
-    return { x, ctrl: { de, da: 0, dr: 0, thrust: T } };
+    return { x, ctrl: { de, da: 0, dr: 0, thrust: T, flap } };
   };
   const res = (s) => { const d = derivative(s.x, s.ctrl, null); return [d[3], d[5], d[7]]; };
   for (let it = 0; it < 50; it++) {

@@ -31,7 +31,7 @@
     <div id="counters"></div>
     <div id="strip">
       <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" title="Start on the runway (R)">On the runway</button><button id="btnApproach" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button></div>
-      <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" title="Autopilot on or off (Z)">Autopilot</button><button id="btnCam" title="Next camera (C)">View</button><button id="btnMore">Settings</button></div>
+      <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" title="Autopilot on or off (Z)">Autopilot</button><button id="btnFlaps" title="Flaps down one step (F), up with Shift+F" hidden>Flaps up</button><button id="btnAssist" title="Steering help on or off (T)">Assist on</button><button id="btnCam" title="Next camera (C)">View</button><button id="btnMore">Settings</button></div>
     </div>
   </div>
   <div id="touch" role="group" aria-label="Touch flight controls">
@@ -56,7 +56,7 @@
   <section id="mPlace"><div class="line"><h2>Where to?</h2><p id="mNote" role="status"></p></div><div class="tiles" id="mTiles" role="group" aria-label="Airport"></div></section>
   <section id="mSky"><h2>Set the sky</h2>
     <div id="dayline"><label for="clock">Local solar time<output id="clockOut" for="clock"></output></label><input id="clock" type="range" min="4" max="21" step="0.05"></div>
-    <div class="air" role="group" aria-label="Weather"><button data-air="0.05,0,0">Calm and clear</button><button data-air="0.35,6,0.3333">Light breeze</button><button data-air="0.7,14,0.6666">Bumpy</button><button data-air="1,22,1">Rough</button></div></section>
+    <div class="air" role="group" aria-label="Weather"><button data-air="0.2,0,0,0">Calm and clear</button><button data-air="0.35,6,0.3333,10">Light breeze</button><button data-air="0.35,12,0.3333,70">Crosswind</button><button data-air="0.7,14,0.6666,30">Bumpy</button><button data-air="1,22,1,40">Rough</button></div></section>
   <section id="mStart"><h2>Your aircraft is ready</h2>
     <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b>Take off</b><span>Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button></div>
     <p id="mKeys"></p></section>
@@ -103,7 +103,10 @@
   <input type="range" id="time" min="4" max="21" step="0.05" value="10.5" aria-label="Local solar time">
   <label for="clouds">Cloud cover <span id="cloudLbl"></span></label>
   <input type="range" id="clouds" min="0" max="1" step="0.05" value="0.35" aria-label="Cloud cover">
+  <h2>Weather</h2>
+  <div class="row"><button class="b" data-air="0.2,0,0,0">Calm</button><button class="b" data-air="0.35,6,0.3333,10">Light breeze</button><button class="b" data-air="0.35,12,0.3333,70">Crosswind</button><button class="b" data-air="0.7,14,0.6666,30">Bumpy</button></div>
   <label for="wdir">Wind at 20 ft: direction, then speed <span id="windLbl"></span></label>
+  <div class="note" id="windNote" role="status"></div>
   <input type="range" id="wdir" min="0" max="355" step="5" value="80" aria-label="Wind direction">
   <input type="range" id="wspd" min="0" max="30" step="1" value="6" aria-label="Wind speed">
   <label for="turb">Turbulence <span id="turbLbl"></span></label>
@@ -121,6 +124,8 @@
       <tr class="touch-only"><td>Touch</td><td>Amber stick: drag down to raise the nose, up to lower it, sideways to roll. It centres when you let go. Slide the throttle on the left and the rudder in its strip. Hold Brake or Trim</td></tr>
       <tr><td><kbd>S</kbd> / <kbd>↓</kbd> &nbsp; <kbd>W</kbd> / <kbd>↑</kbd></td><td>Pull back (nose up) / push (nose down)</td></tr>
       <tr><td><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></td><td>Roll left / right (ailerons)</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Assist on/off. With it, the aircraft holds its attitude when you let go, stays below the stall angle, turns without skidding and keeps to the runway. Without it, the keys move the control surfaces directly</td></tr>
+      <tr class="flaps-only"><td><kbd>F</kbd> / <kbd>Shift</kbd> <kbd>F</kbd></td><td>Flaps down / up one step (up, take-off, landing)</td></tr>
       <tr><td><kbd>Z</kbd></td><td>Autopilot on/off (holds attitude; heading, altitude and speed are in the settings). Moving the stick more than a third of its travel disconnects it</td></tr>
       <tr><td>Autopilot settings</td><td>The flight director shows magenta bars on the horizon. Heading, altitude and speed start at the current values and can be typed in</td></tr>
       <tr><td>Fly the ILS</td><td>Localiser and 3° glideslope to the selected runway at <span class="navion-only">70 kt</span><span class="design-only">1.3 × stall speed</span>, automatic flare below 40 ft, decrab, touchdown, rollout with centreline steering and braking</td></tr>

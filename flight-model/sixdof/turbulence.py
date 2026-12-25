@@ -25,7 +25,7 @@ Random numbers come from mulberry32 with the Box-Muller transform, the same gene
 fly/js/aplogic.js, so a seed reproduces the same turbulence in Python and in the browser.
 
 Wind shear (MIL-F-8785C, Category C flight phases, z0 = 0.15 ft):
-    W(h) = W20 ln(h / z0) / ln(20 ft / z0)
+    W(h) = W20 ln(h / z0) / ln(20 ft / z0), up to 1000 ft; constant above
 1-cosine gust of amplitude A and gust length d along the path: A/2 (1 - cos(pi s / d)) for
 0 <= s <= 2d, zero elsewhere.
 """
@@ -75,8 +75,8 @@ def dryden_scales(h, W20, Lw_min=0.0):
 
 
 def shear_factor(h):
-    """W(h) / W20 for the logarithmic profile, h [m] above the ground (floored at 2 z0)."""
-    return math.log(max(h, 2 * Z0) / Z0) / math.log(H20 / Z0)
+    """W(h) / W20 for the logarithmic profile, h [m] above the ground (floored at 2 z0, constant above 1000 ft)."""
+    return math.log(min(max(h, 2 * Z0), 1000 * FT) / Z0) / math.log(H20 / Z0)
 
 
 def gust_1cos(s, d, A):

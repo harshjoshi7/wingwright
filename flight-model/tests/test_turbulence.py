@@ -26,6 +26,7 @@ def test_dryden_scales_at_100_ft():
 def test_shear_profile_and_gust_shape():
     assert shear_factor(H20) == pytest.approx(1.0)
     assert shear_factor(2 * H20) > 1.0 > shear_factor(H20 / 2)
+    assert shear_factor(3000.0) == shear_factor(1000 * FT)       # the profile ends at 1000 ft
     assert gust_1cos(-1.0, 50.0, 4.0) == 0.0 and gust_1cos(101.0, 50.0, 4.0) == 0.0
     assert gust_1cos(50.0, 50.0, 4.0) == pytest.approx(4.0)
 
