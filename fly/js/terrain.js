@@ -189,9 +189,9 @@ export class Terrain {
     }
   }
   get worker() {
-    return this.hand ??= Object.assign(new Worker(new URL("./photos.js", import.meta.url)), { onmessage: ({ data: { id, picture } }) => {
+    return this.hand ??= Object.assign(new Worker(new URL("./photos.js", import.meta.url)), { onmessage: ({ data: { id, picture, empty } }) => {
       const P = this.photos, t = P.waiting.get(id); P.waiting.delete(id); P.active--;
-      if (!picture) { if (t) t.photo = "none"; if (++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
+      if (!picture) { if (t) t.photo = "none"; if (!empty && ++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
       P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; } P.come.push([t, picture]);
     } });
   }

@@ -35,7 +35,7 @@ onmessage = async ({ data: { id, url, z, x, y, fine, look } }) => {
     if (look) {
       const d = g.getImageData(0, 0, c.width, c.height), p = d.data, k = four ? 1 : 0, [er, eg, eb] = look.empty; let none = 0;
       for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - er) < 3 && Math.abs(p[i + 1] - eg) < 3 && Math.abs(p[i + 2] - eb) < 3) { p[i + 3] = 0; none++; }                // beyond the border there is one plain colour: that part is left to the simulator's own picture
-      if (none > p.length / 4 * 0.97) return postMessage({ id }); if (none < p.length / 4 * 0.01) for (let i = 3; i < p.length; i += 4) p[i] = 255;
+      if (none > p.length / 4 * 0.97) return postMessage({ id, empty: true }); if (none < p.length / 4 * 0.01) for (let i = 3; i < p.length; i += 4) p[i] = 255;
       if (look.year && YEAR[z + k]) cover(p, c.width, c.height, YEAR[z + k], (x << k) * n, (y << k) * n);
       match(p, look); g.putImageData(d, 0, 0);
     }
