@@ -59,7 +59,7 @@ opening the file directly:
 
 Then open http://127.0.0.1:8767/fly/ in Edge or Chrome. The live version is at
 https://wingwrightaero.vercel.app/fly/.
-The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper photos are laid on top (basemap.at at Innsbruck, Esri elsewhere). Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
+The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper photos are laid on top (from public mapping agencies at Innsbruck, San Francisco and Gibraltar, from Esri at Queenstown and London). Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
 
@@ -464,7 +464,9 @@ Derived from the assumed engine (information only): maximum level speed at sea l
 | Fields, roads, water, buildings, trees | [Sentinel-2](https://registry.opendata.aws/sentinel-2-l2a-cogs/) pictures, [Overture Maps](https://overturemaps.org/), ESA WorldCover | Made by `tools/build_scenery.py`; licences in [`fly/scenery/LICENCE.md`](../fly/scenery/LICENCE.md) |
 | Elevation | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (open data; sources include SRTM, GMTED2010, NED and ETOPO1) | Stored in `height.bin` for each airport. Sea level is clamped at 0 m (no bathymetry). The terrain is blended to the runway elevation within 300 m of the strip |
 | Close-up photos at Innsbruck, when online | [basemap.at](https://basemap.at) orthophoto | CC BY 4.0, attribution shown in the app |
-| Close-up photos elsewhere, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
+| Close-up photos at San Francisco, when online | [NAIP 2022](https://catalog.data.gov/dataset/naip-2022-60cm-california), served by CDFW | CC BY, attribution shown in the app |
+| Close-up photos at Gibraltar, when online | [PNOA 2019](https://www.scne.es) | CC BY 4.0, attribution shown in the app |
+| Close-up photos at Queenstown and London, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
 | Sky | Own colour model that follows the height of the sun (`fly/js/sky.js`), sun position from date, latitude and local solar time | Sun position accurate to about 1 deg |
 | Runway markings, lights, PAPI | Drawn by the app to the ICAO Annex 14 layout (simplified). PAPI units are set at 2.50, 2.83, 3.17 and 3.50 deg | |
 
