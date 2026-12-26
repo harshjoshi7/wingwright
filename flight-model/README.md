@@ -2,7 +2,7 @@
 
 Part of [Wingwright](../README.md). This page covers the simulator in [`fly/`](../fly/) and the Python model it is checked against, which lives in this folder.
 
-**[Fly it](https://harshjoshi7.github.io/wingwright/fly/)** · **[Telemetry replay](https://harshjoshi7.github.io/wingwright/fly/replay.html)**
+**[Fly it](https://wingwrightaero.vercel.app/fly/)** · **[Telemetry replay](https://wingwrightaero.vercel.app/fly/replay.html)**
 
 A nonlinear six-degree-of-freedom flight simulator that you can **fly yourself in 3D** over real
 terrain, from real runways. The flight model is verified against exact solutions and an
@@ -58,7 +58,7 @@ opening the file directly:
 ```
 
 Then open http://127.0.0.1:8767/fly/ in Edge or Chrome. The live version is at
-https://harshjoshi7.github.io/wingwright/fly/.
+https://wingwrightaero.vercel.app/fly/.
 The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper Esri photos are laid on top. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
@@ -396,7 +396,7 @@ where the linear model stops being credible.
 
 ### Flying a Wingwright design
 
-[Wingwright](https://harshjoshi7.github.io/wingwright/) has a *Fly this design* button that opens this simulator with the user's own aircraft. The aircraft is in the link (`#design=...`); `fly/js/design.js` range-checks every number and refuses damaged or implausible links. Without a design the simulator is the Navion, unchanged.
+[Wingwright](https://wingwrightaero.vercel.app/) has a *Fly this design* button that opens this simulator with the user's own aircraft. The aircraft is in the link (`#design=...`); `fly/js/design.js` range-checks every number and refuses damaged or implausible links. Without a design the simulator is the Navion, unchanged.
 
 What a design brings: mass and inertias, the stability derivatives from Wingwright's panel model, the breaking loads, bending and flutter speed from its finite-element wing, a drag polar, flap lift and drag, full-throttle thrust against speed and density from a blade-element propeller, wheel positions and dimensions for the 3D model. What is **assumed** here:
 

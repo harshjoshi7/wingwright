@@ -2,7 +2,7 @@
 
 Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
 
-**[Open Wingwright](https://harshjoshi7.github.io/wingwright/)** · **[Go straight to the simulator](https://harshjoshi7.github.io/wingwright/fly/)** · **[Pick a ready aircraft](https://harshjoshi7.github.io/wingwright/fly/#choose)**
+**[Open Wingwright](https://wingwrightaero.vercel.app/)** · **[Go straight to the simulator](https://wingwrightaero.vercel.app/fly/)** · **[Pick a ready aircraft](https://wingwrightaero.vercel.app/fly/#choose)**
 
 ![The start screen in the hangar: take a job, design freely or fly now](docs/start.jpg)
 
@@ -108,12 +108,12 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 
 | Challenge | Aircraft | Where and when |
 |---|---|---|
-| [First landing](https://harshjoshi7.github.io/wingwright/fly/#challenge=first) | Cessna 172P | Innsbruck, calm air |
-| [No engine](https://harshjoshi7.github.io/wingwright/fly/#challenge=glider) | ASK 21 | Queenstown, released 600 m above the runway |
-| [Crosswind at the Rock](https://harshjoshi7.github.io/wingwright/fly/#challenge=rock) | Robin DR400 | Gibraltar, 12 kt almost straight across the runway |
-| [Docklands commuter](https://harshjoshi7.github.io/wingwright/fly/#challenge=docks) | Twin Otter | London City at 8 in the morning, moderate turbulence |
-| [Airliner at dusk](https://harshjoshi7.github.io/wingwright/fly/#challenge=bay) | Airbus A320 | San Francisco, coming in over the bay |
-| [Fighter in rough air](https://harshjoshi7.github.io/wingwright/fly/#challenge=storm) | F-16C | Innsbruck, 14 kt of wind and moderate turbulence |
+| [First landing](https://wingwrightaero.vercel.app/fly/#challenge=first) | Cessna 172P | Innsbruck, calm air |
+| [No engine](https://wingwrightaero.vercel.app/fly/#challenge=glider) | ASK 21 | Queenstown, released 600 m above the runway |
+| [Crosswind at the Rock](https://wingwrightaero.vercel.app/fly/#challenge=rock) | Robin DR400 | Gibraltar, 12 kt almost straight across the runway |
+| [Docklands commuter](https://wingwrightaero.vercel.app/fly/#challenge=docks) | Twin Otter | London City at 8 in the morning, moderate turbulence |
+| [Airliner at dusk](https://wingwrightaero.vercel.app/fly/#challenge=bay) | Airbus A320 | San Francisco, coming in over the bay |
+| [Fighter in rough air](https://wingwrightaero.vercel.app/fly/#challenge=storm) | F-16C | Innsbruck, 14 kt of wind and moderate turbulence |
 
 [`check_challenges.mjs`](flight-model/tests/js/check_challenges.mjs) lets a simulated beginner fly each one six times. All six can be won: at least five of the six landings succeed, and the best one reaches bronze or more.
 
@@ -123,17 +123,17 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 
 | Aircraft | Type | Top speed | Model and cockpit from |
 |---|---|---|---|
-| [Cessna 172P](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c172p) | Four-seat trainer | 123 kt | [FlightGear](fly/aircraft/c172p/README.md), GPL 2 |
-| [C-101 Aviojet](https://harshjoshi7.github.io/wingwright/fly/#aircraft=c101) | Jet trainer | 370 kt | [OpenC101](fly/aircraft/c101/README.md), AGPL 3 |
-| [F-16C](https://harshjoshi7.github.io/wingwright/fly/#aircraft=f16) | Fighter | 795 kt | [FlightGear](fly/aircraft/f16/README.md), GPL 2 |
-| [Airbus A320](https://harshjoshi7.github.io/wingwright/fly/#aircraft=a320) | Airliner | 487 kt | [FlightGear](fly/aircraft/a320/README.md), GPL 2 |
-| [P-51D Mustang](https://harshjoshi7.github.io/wingwright/fly/#aircraft=p51d) | Fighter of 1944 | 382 kt | [FlightGear](fly/aircraft/p51d/README.md), GPL 2 |
-| [Spitfire Mk IIa](https://harshjoshi7.github.io/wingwright/fly/#aircraft=spitfire) | Fighter of 1940 | 308 kt | [FlightGear](fly/aircraft/spitfire/README.md), GPL 2 |
-| [Piper J-3 Cub](https://harshjoshi7.github.io/wingwright/fly/#aircraft=cub) | Light two-seater | 76 kt | [FlightGear](fly/aircraft/cub/README.md), GPL 3 |
-| [ASK 21](https://harshjoshi7.github.io/wingwright/fly/#aircraft=ask21) | Two-seat glider | 135 kt | [FlightGear](fly/aircraft/ask21/README.md), GPL 2 |
-| [Robin DR400](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dr400) | Four-seat tourer | 150 kt | [FlightGear](fly/aircraft/dr400/README.md), GPL 2 |
-| [Twin Otter](https://harshjoshi7.github.io/wingwright/fly/#aircraft=dhc6) | Bush airliner | 187 kt | [FlightGear](fly/aircraft/dhc6/README.md), GPL 2 |
-| [Navion](https://harshjoshi7.github.io/wingwright/fly/#aircraft=navion) | Four-seat tourer | 130 kt | drawn by this project |
+| [Cessna 172P](https://wingwrightaero.vercel.app/fly/#aircraft=c172p) | Four-seat trainer | 123 kt | [FlightGear](fly/aircraft/c172p/README.md), GPL 2 |
+| [C-101 Aviojet](https://wingwrightaero.vercel.app/fly/#aircraft=c101) | Jet trainer | 370 kt | [OpenC101](fly/aircraft/c101/README.md), AGPL 3 |
+| [F-16C](https://wingwrightaero.vercel.app/fly/#aircraft=f16) | Fighter | 795 kt | [FlightGear](fly/aircraft/f16/README.md), GPL 2 |
+| [Airbus A320](https://wingwrightaero.vercel.app/fly/#aircraft=a320) | Airliner | 487 kt | [FlightGear](fly/aircraft/a320/README.md), GPL 2 |
+| [P-51D Mustang](https://wingwrightaero.vercel.app/fly/#aircraft=p51d) | Fighter of 1944 | 382 kt | [FlightGear](fly/aircraft/p51d/README.md), GPL 2 |
+| [Spitfire Mk IIa](https://wingwrightaero.vercel.app/fly/#aircraft=spitfire) | Fighter of 1940 | 308 kt | [FlightGear](fly/aircraft/spitfire/README.md), GPL 2 |
+| [Piper J-3 Cub](https://wingwrightaero.vercel.app/fly/#aircraft=cub) | Light two-seater | 76 kt | [FlightGear](fly/aircraft/cub/README.md), GPL 3 |
+| [ASK 21](https://wingwrightaero.vercel.app/fly/#aircraft=ask21) | Two-seat glider | 135 kt | [FlightGear](fly/aircraft/ask21/README.md), GPL 2 |
+| [Robin DR400](https://wingwrightaero.vercel.app/fly/#aircraft=dr400) | Four-seat tourer | 150 kt | [FlightGear](fly/aircraft/dr400/README.md), GPL 2 |
+| [Twin Otter](https://wingwrightaero.vercel.app/fly/#aircraft=dhc6) | Bush airliner | 187 kt | [FlightGear](fly/aircraft/dhc6/README.md), GPL 2 |
+| [Navion](https://wingwrightaero.vercel.app/fly/#aircraft=navion) | Four-seat tourer | 130 kt | drawn by this project |
 
 ![Cockpits of the F-16, the A320, the P-51D and the Twin Otter in flight](docs/cockpits.jpg)
 
@@ -338,7 +338,7 @@ The last two take several minutes; add an aircraft's name, for example `--ready 
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 
-The site needs no build, so any static host will do. [`vercel.json`](vercel.json) and [`.vercelignore`](.vercelignore) are ready for Vercel: they set the cache times and leave out the tests, tools and the Python model.
+The site needs no build, so any static host will do. The live one runs on Vercel: [`vercel.json`](vercel.json) sets the cache times and [`.vercelignore`](.vercelignore) leaves out the tests, tools and the Python model.
 
 Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js`, `js/body.js`, `js/field.js` and `js/structure.js` the analyses behind them, `js/contour.js` the drawing of the contours, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 

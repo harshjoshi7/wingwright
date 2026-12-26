@@ -97,7 +97,7 @@
     const cv = 2 * ac.vArea / (ac.vHeight * 1.55), ctv = 0.55 * cv;
     const xT = ac.xWing + ac.hArm;
     const lines = [
-      '# OpenFLIGHT linear aircraft model written by Wingwright (harshjoshi7.github.io/wingwright).',
+      '# OpenFLIGHT linear aircraft model written by Wingwright (wingwrightaero.vercel.app).',
       `# Design: ${title}. Exported ${o.date || new Date().toISOString()}.`,
       `# Link to the design: ${o.link || '(not available)'}`,
       '#',
