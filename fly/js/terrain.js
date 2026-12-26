@@ -10,9 +10,9 @@ import { AIR, LOOK, inAir } from "./sky.js";
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 8, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
-// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; edge: white beyond the border.
+// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; basemap: photos of basemap.at, which photos.js cleans up.
 const ESRI = { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", from: ROOT_Z, to: 17, credit: "Close-up photos © Esri, Maxar, Earthstar Geographics" };
-const PHOTOS = { LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, edge: true, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' } };
+const PHOTOS = { LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, basemap: true, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' } };
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
@@ -182,7 +182,7 @@ export class Terrain {
     while (P.on && P.active < PHOTOS_AT_ONCE && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
       if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
-      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, edge, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, edge, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
+      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, basemap, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, basemap, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
     }
   }
   get worker() {
