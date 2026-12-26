@@ -39,7 +39,7 @@
   th { color: var(--ink2); font-weight: 600; }
   .note { color: var(--ink2); font-size: 12px; margin-top: 8px; }
   #track { height: 220px; }
-  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 0 12px 16px; } .bar, header { padding-left: 12px; padding-right: 12px; } #scenario { flex: 1 1 100%; } .readout { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); padding: 0 12px 16px; } .bar, header { padding-left: 12px; padding-right: 12px; } #scenario { flex: 1 1 100%; } table { font-size: 12px; } th, td { padding: 4px 2px; } .readout { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
 <body>
@@ -51,8 +51,8 @@
   <label for="scenario">Scenario</label>
   <select id="scenario"></select>
   <button id="play" class="primary">Play</button>
-  <label for="speed">Speed</label>
-  <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select>
+  <span style="white-space: nowrap"><label for="speed" style="margin-right: 8px">Speed</label>
+  <select id="speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select></span>
   <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Time">
   <span id="tlabel" style="font-variant-numeric: tabular-nums; min-width: 90px;"></span>
 </div>
@@ -142,7 +142,7 @@ function drawChart(ch) {
   const X = v => PAD.l + v / T * (w - PAD.l - PAD.r), Y = v => PAD.t + (hi - v) / (hi - lo) * (h - PAD.t - PAD.b);
   g.font = "11px system-ui, sans-serif"; g.fillStyle = COL.ink2; g.strokeStyle = COL.line; g.lineWidth = 1;
   niceTicks(lo, hi, 4).forEach(v => { g.beginPath(); g.moveTo(PAD.l, Y(v)); g.lineTo(w - PAD.r, Y(v)); g.stroke(); g.textAlign = "right"; g.fillText(+v.toPrecision(4), PAD.l - 6, Y(v) + 4); });
-  g.textAlign = "center"; niceTicks(0, T, 6).forEach(v => g.fillText(v + " s", X(v), h - 5));
+  g.textAlign = "center"; niceTicks(0, T, 6).forEach(v => g.fillText(v + " s", Math.min(X(v), w - 1 - g.measureText(v + " s").width / 2), h - 5));
   ch.series.forEach(([k], i) => {
     g.strokeStyle = COLORS[i]; g.lineWidth = 2; g.beginPath();
     d[k].forEach((v, j) => j ? g.lineTo(X(t[j]), Y(v)) : g.moveTo(X(t[j]), Y(v))); g.stroke();
@@ -232,6 +232,7 @@ function drawView() {
 function drawTrack() {
   const cv = document.getElementById("track"); const [g, w, h] = fit(cv); g.clearRect(0, 0, w, h);
   const d = sc.data, half = w / 2 - 8;
+  const range = (name, v) => `${name}, ${Math.min(...v).toFixed(0)} to ${Math.max(...v).toFixed(0)} m`.replace(/-0(?= )/g, "0").replace(/-/g, "−");
   const panel = (x0, xs, ys, lx, ly, equal) => {
     let xl = Math.min(...xs), xh = Math.max(...xs), yl = Math.min(...ys), yh = Math.max(...ys);
     if (xh - xl < 1) { xh += 1; xl -= 1; } if (yh - yl < 1) { yh += 1; yl -= 1; }
@@ -243,13 +244,12 @@ function drawTrack() {
     g.strokeStyle = COL.s1; g.lineWidth = 2; g.beginPath(); xs.forEach((v, j) => j ? g.lineTo(X(v), Y(ys[j])) : g.moveTo(X(v), Y(ys[j]))); g.stroke();
     g.fillStyle = COL.s2; g.beginPath(); g.arc(X(xs[idx]), Y(ys[idx]), 5, 0, 7); g.fill();
     g.fillStyle = COL.ink2; g.font = "11px system-ui, sans-serif"; g.textAlign = "center";
-    g.fillText(lx, x0 + 44 + pw / 2, h - 6);
-    g.save(); g.translate(x0 + 12, 10 + ph / 2); g.rotate(-Math.PI / 2); g.fillText(ly, 0, 0); g.restore();
-    g.textAlign = "left"; g.fillText(`${xl.toFixed(0)}…${xh.toFixed(0)} m`, x0 + 48, 24);
+    g.fillText(range(lx, xs), x0 + 44 + pw / 2, h - 6);
+    g.save(); g.translate(x0 + 12, 10 + ph / 2); g.rotate(-Math.PI / 2); g.fillText(range(ly, ys), 0, 0); g.restore();
   };
-  panel(0, d.E, d.N, "East [m]", "North [m]", true);
+  panel(0, d.E, d.N, "East", "North", true);
   const dist = [0]; for (let j = 1; j < d.N.length; j++) dist.push(dist[j - 1] + Math.hypot(d.N[j] - d.N[j - 1], d.E[j] - d.E[j - 1]));
-  panel(w / 2 + 8, dist, d.h, "Distance flown over ground [m]", "Height change [m]", false);
+  panel(w / 2 + 8, dist, d.h, "Distance", "Height change", false);
 }
 function readout() {
   const d = sc.data, i = idx;
