@@ -9,9 +9,11 @@ import { AIR, surface } from "./sky.js";
 const PAINT = `
 uniform vec4 uSize; uniform sampler2D uIds, uDetail; varying vec2 vQ;
 float bar(float v, float a, float b) { float w = fwidth(v) * .7 + 1e-4; return smoothstep(a - w, a + w, v) * (1. - smoothstep(b - w, b + w, v)); }
-float bars(float s, float a, float from, float n) { return bar(s, from, from + 22.5) * bar(mod(a - 9., 3.3), 0., 1.8) * step(8.8, a) * step(a, 7.6 + 3.3 * n); }
+// a bar from 0 to b, again every T. Not bar(mod(..)): there the jump of mod() would lie on the edge itself and leave it ragged.
+float every(float v, float T, float b) { float w = fwidth(v) * .7 + 1e-4; return 1. - smoothstep(b * .5 - w, b * .5 + w, abs(mod(v - b * .5 + T * .5, T) - T * .5)); }
+float bars(float s, float a, float from, float n) { return bar(s, from, from + 22.5) * every(a - 9., 3.3, 1.8) * step(8.8, a) * step(a, 7.6 + 3.3 * n); }
 float ending(float s, float c, float disp, float id) {
-  float a = abs(c), half_ = floor((uSize.y * .5 - 1.) / 3.6), p = bar(s, 6., 36.) * bar(mod(a - 1.8, 3.6), 0., 1.8) * step(1.7, a) * step(a, 1.8 + 3.6 * half_);
+  float a = abs(c), half_ = floor((uSize.y * .5 - 1.) / 3.6), p = bar(s, 6., 36.) * every(a - 1.8, 3.6, 1.8) * step(1.7, a) * step(a, 1.8 + 3.6 * half_);
   p = max(p, bar(s, 300., 345.) * bar(a, 9., uSize.y > 40. ? 16. : 13.));
   p = max(p, max(bars(s, a, 150., 3.), bars(s, a, 450., 2.))); if (uSize.x > 2300.) p = max(p, max(bars(s, a, 600., 2.), bars(s, a, 750., 1.)));
   vec2 t = vec2((c + 8.) / 16., (s - 44.) / 32.); if (t.x > 0. && t.x < 1. && t.y > 0. && t.y < 1.) p = max(p, texture2D(uIds, vec2((t.x + id) * .5, t.y)).r);
@@ -36,7 +38,7 @@ export class Runway extends Strip {
       float s = vQ.x, c = vQ.y, a = abs(c), L = uSize.x, W = uSize.y, sA = s - uSize.z, sB = L - uSize.w - s;
       float wear = texture2D(uNoise, vQ / vec2(210., 38.)).r, fine = texture2D(uNoise, vQ / vec2(7., 7.)).b, blot = texture2D(uNoise, vQ / vec2(60., 9.)).g;
       vec3 road = vec3(.105, .107, .112) * (.72 + .45 * wear + .26 * (fine - .5) + .18 * (blot - .5));
-      road *= 1. - .18 * bar(mod(c + 3.75, 7.5), 0., .12) - .14 * bar(mod(s, 60.), 0., .15);                                        // paving joints
+      road *= 1. - .18 * every(c + 3.75, 7.5, .12) - .14 * every(s, 60., .15);                                        // paving joints
       float rub = 0.; for (int k = 0; k < 2; k++) { float d = k == 0 ? sA : sB; rub = max(rub, smoothstep(130., 330., d) * (1. - smoothstep(430., 900., d))); }
       float side = (a - 3.2) / 2.6; rub *= exp(-side * side) * (.55 + .7 * blot); road = mix(road, vec3(.022), clamp(rub, 0., .8));                   // tyre rubber
       float grain = 0.;
@@ -45,7 +47,7 @@ export class Runway extends Strip {
       #endif
       float p = max(ending(sA, c, uSize.z, 0.), ending(sB, -c, uSize.w, 1.));
       p = max(p, bar(a, W * .5 - 1.4, W * .5 - .5) * step(0., s) * step(s, L));
-      p = max(p, bar(mod(sA - 84., 50.), 0., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
+      p = max(p, every(sA - 84., 50., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
       n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear) * (1. + .35 * grain), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)));` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
     // lights: edge (white), threshold (green), runway end (red), PAPI on the left of each aim point; one draw call
