@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
 import { AIR, LOOK, inAir } from "./sky.js";
 
-const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 8, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
+const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
 // Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; basemap: photos of basemap.at, which photos.js cleans up.
@@ -210,18 +210,20 @@ export class Terrain {
     this.frameNo++; const start = performance.now(), rush = this.fine ? BUILD_MS : 60; let vis = 0; this.fine = false;     // hurry until the ground below is drawn in full detail
     for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = false;
     const dist = t => Math.hypot(Math.max(Math.abs(camN - t.cN) - t.size / 2, 0), Math.max(Math.abs(camE - t.cE) - t.size / 2, 0), camH);
+    const seen = t => dist(t) < t.size * 0.6 || !this.eye || this.eye.intersectsSphere(t.mesh.geometry.boundingSphere);
     const visit = t => {
       t.lastUsed = this.frameNo; const d = dist(t); if (!t.mesh) this.build(t);
       if (t.z < deepest && d < SPLIT * t.size) {
         const kids = this.children(t).sort((a, b) => dist(a) - dist(b)); let all = true;
         for (const k of kids) { k.lastUsed = this.frameNo; if (!k.mesh) { if (performance.now() - start < rush) this.build(k); else all = false; } }
+        if (all && t.z === 16 && !t.tex && seen(t)) { t.lastSeen = this.frameNo; this.photo(t, -1); }     // one wider photo first: it covers all the squares inside it until theirs arrive
         if (all) return kids.forEach(visit);                                                      // until then the parent covers the area
       }
-      t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z >= deepest || d >= SPLIT * t.size)) this.fine = true; if (d < t.size * 0.6 || !this.eye || this.eye.intersectsSphere(t.mesh.geometry.boundingSphere)) { t.lastSeen = this.frameNo; this.photo(t, d / t.size - (t.z < 15 ? 2 : 0)); }
+      t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z >= deepest || d >= SPLIT * t.size)) this.fine = true; if (seen(t)) { t.lastSeen = this.frameNo; this.photo(t, d / t.size - (t.z < 15 ? 2 : 0)); }
     };
     this.roots.forEach(visit); this.stats.visible = vis; this.pump(); if (this.fine && this.painted) this.there = true;
     if (this.tiles.size > 900) for (const [k, t] of this.tiles) if (this.frameNo - t.lastUsed > 600 && t.z > ROOT_Z) { this.drop(t); this.tiles.delete(k); }
-    if (this.stats.photos > this.q.photos) [...this.tiles.values()].filter(t => t.tex && t.lastSeen !== this.frameNo).sort((a, b) => a.lastSeen - b.lastSeen).slice(0, this.stats.photos - this.q.photos + 20).forEach(t => this.forgetPhoto(t));      // the graphics memory is not endless
+    if (this.stats.photos > this.q.photos) [...this.tiles.values()].filter(t => t.tex && t.lastSeen !== this.frameNo && !(t.z === 16 && t.lastUsed === this.frameNo)).sort((a, b) => a.lastSeen - b.lastSeen).slice(0, this.stats.photos - this.q.photos + 20).forEach(t => this.forgetPhoto(t));      // the graphics memory is not endless
   }
   drop(t) {
     if (!t.mesh) return; if (t.tex) { this.release(t.tex); t.tex = null; this.stats.photos--; } if (t.shows) { t.mesh.material.dispose(); this.release(t.shows); t.shows = null; }
