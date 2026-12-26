@@ -1,5 +1,5 @@
-// The camera after a crash: it circles the wreck and always looks across at it, never down on a map. When a house, a
-// tree or a hill stands in the way it moves around or comes closer. Dragging turns it, the wheel moves it nearer or away.
+// The camera after a crash: it circles the wreck and always looks across at it, never down on a map. When a house or
+// a hill stands in the way it moves around or comes closer; trees in the way fade (scenery.js). Dragging turns it, the wheel moves it nearer or away.
 import * as THREE from "three";
 
 const UPS = [0.32, 0.5, 0.7, 0.92], SIDES = [0, 0.45, -0.45, 0.9, -0.9, 1.5, -1.5, 2.2, -2.2, 3.1], NEAR = [1, 0.6], clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (dt, k) => 1 - Math.exp(-dt * k);

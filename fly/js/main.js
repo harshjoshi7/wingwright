@@ -110,7 +110,7 @@ const map = flightMap({ S, hud, menu, phone, camera, flash, again: () => resetOn
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 let task = challenge;                                               // the challenge being flown; free flight ends it
 const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E));
-const crashView = new CrashView((x, z) => displayGround(-z, x) - curvatureDrop(-z, x), (x, z, r) => S.obstacles?.within(-z, x, r) ?? [], (x, y, z, list) => !!S.obstacles?.hit(-z, x, y + curvatureDrop(-z, x), list));
+const crashView = new CrashView((x, z) => displayGround(-z, x) - curvatureDrop(-z, x), (x, z, r) => (S.obstacles?.within(-z, x, r) ?? []).filter(o => !o.tree), (x, y, z, list) => !!S.obstacles?.hit(-z, x, y + curvatureDrop(-z, x), list));
 
 function setAirport(i) {
   if (S.land) { S.town.dispose(); S.land.dispose(); S.strip.dispose(scene); }
@@ -506,7 +506,8 @@ function behind() {
   const back = plane.userData.parts.back ?? 16, far = tall() ? Math.max(back, AC.b / 2 / (0.8 * Math.tan(baseFov() * D2R / 2) * view.w / view.h)) : back; return [far, 4 * far / back];
 }
 function updateCamera(dt) {
-  if (wreck.on) return crashView.update(dt, camera, wreck.focus(plane), (plane.userData.parts.back ?? 16) * (wreck.rest ? 1.3 : 1.7), wreck.rest);      // after a crash the camera leaves the aircraft
+  const clear = S.town.view?.value; if (clear) clear.w = wreck.on ? 1 : 0;
+  if (wreck.on) { crashView.update(dt, camera, wreck.focus(plane), (plane.userData.parts.back ?? 16) * (wreck.rest ? 1.3 : 1.7), wreck.rest); clear?.set(crashView.at.x, crashView.at.y, crashView.at.z, 1); return; }      // after a crash the camera leaves the aircraft, and trees in front of the wreck fade
   const p = planePos(), q = planeQuat();
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));

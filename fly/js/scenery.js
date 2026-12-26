@@ -115,13 +115,15 @@ export class Scenery {
       // for the sun: a simple crown
       const crown = { head, main: `${size} float c = cos(t), s = sin(t); vec3 q = position * k; pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = normal; vC = vec3(1.);` };
       // for the eye: a picture of a tree (tools/trees.py) that faces the pilot, mixed from the two that were drawn from about the same height above the horizon
-      const m = surface({ head: `${head} varying vec3 vRight, vCell; varying vec4 vAt;`, main: `${size}
+      const m = surface({ head: `${head} varying vec3 vRight, vCell; varying vec4 vAt; varying float vGone; uniform vec4 uClear;`, main: `${size}
+          vec2 way = uClear.xz - uEye.xz; float along = dot(iPos.xz - uEye.xz, way) / max(dot(way, way), 1.), part = clamp(along, 0., 1.);                 // after a crash the trees between the camera and the wreck fade
+          vGone = uClear.w * (1. - smoothstep(4. + k * .3, 7. + k * .4, distance(iPos.xz, uEye.xz + way * part))) * (1. - smoothstep(.95, 1.05, along)) * smoothstep(-5., -1., iPos.y + k - mix(uEye.y, uClear.y, part));
           vec3 mid = iPos.xyz + vec3(0., k * .5 - .3, 0.), v = normalize(uEye - mid); float l = length(v.xz), high = clamp(asin(clamp(v.y, 0., 1.)) / 1.5708, 0., 1.) * 7., i = min(floor(high), 6.), flip = fract(t * 5.3) < .5 ? -1. : 1.;
           vec3 right = l > .002 ? vec3(v.z, 0., -v.x) / l : vec3(1., 0., 0.); pos = mid + (right * position.x * (.86 + .3 * fract(t * 2.9)) + cross(v, right) * position.y) * k * 1.12;
           nor = v; vC = iSee.yzw * vec3(1.78, 2., 1.62); vRight = right * flip; vCell = vec3(i, ${2 * kind}. + step(.5, fract(t * 3.7)), high - i); vAt = vec4(.5 + position.x * flip * .98, .5 - position.y * .98, k, flip);` },
-        { head: "varying vec3 vRight, vCell; varying vec4 vAt; uniform sampler2D uTree;", main: `
+        { head: "varying vec3 vRight, vCell; varying vec4 vAt; varying float vGone; uniform sampler2D uTree;", main: `
           vec4 a = texture2D(uTree, (vCell.xy + vAt.xy) / vec2(8., 4.)), b = texture2D(uTree, (vCell.xy + vec2(1., 0.) + vAt.xy) / vec2(8., 4.)); a = mix(a, b, vCell.z); float edge = max(fwidth(a.a), .02); if (a.a < .2) discard;
-          cover = clamp((a.a - .5) / edge + .5, 0., 1.); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); c0 *= a.r; spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null } });
+          cover = clamp((a.a - .5) / edge + .5, 0., 1.) * (1. - vGone); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); c0 *= a.r; spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null }, uClear: this.view ??= { value: new THREE.Vector4() } });
       m.alphaToCoverage = true; m.side = THREE.DoubleSide; const shape = outline(crown), cast = this.add(card, m).userData.cast = new THREE.Mesh(g, shape); cast.frustumCulled = false; this.shapes.add(shape); return { g, card, p, s, kind };
     });
     new THREE.ImageLoader().load("scenery/trees.webp", img => {                                        // left half: light and direction, right half: what the tree covers
