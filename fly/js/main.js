@@ -660,7 +660,7 @@ function frame(now) {
     const cN = -camera.position.z, cE = camera.position.x;
     S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)));
     const ts = S.land.stats; $("tiles").textContent = S.land.problem ?? (S.land.hMid ? `${ts.loaded} ground tiles${ts.photos ? `, ${ts.photos} with satellite photos` : ""}` : "Loading the scenery");
-    $("tiles").classList.toggle("warn", !!S.land.problem); $("esri").hidden = !ts.photos;
+    $("tiles").classList.toggle("warn", !!S.land.problem); if ($("esri").hidden === ts.photos > 0) { $("esri").hidden = !ts.photos; layout(); }      // the credit gets longer: make room
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);

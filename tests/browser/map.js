@@ -79,6 +79,9 @@ async function fits(browser, base, name, options) {
     return out;
   });
   const a = await hit(); say(!a.length, `${name}: the small map covers nothing${a.length ? ', but ' + a.join(', ') : ''}`);
+  if (options.hasTouch) {      // the credit grows by a line when the first close-up photo arrives
+    await p.evaluate(() => { __sim.land.stats.photos = 1; }); await p.waitForFunction(() => !document.getElementById('esri').hidden); await frames(p, 1); const c = await hit(); say(!c.length, `${name}, with close-up photos: the small map covers nothing${c.length ? ', but ' + c.join(', ') : ''}`);
+  }
   if (!options.hasTouch) { await p.evaluate(() => document.getElementById('btnMore').click()); await frames(p, 6); const c = await hit(); say(!c.length, `${name}, settings open: the small map covers nothing${c.length ? ', but ' + c.join(', ') : ''}`); }
   await p.evaluate(() => document.getElementById('mini').click()); await frames(p);
   const b = await p.evaluate(() => { const out = [], m = document.getElementById('map').getBoundingClientRect(); if (m.left < 0 || m.top < 0 || m.right > innerWidth + 1 || m.bottom > innerHeight + 1) out.push('it leaves the window'); for (const e of document.querySelectorAll('#map button, #map h2, #map p')) { const r = e.getBoundingClientRect(); if (r.left < m.left || r.right > m.right + 1 || r.bottom > m.bottom + 1 || e.scrollWidth > e.clientWidth + 1) out.push(`${e.textContent || e.title || e.tagName} does not fit`); if (e.tagName === 'BUTTON') { const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!e.contains(t)) out.push(`${e.textContent} is covered`); } } if (document.querySelector('#mapBox').clientHeight < 150) out.push('too low'); return out; });
