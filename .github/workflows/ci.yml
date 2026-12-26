@@ -50,6 +50,10 @@ jobs:
         run: npm install --no-audit --no-fund --prefix ../pw playwright@1.63.0 && node ../pw/node_modules/playwright/cli.js install --with-deps chromium
       - name: The first drag after a fresh load turns the aircraft on every screen
         run: node tests/browser/first_drag.js
+      - name: A design looks the same in the hangar and in the simulator
+        run: node tests/browser/same_aircraft.js
+      - name: No drawing step depends on the graphics chip
+        run: node tests/browser/shaders.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -75,6 +79,8 @@ jobs:
         run: node tests/js/check_model.mjs
       - name: Wingwright designs flown headless
         run: node tests/js/check_design.mjs
+      - name: Any design the hangar can build is accepted and flown
+        run: node tests/js/check_any_design.mjs 60
       - name: Take-offs, landings and failures on every aircraft
         run: node tests/js/check_flying.mjs
       - name: The same on the ready aircraft

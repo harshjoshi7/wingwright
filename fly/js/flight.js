@@ -278,7 +278,7 @@ export class Flight {
   checkGround(c) {
     const C = dcm(this.x), x = this.x, d = this.design;
     const down = r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2], N = r => x[0] + C[0] * r[0] + C[3] * r[1] + C[6] * r[2], E = r => x[1] + C[1] * r[0] + C[4] * r[1] + C[7] * r[2];
-    const belly = d ? [[1, 0, 0.56 * d.geom.w], [-1, 0, 0.56 * d.geom.w]] : [[1.0, 0, 0.72], [-1.5, 0, 0.62]];
+    const belly = d ? [1, -1].map(x => [x, 0, d.geom.zBelly ?? 0.56 * d.geom.w]) : [[1.0, 0, 0.72], [-1.5, 0, 0.62]];
     const pts = this.gearUp ? [...AIRFRAME_POINTS, ...belly] : AIRFRAME_POINTS;
     const hit = pts.findIndex(r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.05);
     if (hit >= 0) return this.crash(this.gearUp && hit >= AIRFRAME_POINTS.length ? "Belly landing: gear was up" : STRUCK[hit], this.water?.(N(pts[hit]), E(pts[hit])) ? "water" : "ground");

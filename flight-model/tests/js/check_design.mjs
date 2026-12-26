@@ -113,7 +113,7 @@ console.log("\n--- strength of the wing");
 const { aloft } = await import("./pilot.mjs");
 {
   /** One step at load factor n (or, for the flutter test, at speed V). */
-  const lift = (name, n, V) => { const s = aloft(name, 1500, 1.5, { assisted: false }), f = s.f, rho = isa(1500 + f.strip.hA).rho; V ??= Math.sqrt(2 * Math.abs(n) * AC.W / (rho * AC.S * 0.7 * AC.CLmax)); const q = 0.5 * rho * V * V, al = (n * AC.W / (q * AC.S) - AC.CL0) / AC.CLa; f.x.splice(0, 13, f.x[0], f.x[1], f.x[2], V * Math.cos(al), 0, V * Math.sin(al), 0, 0, 0, ...quatFromEuler(0, al, 0)); f.step(s.inp); return f; };
+  const lift = (name, n, V) => { const s = aloft(name, 1500, 1.5, { assisted: false }), f = s.f, rho = isa(1500 + f.strip.hA).rho; V ??= Math.sqrt(2 * Math.abs(n) * AC.W / (rho * AC.S * 0.7 * AC.CLmax)); const q = 0.5 * rho * V * V, al = (n * AC.W / (q * AC.S) - AC.CL0 - AC.CLde * f.deRest) / AC.CLa; f.x.splice(0, 13, f.x[0], f.x[1], f.x[2], V * Math.cos(al), 0, V * Math.sin(al), 0, 0, 0, ...quatFromEuler(0, al, 0)); f.step(s.inp); return f; };
   for (const key of ["trainer4", "motorglider", "tourer"]) {
     const w = setupDesign(structuredClone(designs[key])).strength, [up, down] = w.breaks;
     say(!lift(key, up - 0.2).broken && !!lift(key, up + 0.2).broken, `${key}: breaks upwards at ${up.toFixed(1)} g`, w.where[0]);

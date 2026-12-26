@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226j';
+import { createScene } from './scene3d.js?v=20261226k';
 
 (function () {
   'use strict';
@@ -1295,19 +1295,23 @@ import { createScene } from './scene3d.js?v=20261226j';
     }
     const warm = () => setTimeout(() => { if (lastRes && lastRes.dyn) analysed(); }, 0);
     // the simulator's biggest files come in while you design, so that it opens quickly
-    if (/^http/.test(location.protocol) && !(navigator.connection && navigator.connection.saveData)) setTimeout(() => ['js/files.js', 'js/main.js', 'vendor/three/three.module.min.js', 'scenery/LOWI/height.bin', 'scenery/LOWI/field-quick.avif', 'scenery/LOWI/near-quick.avif', 'scenery/LOWI/mid-quick.avif'].forEach((f) => { fetch('fly/' + f, { priority: 'low' }).then((r) => r.blob()).catch(() => {}); }), 6000);
+    if (/^http/.test(location.protocol) && !(navigator.connection && navigator.connection.saveData)) setTimeout(() => ['js/files.js', 'js/main.js', 'js/craft.js', 'vendor/three/three.module.min.js', 'scenery/LOWI/height.bin', 'scenery/LOWI/field-quick.avif', 'scenery/LOWI/near-quick.avif', 'scenery/LOWI/mid-quick.avif'].forEach((f) => { fetch('fly/' + f, { priority: 'low' }).then((r) => r.blob()).catch(() => {}); }), 6000);
     $('btn-fly').addEventListener('pointerenter', warm); $('btn-fly').addEventListener('focus', warm);
-    // the simulator's own check of a design, so that one it cannot fly is stopped here and not on the runway
-    let accepts = null; const fetchCheck = () => { fetchCheck.asked = fetchCheck.asked || import(new URL('fly/js/design.js', document.baseURI)).then((m) => { accepts = m.check; }).catch(() => {}); };
+    // The simulator's own check of a design, so that one it cannot fly is stopped here and not on the runway. It comes in
+    // with the files above or with the pointer, and a tap that is faster than both waits for it.
+    let accepts = null; const fetchCheck = () => (fetchCheck.asked = fetchCheck.asked || import(new URL('fly/js/design.js', document.baseURI)).then((m) => { accepts = (d) => { m.check(d); m.setupDesign(d); }; }, () => { accepts = () => {}; }));
+    if (/^http/.test(location.protocol)) setTimeout(fetchCheck, 6000);
     $('btn-fly').addEventListener('pointerenter', fetchCheck); $('btn-fly').addEventListener('focus', fetchCheck);
     $('btn-fly').addEventListener('click', (e) => {
       const r = lastRes;
       if (!r || !r.dyn) { e.preventDefault(); toast('This design cannot fly level at its cruise speed and altitude, so there is nothing to fly yet. Check the flags under Checks.'); return; }
       const modded = Object.keys(diff(current, baseline)).length > 0;
       let rec;
-      try { rec = window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), analysis: analysed() }); $('btn-fly').href = window.WWFlySim.link(rec); }
+      try { rec = window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), analysis: analysed(), paint: scene && scene.paint }); $('btn-fly').href = window.WWFlySim.link(rec); }
       catch (err) { e.preventDefault(); toast('Could not prepare the design for flight: ' + err.message); return; }
-      try { if (accepts) accepts(rec); } catch { e.preventDefault(); toast('The simulator cannot fly this design: its numbers are too far from a real aircraft. The engineering bench lists what to change under Checks.'); }
+      if (!accepts) { e.preventDefault(); fetchCheck().then(() => $('btn-fly').click()); return; }
+      const why = (r.warnings || []).find((w) => w.level === 'bad');
+      try { accepts(rec); } catch { e.preventDefault(); toast('The simulator cannot fly this design yet. ' + (why ? why.text : 'Its numbers are too far from a real aircraft.')); }
     });
     async function copyLink() {
       try { await navigator.clipboard.writeText(location.href); toast('Link copied. It opens this exact design.'); }

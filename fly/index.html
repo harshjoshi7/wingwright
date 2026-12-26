@@ -77,7 +77,8 @@
     <div id="tStick" title="Stick: drag down to raise the nose"><i></i></div>
   </div>
 </div>
-<div id="splash" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b></div>
+<div id="splash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b><p role="status"></p></div>
+<script>setTimeout(() => { if (!document.body.classList.contains("ready-to-fly")) document.querySelector("#splash p").innerHTML = 'This takes longer than usual. Check the connection, then <a href="">load the page again</a>. An old browser may need an update first: Safari from version 16.4, any other from 2024.'; }, 25000);</script>
 <div id="load" role="status" hidden><i></i><span></span></div>
 <div id="keys" class="flight-only" role="group" aria-label="Controls to hold down. They light up while they act">
   <button type="button" data-hold="KeyQ"><b>Q</b><span>Rudder left</span></button><button type="button" data-hold="ArrowUp"><b>&uarr;</b><span>Nose down</span></button><button type="button" data-hold="KeyE"><b>E</b><span>Rudder right</span></button>

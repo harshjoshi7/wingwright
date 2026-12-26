@@ -60,6 +60,9 @@ export const AIR = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
   uSunCol: { value: new THREE.Color() }, uTint: { value: new THREE.Color() }, uDay: { value: 1 }, uHaze: { value: 1 / 42000 }, uTime: { value: 0 }, uCirrus: { value: 0.4 }, uNoise: { value: null },
 };
+// inAir: thin is the mean of exp(-y / 2200) between the camera and the point. Written as the difference of the two
+// exponentials over the height difference, it came out negative on an Android phone for everything below the camera, which
+// turned black. This form (exp of the middle height times sinh(u) / u as a series) has only positive factors.
 export const AIR_GLSL = `
 uniform vec3 uSun, uZen, uHor, uGlow, uSunCol, uTint; uniform float uDay, uHaze, uTime, uCirrus; uniform sampler2D uNoise;
 vec3 skyCol(vec3 d) {
@@ -68,10 +71,10 @@ vec3 skyCol(vec3 d) {
   return c + uGlow * (.30 * pow(m, 6.) * exp(-h * 4.) + .22 * pow(m, 60.));
 }
 vec3 inAir(vec3 c, vec3 v) {
-  float d = length(v), y0 = max(cameraPosition.y, 0.), y1 = max(y0 + v.y, 0.), dy = y1 - y0;
-  float thin = abs(dy) < 20. ? exp(-y0 / 2200.) : 2200. * (exp(-y0 / 2200.) - exp(-y1 / 2200.)) / dy;
+  float d = length(v), y0 = max(cameraPosition.y, 0.), y1 = max(y0 + v.y, 0.), u = (y1 - y0) / 4400., q = u * u;
+  float thin = exp(-(y0 + y1) / 4400.) * (1. + q / 6. * (1. + q / 20. * (1. + q / 42.)));
   vec3 dir = v / max(d, 1e-3); dir.y = max(dir.y, 0.) + .012;
-  return mix(c, skyCol(normalize(dir)), 1. - exp(-d * uHaze * thin));
+  return mix(c, skyCol(normalize(dir)), clamp(1. - exp(-d * uHaze * thin), 0., 1.));
 }`;
 // Give a built-in material this air instead of three.js' own fog (the material keeps fog: false).
 export function inAir(mat, patch) {
@@ -153,6 +156,13 @@ export class SkySystem {
     this.renderer.toneMappingExposure = 0.62 + 0.2 * day;
     this.night = 1 - day; this.elevationDeg = deg;
     return this;
+  }
+  /** What paint and glass reflect: this sky, with grey-green ground below it. Made anew for each time of day. */
+  reflections() {
+    this.mirror ??= { scene: new THREE.Scene(), maker: new THREE.PMREMGenerator(this.renderer), ground: new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false }) };
+    const m = this.mirror; if (!m.scene.children.length) { const low = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 12, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2), m.ground); low.renderOrder = 1; const dome = this.dome.clone(); dome.renderOrder = 0; m.scene.add(dome, low); }
+    m.ground.color.setRGB(0.2, 0.22, 0.17).multiply(AIR.uTint.value).multiplyScalar(0.1 + 0.9 * AIR.uDay.value);
+    const old = m.made; m.made = m.maker.fromScene(m.scene, 0, 0.1, 200); old?.dispose(); return m.made.texture;
   }
   follow(pos) {          // keep the shadow camera around the aircraft
     this.sun.position.copy(pos).addScaledVector(this.dir, 100);

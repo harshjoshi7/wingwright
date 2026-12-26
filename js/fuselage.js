@@ -97,6 +97,22 @@
     };
     return s;
   }
+  /** Where the parts of an aircraft sit, in the axes of the picture. geom.cr: wing chord at the centre, xcg: centre of gravity behind the nose. */
+  function layout(a, geom, xcg) {
+    const s = shape(a.fusLength, a.fusWidth), high = a.wingMount !== 'low';
+    const wingY = high ? s.topZ(a.xWing) + 0.035 * geom.cr : s.botZ(a.xWing) + 0.1;
+    const zTail = a.xWing + a.hArm;
+    const tailY = s.yc(Math.min(0.97, zTail / a.fusLength)) + 0.02;
+    const crh = 2 * a.hArea / (a.hSpan * 1.6);
+    const cv = 2 * a.vArea / (a.vHeight * 1.55);
+    const finTE = Math.max(a.fusLength * 0.995, zTail + 0.75 * crh);
+    const finBase = s.top(Math.min(0.97, (finTE - cv) / a.fusLength)) - 0.03;
+    // the main wheels stand at least 0.3 m behind the centre of gravity, so that the aircraft rests on its nose wheel
+    const wheels = { nose: 0.95 * s.sz, main: Math.max(a.xWing + 0.5, xcg + 0.3), track: 1.27 * s.sw };
+    return { shape: s, wingY, zTail, tailY, crh, cv, finTE, finBase, groundY: ground(s, a), wheels, cgY: s.yc(Math.min(0.9, xcg / a.fusLength)), geom, H: 1.5 * s.sw };
+  }
+  /** Height of the ground under the parked aircraft: legs long enough for 0.23 m under the propeller (CS 23.925 asks for 0.18 m with a nose wheel). */
+  const ground = (s, a) => Math.min(s.botZ(a.xWing) - 0.64 * s.sw, -a.propDiam / 2 - 0.23);
   /** n points at equal steps round a closed outline at(a), from the crown over starboard. */
   function around(at, n) {
     const m = 240, P = [], L = [0]; for (let i = 0; i <= m; i++) { const p = at(Math.PI / 2 - 2 * Math.PI * i / m); P.push(p); if (i) L.push(L[i - 1] + Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1])); }
@@ -287,7 +303,7 @@
   function places(ac, geom) {
     const sh = shape(ac.fusLength, ac.fusWidth), high = ac.wingMount !== 'low', fire = 1.56 * sh.sz, crh = 2 * ac.hArea / (ac.hSpan * 1.6), tail = Math.min(0.93 * ac.fusLength, ac.xWing + ac.hArm), end = Math.min(0.97 * ac.fusLength, tail + 0.55 * crh);
     const fs = Math.max(fire + 0.1, ac.xWing + ((ac.stFront == null ? 0.25 : ac.stFront) - 0.25) * geom.cr), rs = Math.max(fs + 0.25, ac.xWing + ((ac.stRear == null ? 0.7 : ac.stRear) - 0.25) * geom.cr), gear = ac.xWing + 0.5, cabin = Math.max(rs + 0.2, 4.42 * sh.sz);
-    return { sh, high, fire, fs, rs, gear, onBody: high, cabin, tail: Math.max(tail, cabin + 0.3), end: Math.max(end, cabin + 0.5), h: -(sh.botZ(ac.xWing) - 0.64 * sh.sw), fixed: !(ac.gearDA <= 0.02) };
+    return { sh, high, fire, fs, rs, gear, onBody: high, cabin, tail: Math.max(tail, cabin + 0.3), end: Math.max(end, cabin + 0.5), h: -ground(sh, ac), fixed: !(ac.gearDA <= 0.02) };
   }
   /** Mass of what the body carries: [{ name, m, z, half }] spread evenly over z - half to z + half, and the wing with its fuel. Raymer's statistics for engine and tail. */
   function cargo(ac, r, B, pl, wing) {
@@ -408,7 +424,7 @@
     return out;
   }
 
-  const API = { shape, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
+  const API = { shape, layout, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
   root.WWFuselage = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

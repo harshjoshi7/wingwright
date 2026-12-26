@@ -46,8 +46,8 @@ export class Scenery {
       main: `if (vW.z > -.5) {
           vec2 step2 = vW.z > 2.5 ? vec2(1.9, 3.6) : vW.z > 1.5 ? vec2(5.5, 4.4) : vec2(3.1, 2.9), w = vW.xy / step2, id = floor(w), f = fract(w), e = fwidth(w);
           vec2 half2 = vW.z > 2.5 ? vec2(.42, .36) : vW.z > 1.5 ? vec2(.40, .16) : vec2(.20, .24); float soft = clamp(1.4 - max(e.x, e.y) * 1.6, 0., 1.);
-          vec2 q = smoothstep(half2 + e, half2 - e, abs(f - vec2(.5, .52))); float win = mix(half2.x * half2.y * 4., q.x * q.y, soft) * step(0., vW.y);
-          vec3 v = normalize(vAir), glass = mix(vec3(.05, .07, .09), skyCol(reflect(v, n)) * .55, .35 + .4 * pow(1. - abs(dot(v, n)), 3.));
+          vec2 q = 1. - smoothstep(half2 - e - 1e-4, half2 + e + 1e-4, abs(f - vec2(.5, .52))); float win = mix(half2.x * half2.y * 4., q.x * q.y, soft) * step(0., vW.y);
+          vec3 v = normalize(vAir), glass = mix(vec3(.05, .07, .09), skyCol(reflect(v, n)) * .55, .35 + .4 * pow(max(1. - abs(dot(v, n)), 0.), 3.));
           c0 *= .9 + .2 * smoothstep(0., 6., vW.y); c0 = mix(c0, glass, win * .82);
           glow = vec3(1., .72, .38) * win * mix(.35, step(.58, h2(id + vW.w * 97.)), soft) * (1. - uDay) * .85;
         } else c0 *= .92 + .16 * texture2D(uNoise, vW.xy * .07).b;`,
@@ -100,7 +100,7 @@ export class Scenery {
     this.crowns = kinds.map(g => {
       const p = attr(new Float32Array(4 * cap), 4), s = attr(new Float32Array(4 * cap), 4); p.setUsage(THREE.DynamicDrawUsage); s.setUsage(THREE.DynamicDrawUsage); g.setAttribute("iPos", p); g.setAttribute("iSee", s); g.instanceCount = 0;
       const m = surface({ head: `attribute vec4 iPos; attribute vec4 iSee;`,
-        main: `float d = distance(iPos.xyz, cameraPosition), k = iPos.w * smoothstep(iSee.x, iSee.x * .82, d), t = iPos.w * 91.7, c = cos(t), s = sin(t);
+        main: `float d = distance(iPos.xyz, cameraPosition), k = iPos.w * (1. - smoothstep(iSee.x * .82, iSee.x, d)), t = iPos.w * 91.7, c = cos(t), s = sin(t);
           vec3 q = position * vec3(k, k, k); pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
           vC = iSee.yzw * (.55 + 1.35 * position.y);` },
       { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m); return { g, p, s };

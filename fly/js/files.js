@@ -17,8 +17,10 @@ window.files = (() => {
     const bar = document.getElementById("load"); if (!bar) return; const f = asked ? got / asked : 1; if (f > 0.999) { asked = got = 0; }
     bar.hidden = f > 0.999; bar.firstElementChild.style.width = `${f * 100}%`; bar.lastElementChild.textContent = `Loading the aircraft and the landscape: ${Math.floor(f * 100)} %`;
   }
+  // a line that drops for a moment, as on a phone: two more tries before the file counts as missing
+  const again = (url, priority, waits = [1000, 3000]) => read(url, priority).catch(e => { if (!waits.length) throw e; return new Promise(r => setTimeout(r, waits[0])).then(() => again(url, priority, waits.slice(1))); });
   /** The file as a Blob. Asked for twice, it comes over the line once. */
-  const get = (url, priority = "auto") => { let p = kept.get(url); if (!p) { p = read(url, priority); kept.set(url, p); p.catch(() => kept.delete(url)); } return p; };
+  const get = (url, priority = "auto") => { let p = kept.get(url); if (!p) { p = again(url, priority); kept.set(url, p); p.catch(() => kept.delete(url)); } return p; };
   const FIRST = ["height.bin", "field-quick.avif", "near-quick.avif", "mid-quick.avif"], THEN = ["far.avif", "cover.png", "trees.png", "buildings.bin", "field.avif", "near.avif", "mid.avif"], all = (dir, list, how) => Promise.allSettled(list.map(f => get(dir + f, how)));
   return {
     get, forget: start => { for (const k of kept.keys()) if (k.startsWith(start)) kept.delete(k); },

@@ -7,13 +7,15 @@ import { scaledGains } from "./autopilot.js";
 
 const D2R = Math.PI / 180;
 const MAX_LINK = 20000;
-const R = {                                     // accepted range of every number in the record
-  m: [100, 8e4], Ix: [30, 6e6], Iy: [30, 6e6], Iz: [30, 6e6], S: [2, 150], b: [3, 45], c: [0.2, 6], CLmax: [0.5, 4],
+// Accepted range of every number in the record. Wide on purpose: the hangar can build aircraft that fly badly, and those
+// must arrive here as they are. Outside are only numbers no aircraft with a wing and a tail has (tests/any_design.mjs).
+const R = {
+  m: [100, 8e4], Ix: [30, 6e6], Iy: [30, 6e6], Iz: [30, 6e6], S: [2, 150], b: [3, 45], c: [0.2, 6], CLmax: [0.3, 5],
   aero: {
-    CL0: [-1, 2], CLa: [1, 9], CLq: [0, 40], CLadot: [0, 20], CLde: [0, 3], CDp: [0.005, 0.3], K: [0.003, 0.5],
-    Cm0: [-1, 1], Cma: [-15, 5], Cmq: [-200, 0], Cmadot: [-80, 0], Cmde: [-10, -0.02],
+    CL0: [-1, 2], CLa: [1, 12], CLq: [-60, 250], CLadot: [-5, 40], CLde: [0, 3], CDp: [0.005, 0.3], K: [0.003, 2.5],
+    Cm0: [-3, 3], Cma: [-90, 30], Cmq: [-2500, 0], Cmadot: [-200, 0], Cmde: [-35, -0.02],
     CYb: [-4, 0], CYp: [-2, 2], CYr: [-2, 4], CYdr: [0, 2], Clb: [-1, 1], Clp: [-1.5, -0.05], Clr: [-1, 1.5], Clda: [-1, -0.01], Cldr: [-0.5, 0.5],
-    Cnb: [-0.5, 1], Cnp: [-1, 1], Cnr: [-2, 0.1], Cnda: [-0.2, 0.2], Cndr: [-1, -0.001],
+    Cnb: [-0.5, 1], Cnp: [-1, 1], Cnr: [-4, 0.1], Cnda: [-0.2, 0.2], Cndr: [-1, -0.001],
   },
   geom: {
     xNose: [0.3, 20], L: [2, 45], w: [0.4, 4], xWing: [-5, 5], taper: [0.05, 1.5], dihedral: [-15, 20], inc: [-10, 15],
@@ -25,10 +27,12 @@ const list = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => ok(
 const listOrNull = (a, n, r) => Array.isArray(a) && a.length === n && a.every(v => v === null || ok(v, r));
 const rising = a => a.every((v, i) => i === 0 || v > a[i - 1]);
 
+// where the hangar draws the parts, below the centre of gravity [m], and what the picture needs: optional for links made before 26 Dec 2026
+const PLACE = { zWing: [-5, 4], zTail: [-4, 4], zFin: [-14, 3], zBelly: [0, 4] }, SHAPE = { washout: [-10, 10], hTc: [0.03, 0.3], vTc: [0.03, 0.3] };
 const FLAPS = { dCL: [0, 3], cdTO: [0, 0.2], cdL: [0, 0.4] };     // optional: links made before the simulator had flaps lack it
 
 // strength of the wing, optional too: [up, down] load factors, speeds [m/s EAS], bending [Hz] and wing-tip movement per g [m]
-const STRUCT = { limit: [[1, 20], [-15, 0]], breaks: [[1, 60], [-60, -0.2]], vd: [10, 450], hz: [0.2, 200], tip: [0, 3] };
+const STRUCT = { limit: [[1, 20], [-15, 0]], breaks: [[0.05, 1e3], [-1e3, -1e-6]], vd: [10, 450], hz: [0.1, 1e3], tip: [-10, 10] };
 
 // only the ready aircraft bring these: control travel [deg], thrust lag [s], air brake drag, Mach number of the drag rise
 const EXTRA = { spool: [0.05, 10], brake: [0, 0.3], takeoffFlap: [0, 2], engines: [1, 4] };
@@ -67,6 +71,9 @@ export function check(d) {
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
   if (d.flaps && d.flaps.dCLmax !== undefined && !ok(d.flaps.dCLmax, [0, 3])) bad("flaps.dCLmax");
   if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
+  for (const [n, r] of Object.entries(PLACE)) if (d.geom[n] !== undefined && !ok(d.geom[n], r)) bad(`geom.${n}`);
+  const f = d.shape;
+  if (f && (!Object.entries(SHAPE).every(([n, r]) => ok(f[n], r)) || !/^\d{4}$/.test(f.naca) || typeof f.foil !== "string" || f.foil.length > 600 || !(f.paint === null || Array.isArray(f.paint) && f.paint.length === 2 && f.paint.every(c => /^#[0-9a-f]{6}$/i.test(c))))) bad("shape");
   if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
   if (d.struct && !(d.struct.vf === null || ok(d.struct.vf, [5, 1000]))) bad("struct.vf");
@@ -113,12 +120,18 @@ export function setupDesign(d) {
     { name: "right", r: [xm, ym, zm], k: 70e3 * f, c: 7.0e3 * f, steer: false, brake: true },
   ];
   if (rest || 0.7 * zm > 0.9 * ym) gear.forEach(k => { k.slip = 0.1; });          // tail wheel, or a narrow track that full sideways grip would tip over: grip builds up to about 6 degrees of slip (assumed)
-  const zWing = (g.high ? -0.85 : 0.40) * g.w, zTip = zWing - d.b / 2 * Math.tan(g.dihedral * D2R);
-  const frame = [[g.xNose, 0, 0.1], [g.xNose - g.L, 0, -0.15 * g.w], [g.xWing, -d.b / 2, zTip], [g.xWing, d.b / 2, zTip], [g.xNose - g.L, 0, -0.3 * g.w - g.vHeight]];
+  const zWing = g.zWing ?? (g.high ? -0.85 : 0.40) * g.w, zTip = zWing - d.b / 2 * Math.tan(g.dihedral * D2R);
+  const frame = [[g.xNose, 0, 0.1], [g.xNose - g.L, 0, g.zTail ?? -0.15 * g.w], [g.xWing, -d.b / 2, zTip], [g.xWing, d.b / 2, zTip], [g.xNose - g.L, 0, g.zFin ?? -0.3 * g.w - g.vHeight]];
   const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
   const vs = d.predict.vsEAS;
+  // the inputs of the hangar's drawing by their names there
+  const [ailIn, ailOut, ailChord, elevChord, rudChord] = g.surf || [0.54, 0.95, 0.26, 0.4, 0.4], pic = d.shape || { naca: "2412", foil: "", washout: -3, hTc: 0.12, vTc: 0.12, paint: null };
+  const shape = d.model ? null : {
+    fusLength: g.L, fusWidth: g.w, wingMount: g.high ? "high" : "low", struts: !!g.struts, area: d.S, span: d.b, taper: g.taper, xWing: g.xNose - g.xWing, hArm: g.xWing - g.xTail, dihedralDeg: g.dihedral, incidenceDeg: g.inc, washoutDeg: pic.washout,
+    naca: pic.naca, foil: pic.foil, hArea: g.hArea, hSpan: g.hSpan, hTc: pic.hTc, vArea: g.vArea, vHeight: g.vHeight, vTc: pic.vTc, propDiam: g.propD, gearDA: d.gear.retract ? 0 : 1, ailIn, ailOut, ailChord, elevChord, rudChord, paint: pic.paint, xCG: g.xNose,
+  };
   return {
-    ac, gear, frame, limits, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
+    ac, gear, frame, limits, shape, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
     gains: fastFlare(scaledGains(ref, ac), ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],

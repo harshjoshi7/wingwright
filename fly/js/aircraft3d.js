@@ -200,6 +200,7 @@ export function buildDesign(s) {
 export function bendWings(obj, tip, lost) {
   for (const w of obj.userData.parts.wings || []) {
     w.group.visible = lost !== w.side; if (w.strut) w.strut.visible = w.group.visible;
+    if (w.bend) { w.bend(tip); continue; }
     if (Math.abs(tip - w.now) < 0.003) continue;
     w.now = tip; const at = f => -tip * f * f * (1.5 - 0.5 * f), a = w.panel.array;                     // a cantilever's shape; up is -z
     for (let i = 0; i < a.length; i += 3) a[i + 2] = w.flat[i + 2] + at(w.flat[i + 1] / w.semi);
@@ -211,6 +212,7 @@ export function bendWings(obj, tip, lost) {
 /** turning: engine speed as a share of idle, 0 with the propeller at rest. */
 export function animateNavion(obj, ctrl, throttle, dt, contacts, gearUp, turning = 1) {
   const p = obj.userData.parts;
+  if (p.move) return p.move(ctrl, throttle, dt, contacts, gearUp, turning);
   p.elev.rotation.y = ctrl.de;           // positive de = trailing edge down (Nelson)
   p.ailR.rotation.y = ctrl.da;           // positive da = right aileron trailing edge down (Nelson, Clda < 0)
   p.ailL.rotation.y = -ctrl.da;

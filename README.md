@@ -352,6 +352,7 @@ node tests/field.js
 node tests/body.js
 node tests/charts.js
 node flight-model/tests/js/check_design.mjs
+node flight-model/tests/js/check_any_design.mjs
 node flight-model/tests/js/check_crash.mjs
 node flight-model/tests/js/check_engine.mjs
 node flight-model/tests/js/check_challenges.mjs
@@ -360,9 +361,13 @@ node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_flying.mjs --ready
 ```
 
-One more check needs [Playwright](https://playwright.dev/) with Chromium: `node tests/browser/first_drag.js` opens every screen as after a fresh load and turns the aircraft with the mouse.
-
 The last two take several minutes; add an aircraft's name, for example `--ready f16`, to test only that one.
+
+Three more checks need [Playwright](https://playwright.dev/) with Chromium:
+
+- `node tests/browser/first_drag.js` opens every screen as after a fresh load and turns the aircraft with the mouse.
+- `node tests/browser/same_aircraft.js` sends seven very different designs from the hangar to the simulator and compares the two drawings point by point.
+- `node tests/browser/shaders.js` looks for drawing steps whose result the WebGL standard leaves open, such as a power of a negative number. Graphics chips answer those differently, so the scenery could be right on one device and black on another.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 

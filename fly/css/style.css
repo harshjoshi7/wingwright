@@ -10,7 +10,7 @@ button, select, input { font: inherit; color: inherit; } button { cursor: pointe
 
 /* the world fills the window; everything else lies on top of it */
 #out { position: fixed; inset: 0; overflow: hidden; }
-#view, #hud { position: absolute; inset: 0; } #view canvas { display: block; } #hud { width: 100%; height: 100%; pointer-events: none; }
+#view, #hud { position: absolute; inset: 0; } #view { background: #26331f; } #view canvas { display: block; transition: opacity .4s; } .no-ground #view canvas { opacity: 0; } #hud { width: 100%; height: 100%; pointer-events: none; }
 #attrib { position: fixed; z-index: 5; right: 0; top: 0;  padding: 3px 9px; font-size: 11px; line-height: 1.3; color: #fff; background: #1f2a1b99; } #attrib a { color: inherit; }
 body:not(.flying) #attrib { top: auto; bottom: 0; background: none; } body.flying:has(#panel:not(.collapsed)) #attrib { display: none; }
 #no3d { position: absolute; top: 34%; left: 24px; right: 24px; text-align: center; }

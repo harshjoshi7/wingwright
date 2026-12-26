@@ -32,6 +32,7 @@ const ready = Object.hasOwn(READY, files.start.plane ?? "") ? READY[files.start.
 try {
   const d = ready ? JSON.parse(await (await files.get(ready)).text()) : readDesign(location.hash); if (ready) check(d); if (d) design = setupDesign(d);
   if (design?.model) drawing = design.model === "c101" ? await import("./jet.js").then(j => [j.buildJet, j.jetCabin]) : await import("./fgmodel.js").then(j => [j.buildModel, j.modelCabin]);
+  else if (design) drawing = await import("./craft.js").then(j => [j.buildCraft]);
 }
 catch (e) { design = null; designError = e.message; }
 const flightTest = design ? new FlightTest(design.predict) : null;
@@ -47,7 +48,7 @@ catch {                                    // no WebGL: fly on the instruments, 
   renderer = { domElement: document.createElement("div"), getPixelRatio: () => 1, setPixelRatio() {}, setSize() {}, render() {} };
   $("no3d").hidden = false;
 }
-const weak = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) < 4;           // phones and small computers: fewer trees and houses, smaller pictures
+const weak = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) < 4 || renderer.capabilities?.maxTextureSize < 4096;           // phones and small computers: fewer trees and houses, smaller pictures
 const quality = weak ? { small: true, buildings: 9000, trees: 9000, reach: 0.55 } : { small: false, buildings: 34000, trees: 26000, reach: 1 };
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -58,7 +59,7 @@ const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane);
-const cabin = drawn ? drawing[1](plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!drawn) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
+const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
@@ -165,6 +166,7 @@ function applySky() {
   const hr = +$("time").value;
   $("timeLbl").textContent = `${String(Math.floor(hr)).padStart(2, "0")}:${String(Math.round(hr % 1 * 60)).padStart(2, "0")}`;
   sky.set(S.place.le.lat, S.place.le.lat > 0 ? 200 : 18, hr);                                  // summer, like the satellite pictures
+  if (plane.userData.parts.reflect) plane.userData.parts.reflect(sky.reflections());
 }
 function applyClouds() { if (!S.strip) return; const c = +$("clouds").value; $("cloudLbl").textContent = `${Math.round(c * 100)} %`; sky.setClouds(c, S.strip.hA + 1400); }
 // Turbulence seed: random, or fixed with ?seed=N in the URL (repeatable runs; same turbulence as Python with that seed)
@@ -419,7 +421,7 @@ function crash(why, how) {
 }
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
-  wreck.start(plane, S.x, how, { lost: S.env.lost, skip: drawn ? null : cabin.group, solid: p => { const N = -p.z, E = p.x; if (!S.obstacles) return null; S.obstacles.around(N, E, 3); const o = S.obstacles.hit(N, E, p.y + curvatureDrop(N, E)); return o && !o.tree ? o.base + o.wall - curvatureDrop(N, E) : null; }, fuel: how.V > 22, inWay: p => { const o = S.obstacles?.hit(-p.z, p.x, p.y + curvatureDrop(-p.z, p.x)); return o ? o.tree ? "tree" : "building" : null; } });
+  wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, solid: p => { const N = -p.z, E = p.x; if (!S.obstacles) return null; S.obstacles.around(N, E, 3); const o = S.obstacles.hit(N, E, p.y + curvatureDrop(N, E)); return o && !o.tree ? o.base + o.wall - curvatureDrop(N, E) : null; }, fuel: how.V > 22, inWay: p => { const o = S.obstacles?.hit(-p.z, p.x, p.y + curvatureDrop(-p.z, p.x)); return o ? o.tree ? "tree" : "building" : null; } });
   plane.visible = !wreck.pieces.length; S.lookFrom = null; document.body.classList.add("wrecked"); document.body.classList.toggle("cabin", inCabin()); layout();
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
@@ -456,7 +458,8 @@ $("scoreClose").onclick = () => { $("score").hidden = true; };
 // ------------------------------------------------------------------ rendering helpers
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
 function planePos(out = new THREE.Vector3()) {
-  return out.set(S.x[1], -S.x[2] - curvatureDrop(S.x[0], S.x[1]), -S.x[0]);
+  const [N, E, D] = S.x, h = S.strip?.core(N, E) ?? null, lift = h === null ? 0 : 0.08 * Math.max(0, Math.min(1, 2 - (-D - h) / 4));      // the runway is drawn 8 cm above the ground (runway.js)
+  return out.set(E, -D - curvatureDrop(N, E) + lift, -N);
 }
 function planeQuat(out = new THREE.Quaternion()) {
   const C = dcm(S.x);
@@ -576,8 +579,8 @@ function showCounters({ a, nz, agl }) {
 // Down to 1.25 pixels per point it aims for 55 pictures a second, below that sharpness counts more and 38 are enough. A step that gains nothing is taken back.
 const pace = { sum: 0, n: 0, steps: [1.5, 1.25, 1, 0.75], was: 0, sharp: 0, slow: 0 };
 function tune(dt) {
-  if (document.hidden || dt >= 0.1) { pace.sum = pace.n = 0; return; }
-  pace.sum += dt; if (++pace.n < 30 || pace.sum < 2) return;
+  if (document.hidden || dt > 1 || !opened) { pace.sum = pace.n = 0; return; }        // out of sight, or loading: says nothing about the computer
+  pace.sum += dt; if (++pace.n < 8 || pace.sum < 2) return;
   const each = pace.sum / pace.n, ratio = renderer.getPixelRatio(); pace.sum = pace.n = 0;
   if (pace.was && each > pace.was * 0.96 && each < 1 / 38) { renderer.setPixelRatio(pace.sharp); layout(); pace.was = 0; pace.steps = pace.steps.filter(q => q < 1.25); return; }
   pace.was = 0; if (each < 1 / (ratio > 1.25 && pace.steps.some(q => q >= 1.25) ? 55 : 38)) { pace.slow = 0; return; }
@@ -587,7 +590,7 @@ function tune(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const dtReal = Math.min(0.1, (now - last) / 1000); last = now; phone.before();
+  const since = (now - last) / 1000, dtReal = Math.min(0.1, since); last = now; phone.before();
   if (phone.on && !drag && !S.paused) S.look = S.look.map(v => v * Math.exp(-dtReal * 1.5));       // after a look around, back to the view ahead
   for (const ev of input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
     if (menu.on) continue;
@@ -611,7 +614,7 @@ function frame(now) {
   // pilot override: stick moved beyond 0.35 disconnects the AP (flight director stays on)
   if (S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
   if (S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; S.landed = false; if (S.running) flash("Parking brake released", "", 2, "#1f2a1b"); }
-  if (!S.paused && !S.crashed) {
+  if (!S.paused && !S.crashed && ground()) {                                   // nobody flies behind the curtain
     S.acc += dtReal;
     let n = 0;
     while (S.acc >= DT && n < 40 && !S.crashed) { S.step(input); S.acc -= DT; n++; }   // stop at a crash
@@ -635,7 +638,7 @@ function frame(now) {
   planePos(plane.position); planeQuat(plane.quaternion);
   if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
   if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, renderer.domElement.height, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
-  if (drawn) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
+  if (model) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
@@ -659,7 +662,7 @@ function frame(now) {
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
-  renderer.render(scene, camera); tune(dtReal);
+  renderer.render(scene, camera); curtain(); tune(since);
   if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
   // HUD
@@ -747,9 +750,18 @@ addEventListener("pagehide", () => {
 });
 setCam("chase");
 if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
-if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");
+const designNote = ["Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200"];
 { const on = () => !!document.fullscreenElement, full = document.querySelectorAll("[data-full]"); full.forEach(f => { f.hidden = !document.fullscreenEnabled; f.onclick = () => (on() ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
   document.addEventListener("fullscreenchange", () => full.forEach(f => { f.textContent = on() ? "Leave full screen" : "Full screen"; })); }
-requestAnimationFrame(t => { frame(t); requestAnimationFrame(() => document.body.classList.add("ready-to-fly")); });
+// The curtain stays down until there is ground under the aircraft: before that the runway would hang in the sky. It comes
+// down again when a flight starts at an airport that is still on its way.
+let opened = false;
+function ground() { return S.land.there || !!S.land.problem || !renderer.capabilities; }
+function curtain() {
+  const there = ground(); document.body.classList.toggle("ready-to-fly", there || opened && menu.on); document.body.classList.toggle("no-ground", !there);
+  if (there && !opened) { opened = true; if (design && !ready) fly("runway"); if (designError) flash(...designNote); }
+  if (S.land.problem && !S.land.told) { S.land.told = true; flash("Part of the scenery is missing", S.land.problem, S.land.hMid ? 12 : 1e6, "#a35200"); }
+}
+requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__input = input; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks
+window.__sim = S; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks

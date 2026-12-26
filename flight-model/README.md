@@ -538,11 +538,13 @@ run_montecarlo.py      autoland Monte Carlo study -> results/montecarlo_autoland
 ../fly/js/flight.js        one flight: resets, wind, touchdown, crash, breaking wing
 ../fly/js/assist.js        steering help
 ../fly/js/design.js        reads a Wingwright design or a ready aircraft
+../fly/js/craft.js         draws a design with the hangar's own code (../js/craft3d.js)
 ../fly/js/jet.js           C-101 model, moving parts and cockpit instruments
 ../fly/js/controls.js      keyboard, mouse-yoke, gamepad and touch input
 ../fly/replay.html     replay viewer for the validated Python scenarios
 tests/js/check_model.mjs  browser model vs Python model
 tests/js/check_design.mjs Wingwright designs and the C-101 flown headless
+tests/js/check_any_design.mjs random designs over the whole range of the hangar's sliders are accepted and flown
 tests/js/check_flying.mjs a simulated beginner flies every aircraft (tests/js/pilot.mjs)
 tests/js/check_crash.mjs  flying into buildings, trees and parked airliners
 tests/js/check_engine.mjs parking brake and engine shut-down after a landing

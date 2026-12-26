@@ -26,7 +26,7 @@ class Puffs {
         void main() {
           #include <logdepthbuf_fragment>
           vec2 p = gl_PointCoord * 2. - 1.; float r = length(p); if (r > 1.) discard;
-          vec2 q = p * 2.2 + vL.x * 37.; float c = n(q) * .6 + n(q * 2.3) * .4, a = smoothstep(1., .15, r + (c - .5) * .9) * vT.a;
+          vec2 q = p * 2.2 + vL.x * 37.; float c = n(q) * .6 + n(q * 2.3) * .4, a = (1. - smoothstep(.15, 1., r + (c - .5) * .9)) * vT.a;
           vec3 col = vL.y > .5 ? vT.rgb : vT.rgb * uDay * (.72 + .5 * c - .25 * p.y);
           gl_FragColor = vec4(col * a, vL.y > .5 ? a * .25 : a);
         }`,
@@ -65,7 +65,7 @@ export class Wreck {
       if (side && side === lost) continue;
       const own = [[1, 0, 0, -xa], [-1, 0, 0, xb], [0, 1, 0, -ya], [0, -1, 0, yb]].filter(p => Math.abs(p[3]) < 90), planes = own.map(() => new THREE.Plane()), copies = new Map(), mesh = new THREE.Group(), body = new THREE.Group(), mid = new THREE.Vector3(mx, my, side ? left[2] * 0.5 : 0);
       for (const c of plane.children) if (c !== skip) body.add(c.clone());
-      body.traverse(o => { if (!o.isMesh) return; if (o.material.transparent && o.material.opacity < 0.6 && !o.material.map) { o.visible = false; return; } if (!copies.has(o.material)) { const m = o.material.clone(); m.clippingPlanes = planes; m.clipIntersection = false; m.side = THREE.DoubleSide; if (!sink && m.color) m.color.multiplyScalar(0.55); copies.set(o.material, m); } o.material = copies.get(o.material); o.castShadow = false; });
+      body.traverse(o => { if (!o.material) return; if (o.material.transparent && o.material.opacity < 0.6 && !o.material.map) { o.visible = false; return; } if (!copies.has(o.material)) { const m = o.material.clone(); m.clippingPlanes = planes; m.clipIntersection = false; m.side = THREE.DoubleSide; if (!sink && m.color) m.color.multiplyScalar(0.55); copies.set(o.material, m); } o.material = copies.get(o.material); o.castShadow = false; });
       body.position.copy(mid).negate(); mesh.add(body); mesh.quaternion.copy(q); mesh.position.copy(mid).applyQuaternion(q).add(plane.position); this.scene.add(mesh);
       const out = new THREE.Vector3(mx, my, 0).applyQuaternion(q).normalize(), v = vel.clone().multiplyScalar((side ? 1.35 : 1) * away * rnd(0.8, 1.15)); if (how.kind === "building" && !side) v.multiplyScalar(-0.3);
       v.y = Math.abs(vel.y) * 0.25 + rnd(1.5, 6); v.addScaledVector(out, rnd(1, 5)); const w = Math.min(7, 1 + how.V * 0.08);

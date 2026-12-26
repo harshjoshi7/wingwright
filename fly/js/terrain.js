@@ -39,9 +39,9 @@ export class Terrain {
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
     const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
-    this.dir = `scenery/${icao}/`; this.problem = null;
+    this.dir = `scenery/${icao}/`; this.problem = null; this.painted = this.there = false;     // first pictures in; ground complete enough to show
     // heights: resolved when there is ground to stand on. ready: when the sharp pictures are there too.
-    files.airport(this.dir); this.heights = this.shape(); this.ready = Promise.all([this.heights, this.pictures()]).catch(e => { console.warn("scenery", e); this.problem = "The scenery could not be loaded. Check the connection and reload the page"; });
+    files.airport(this.dir); this.heights = this.shape(); this.ready = Promise.all([this.heights, this.pictures()]).catch(e => { console.warn("scenery", e); this.problem = "It could not be loaded. Check the connection and load the page again"; });
   }
   async shape() { const bytes = new Uint8Array(await unzip(await files.get(`${this.dir}height.bin`))); if (this.disposed) return; this.hMid = decode(bytes, 0, N_MID, 0.25); this.hFar = decode(bytes, 2 * N_MID * N_MID, N_FAR, 1); }
   async pictures() {
@@ -54,7 +54,7 @@ export class Terrain {
       await new Promise(r => setTimeout(r, 60));                                     // one big picture to the graphics card at a time
     };
     // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
-    const quick = ["Field", "Near", "Mid"].map(k => put(`u${k}`, `${k.toLowerCase()}-quick.avif`, true).catch(() => {}));
+    const quick = ["Field", "Near", "Mid"].map(k => put(`u${k}`, `${k.toLowerCase()}-quick.avif`, true).catch(() => {})); Promise.all(quick).then(() => { this.painted = true; });
     await Promise.all([put("uFar", "far.avif", true), put("uCover", "cover.png", false), put("uTown", "trees.png", false), ...quick]);
     for (const k of ["Field", "Near", "Mid"]) await put(`u${k}`, `${k.toLowerCase()}.avif`, true);
     files.forget(this.dir);
@@ -78,9 +78,9 @@ export class Terrain {
       Object.assign(sh.uniforms, this.uniforms);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
       sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN;${GROUND_GLSL}
-        vec2 slope(vec2 p) { float a = texture2D(uNoise, p).g; return vec2(a - texture2D(uNoise, p + vec2(.006, 0.)).g, a - texture2D(uNoise, p + vec2(0., .006)).g); }`)
+        vec2 slope(vec2 p, vec2 dx, vec2 dy) { float a = textureGrad(uNoise, p, dx, dy).g; return vec2(a - textureGrad(uNoise, p + vec2(.006, 0.), dx, dy).g, a - textureGrad(uNoise, p + vec2(0., .006), dx, dy).g); }`)
         .replace("#include <map_fragment>", `
-        float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz;
+        float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
         #ifdef USE_MAP
           vec3 g = texture2D(map, vMapUv).rgb;
         #else
@@ -94,8 +94,8 @@ export class Terrain {
         float wet = mix(cov.g, mix(cov.b, cov.r, step(${MID}., far)), step(${NEAR}., far)); wet = smoothstep(.35, .65, wet);
         if (wet > .01) {
           float calm = smoothstep(100., 4000., dist); vec3 v = vAir / dist;
-          vec2 s = slope(p / 61. + uTime * .012) + slope(p.yx / 190. - uTime * .006) * 1.4 + slope(p / 1700. + uTime * .001) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
-          vec3 r = reflect(v, wn); r.y = abs(r.y); float f = .03 + .9 * pow(1. - max(dot(-v, wn), 0.), 5.);
+          vec2 s = slope(p / 61. + uTime * .012, px / 61., py / 61.) + slope(p.yx / 190. - uTime * .006, px.yx / 190., py.yx / 190.) * 1.4 + slope(p / 1700. + uTime * .001, px / 1700., py / 1700.) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
+          vec3 r = reflect(v, wn); r.y = abs(r.y); float f = .03 + .9 * pow(max(1. - max(dot(-v, wn), 0.), 0.), 5.);
           vec3 sea = textureLod(uMid, p / ${2 * MID}. + .5, 4.).rgb * uTint; float open = smoothstep(.9, .99, textureLod(uCover, p / ${2 * MID}. + .5, 4.).b) * step(far, ${MID}.);
           g = mix(g, sea, open * smoothstep(.01, .05, length(g - sea)));                      // no photographed ships and wakes on open water
           vec3 w = mix(g * .82, skyCol(normalize(r)) * mix(.8, 1., calm), f); w += uSunCol * uDay * pow(max(dot(normalize(r), uSun), 0.), mix(420., 60., calm)) * mix(2.2, .35, calm);
@@ -103,8 +103,8 @@ export class Terrain {
         }
         if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
           float town = texture2D(uTown, p / ${2 * MID}. + .5).b * step(far, ${MID}.) * (1. - wet); vec2 q = p / 42. + (texture2D(uNoise, p / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = fwidth(q.x) + fwidth(q.y);
-          float lamp = step(.45, h) * (smoothstep(.09 + e, .01, length(f)) * 1.5 + .06 * smoothstep(.5, .0, length(f)));
-          g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * smoothstep(.7, .1, uDay);
+          float lamp = step(.45, h) * ((1. - smoothstep(.01, .09 + e, length(f))) * 1.5 + .06 * (1. - smoothstep(0., .5, length(f))));
+          g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * (1. - smoothstep(.1, .7, uDay));
         }
         diffuseColor.rgb = g;`)
         .replace("#include <colorspace_fragment>", `{ vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }
@@ -179,7 +179,7 @@ export class Terrain {
       }
       t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z === MAX_Z || d >= SPLIT * t.size)) this.fine = true; this.photo(t, d / t.size);
     };
-    this.roots.forEach(visit); this.stats.visible = vis; this.pump();
+    this.roots.forEach(visit); this.stats.visible = vis; this.pump(); if (this.fine && this.painted) this.there = true;
     if (this.tiles.size > 900) for (const [k, t] of this.tiles) if (this.frameNo - t.lastUsed > 600 && t.z > ROOT_Z) { this.drop(t); this.tiles.delete(k); }
   }
   drop(t) {

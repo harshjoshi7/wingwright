@@ -20,7 +20,7 @@
  */
 (function (root) {
   'use strict';
-  const OF = typeof module !== 'undefined' && module.exports ? require('./openflight.js') : root.WWOpenFlight;
+  const node = typeof module !== 'undefined' && module.exports, OF = node ? require('./openflight.js') : root.WWOpenFlight, Body = node ? require('./fuselage.js') : root.WWFuselage;
   const SIM_URL = 'fly/';
   const V_GRID = [0, 10, 20, 30, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 120], H_GRID = [0, 1500, 3000, 4500, 6000];
 
@@ -40,19 +40,20 @@
     const Clda = -rt.Cl_da_per_deg / DEG, rud = X ? X.controls : { CYdr: -rt.CY_delta_r, Cldr: -rt.Cl_delta_r, Cndr: -rt.Cn_dr_per_deg / DEG, yawPerRoll: 0 };
     const dyn = X ? W.dynamicModes(m, ac.altitude, ac.cruiseTAS, X) : r.dyn, size = W.surfacesOf(ac);
 
-    const cl2 = [], cd = [], vLo = 1.1 * r.envSL.vs, vHi = Number.isFinite(r.envSL.vmax) ? r.envSL.vmax : 2.5 * r.envSL.vs;
-    for (let i = 0; i <= 20; i++) { const p = W.levelPoint(m, 0, vLo + (vHi - vLo) * i / 20); cl2.push(p.CL * p.CL); cd.push(p.CD); }
-    const [CDp, K] = fitLine(cl2, cd);
+    const cl2 = [], cd = [], cd0 = [], vLo = 1.1 * r.envSL.vs, vHi = Number.isFinite(r.envSL.vmax) ? r.envSL.vmax : 2.5 * r.envSL.vs;
+    for (let i = 0; i <= 20; i++) { const p = W.levelPoint(m, 0, vLo + (vHi - vLo) * i / 20); cl2.push(p.CL * p.CL); cd.push(p.CD); cd0.push(p.cd0); }
+    let [CDp, K] = fitLine(cl2, cd);
+    // an aircraft that only flies slowly gives no points near zero lift, and the line can end far below the drag it has there: then it starts from that drag
+    const least = Math.min(...cd0);
+    if (CDp < 0.7 * least) { CDp = least; K = cl2.reduce((t, v, i) => t + v * (cd[i] - CDp), 0) / cl2.reduce((t, v) => t + v * v, 0); }
 
     const thrust = H_GRID.map((h) => { const a = W.isa(h); return V_GRID.map((V) => W.propOperate(m.prop, ac.powerSL, W.pistonLapse(a.sigma), V, a.rho, 'full').T); });
     const env = H_GRID.map((h) => W.envelopeAt(m, h));
     // take-off roll with the flaps up, as the simulator flies it
     const mUp = W.buildModel(Object.assign({}, ac, { flapDCLmax: 0 })), to = H_GRID.map((h) => W.fieldPerformance(mUp, h).takeoff);
 
-    // gear where the 3D view draws it; the main wheels at least 0.3 m behind the CG so that it stands on its nose wheel
-    const sw = ac.fusWidth / 1.12, x = m.wb.to.x, xMain = Math.max(ac.xWing + 0.5, x + 0.3);
-    // tall enough for 0.18 m (7 in) of propeller ground clearance, the CS/FAR 23.925 nose-wheel minimum
-    const zGear = Math.max(1.20 * sw, ac.propDiam / 2 + 0.25);
+    // wheels, wing, tail and fin where the hangar draws them (layout in craft3d.js), measured down from the centre of gravity
+    const x = m.wb.to.x, at = Body.layout(ac, m.geom, x), zGear = at.cgY - at.groundY;
     const d = {
       v: 1, name: o.name || 'Wingwright design', link: o.link || '',
       m: m.mass, Ix: I.Ixx, Iy: I.Iyy, Iz: I.Izz, S: ac.area, b: ac.span, c: m.geom.mac,
@@ -68,12 +69,15 @@
       cruise: { h: ac.altitude, V: ac.cruiseTAS, a: alphaB },
       limits: { de: size.elevMax, da: size.ailMax, dr: size.rudMax },
       thrust: { h: H_GRID, V: V_GRID, T: thrust },
-      gear: { nose: [x - 0.95 * ac.fusLength / 8.28, zGear], main: [x - xMain, 1.27 * sw, zGear], retract: ac.gearDA <= 0.02 },
+      gear: { nose: [x - at.wheels.nose, zGear], main: [x - at.wheels.main, at.wheels.track, zGear], retract: ac.gearDA <= 0.02 },
       geom: {
         xNose: x, L: ac.fusLength, w: ac.fusWidth, high: ac.wingMount !== 'low', struts: !!ac.struts, xWing: x - ac.xWing, taper: ac.taper,
         dihedral: ac.dihedralDeg || 0, inc: ac.incidenceDeg, xTail: x - ac.xWing - ac.hArm, hArea: ac.hArea, hSpan: ac.hSpan,
         vArea: ac.vArea, vHeight: ac.vHeight, propD: ac.propDiam, surf: [size.ailIn, size.ailOut, size.ailChord, size.elevChord, size.rudChord],
+        zWing: at.cgY - at.wingY, zTail: at.cgY - at.shape.yc(1), zFin: at.cgY - at.finBase - ac.vHeight, zBelly: at.cgY - at.shape.botZ(x),
       },
+      // what the picture needs beyond that: the wing section, twist, tail thickness and the paint
+      shape: { naca: String(ac.naca), foil: ac.foil || '', washout: ac.washoutDeg || 0, hTc: ac.hTc, vTc: ac.vTc, paint: o.paint || null },
       predict: {
         h: H_GRID, roc: env.map((e) => e.rocMax), vy: env.map((e) => e.vy), vmax: env.map((e) => (Number.isFinite(e.vmax) ? e.vmax : null)),
         vsEAS: r.envSL.vsEAS, toRoll: to.map((t) => (t.possible ? t.groundRoll : null)), vLof: to[0].vLof,

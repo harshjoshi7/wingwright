@@ -38,7 +38,7 @@ export class Runway extends Strip {
       vec3 road = vec3(.105, .107, .112) * (.72 + .45 * wear + .26 * (fine - .5) + .18 * (blot - .5));
       road *= 1. - .18 * bar(mod(c + 3.75, 7.5), 0., .12) - .14 * bar(mod(s, 60.), 0., .15);                                        // paving joints
       float rub = 0.; for (int k = 0; k < 2; k++) { float d = k == 0 ? sA : sB; rub = max(rub, smoothstep(130., 330., d) * (1. - smoothstep(430., 900., d))); }
-      rub *= exp(-pow((a - 3.2) / 2.6, 2.)) * (.55 + .7 * blot); road = mix(road, vec3(.022), clamp(rub, 0., .8));                   // tyre rubber
+      float side = (a - 3.2) / 2.6; rub *= exp(-side * side) * (.55 + .7 * blot); road = mix(road, vec3(.022), clamp(rub, 0., .8));                   // tyre rubber
       float p = max(ending(sA, c, uSize.z, 0.), ending(sB, -c, uSize.w, 1.));
       p = max(p, bar(a, W * .5 - 1.4, W * .5 - .5) * step(0., s) * step(s, L));
       p = max(p, bar(mod(sA - 84., 50.), 0., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
@@ -65,7 +65,7 @@ export class Runway extends Strip {
         #include <logdepthbuf_pars_fragment>
         void main() {
           #include <logdepthbuf_fragment>
-          float r = length(gl_PointCoord - .5) * 2., k = smoothstep(1., 0., r); gl_FragColor = vec4(mix(vC, vec3(1.), pow(k, 4.) * .7) * (k * k + pow(k, 6.)), vA);
+          float r = length(gl_PointCoord - .5) * 2., k = 1. - smoothstep(0., 1., r); gl_FragColor = vec4(mix(vC, vec3(1.), pow(k, 4.) * .7) * (k * k + pow(k, 6.)), vA);
           #include <colorspace_fragment>
         }` });
     this.light(); land?.heights.then(() => {                       // approach lights stand on the ground, so they wait for it
