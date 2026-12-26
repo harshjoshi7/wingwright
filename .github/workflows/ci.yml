@@ -36,6 +36,20 @@ jobs:
         run: node tests/fuselage.js
       - name: Aircraft data files are what their scripts write
         run: node tools/c101.js && node tools/ready.js && git diff --exit-code -- fly/aircraft/*.json
+  mouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_PATH: ${{ github.workspace }}/../pw/node_modules
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install a browser
+        run: npm install --no-audit --no-fund --prefix ../pw playwright@1.63.0 && node ../pw/node_modules/playwright/cli.js install --with-deps chromium
+      - name: The first drag after a fresh load turns the aircraft on every screen
+        run: node tests/browser/first_drag.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45
