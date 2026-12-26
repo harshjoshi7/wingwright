@@ -448,7 +448,7 @@ function crash(why, how) {
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
   S.why = why; flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway, Y for the 3 mile final or Esc for the menu."), 1e6, "#b3201b"); lostTask(why);
 }
-const around = () => ({ obstacles: S.obstacles, water: S.water, runway: (N, E) => S.strip.core(N, E) !== null, fell: o => S.town.fell(o), wind: [S.wind[1], 0, -S.wind[0]] });      // what the wreck meets
+const around = () => ({ obstacles: S.obstacles, water: S.water, runway: (N, E) => S.strip.paved(N, E), fell: o => S.town.fell(o), wind: [S.wind[1], 0, -S.wind[0]] });      // what the wreck meets
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
   plane.userData.stop?.(); wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, fuel: how.V > 22, load: AC.W / 9.81 / AC.S, ...around() });

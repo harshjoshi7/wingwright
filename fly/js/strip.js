@@ -37,6 +37,8 @@ export class Strip {
     const { s, c } = this.local(N, E);
     return s >= -150 && s <= this.L + 150 && Math.abs(c) <= this.W / 2 + 75 ? this.elev(s) : null;
   }
+  /** Asphalt, as against the grass of the strip on both sides of it. */
+  paved(N, E) { const { s, c } = this.local(N, E); return s >= 0 && s <= this.L && Math.abs(c) <= this.W / 2; }
   // spawn positions
   threshold(end) {          // end 0: land/take off from le towards he; end 1: the reverse
     const s = end === 0 ? this.dispA + 20 : this.L - this.dispB - 20;

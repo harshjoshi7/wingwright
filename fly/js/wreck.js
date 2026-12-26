@@ -8,29 +8,38 @@ import { Part, Scraps, Slide, thrown, rnd } from "./debris.js";
 
 const PUFFS = 700, SCRAPS = 170, TRACK = 900, LOGS = 160;
 
+/** Billows for the smoke: noise in five sizes in one small picture that repeats without a seam, evened out to 0..1. */
+function billows() {
+  const S = 128, v = new Float32Array(S * S), d = new Uint8Array(S * S);
+  for (let n = 4, k = 1; n <= 64; n *= 2, k *= 0.55) {
+    const g = Float32Array.from({ length: n * n }, Math.random), at = (i, j) => g[(i % n) + (j % n) * n];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const u = x * n / S, w = y * n / S, i = Math.floor(u), j = Math.floor(w), a = (u - i) ** 2 * (3 - 2 * (u - i)), b = (w - j) ** 2 * (3 - 2 * (w - j)); v[x + y * S] += k * ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b); }
+  }
+  const lo = v.reduce((a, b) => Math.min(a, b)), hi = v.reduce((a, b) => Math.max(a, b)); v.forEach((x, i) => { d[i] = 255 * (x - lo) / (hi - lo); });
+  const t = new THREE.DataTexture(d, S, S, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+
 /** Fire, smoke, dust and spray: one cloud of soft points. Fire adds light, the rest covers what is behind it. */
 class Puffs {
   constructor(scene) {
     const g = this.geo = new THREE.BufferGeometry(); this.list = []; this.at = 0;
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(PUFFS * 3), 3)); g.setAttribute("tint", new THREE.BufferAttribute(new Float32Array(PUFFS * 4), 4)); g.setAttribute("look", new THREE.BufferAttribute(new Float32Array(PUFFS * 3), 3));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 1 }, uDay: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { uScale: { value: 1 }, uDay: { value: 1 }, uBillow: { value: billows() } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: `attribute vec4 tint; attribute vec3 look; uniform float uScale; varying vec4 vT; varying vec2 vL;
         #include <common>
         #include <logdepthbuf_pars_vertex>
         void main() { vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition; gl_PointSize = min(900., look.x * uScale / max(1., -mvPosition.z)); vT = tint; vL = look.yz;
         #include <logdepthbuf_vertex>
         }`,
-      fragmentShader: `uniform float uDay; varying vec4 vT; varying vec2 vL;
+      fragmentShader: `uniform float uDay; uniform sampler2D uBillow; varying vec4 vT; varying vec2 vL;
         #include <common>
         #include <logdepthbuf_pars_fragment>
-        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5); }
-        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
         void main() {
           #include <logdepthbuf_fragment>
-          vec2 p = gl_PointCoord * 2. - 1.; float r = length(p); if (r > 1.) discard;
-          vec2 q = p * 2.2 + vL.x * 37.; float c = n(q) * .6 + n(q * 2.3) * .4, a = (1. - smoothstep(.15, 1., r + (c - .5) * .9)) * vT.a;
-          vec3 col = vL.y > .5 ? vT.rgb : vT.rgb * uDay * (.72 + .5 * c - .25 * p.y);
+          vec2 p = gl_PointCoord * 2. - 1.; float r = length(p), u = vL.x * 6.283, c = texture2D(uBillow, mat2(cos(u), sin(u), -sin(u), cos(u)) * p * .4 + vL.x * vec2(7.1, 3.7)).r; if (r > 1.) discard;
+          float a = smoothstep(0., .8, (1. - r) * (.05 + 2.7 * c) - .1) * vT.a;      // ragged, and gone before the edge of the point
+          vec3 col = vL.y > .5 ? vT.rgb : vT.rgb * uDay * (.45 + 1.1 * c - .25 * p.y);
           gl_FragColor = vec4(col * a, vL.y > .5 ? a * .25 : a);
         }`,
     });
@@ -82,14 +91,21 @@ class Logs {
   }
 }
 
+/** Scraped ground, 8 m of it, that repeats along the way: ragged at the sides, with streaks and clods. */
+function scraped() {
+  const W = 64, H = 256, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"), im = g.createImageData(W, H), wave = (y, k) => Math.sin(2 * Math.PI * y / H * k + k * 1.7) / 3, streak = Array.from({ length: W }, () => 0.55 + 0.45 * Math.random());
+  for (let y = 0; y < H; y++) { const l = 0.16 + 0.05 * (wave(y, 3) + wave(y, 7) + wave(y, 16)), r = 0.84 + 0.05 * (wave(y, 4) + wave(y, 9) + wave(y, 19)); for (let x = 0; x < W; x++) { const u = (x + 0.5) / W, e = Math.min(u - l, r - u) * 9 + 0.7 * (Math.random() - 0.5), k = 4 * (y * W + x); im.data[k] = im.data[k + 1] = im.data[k + 2] = 150 + 105 * Math.random(); im.data[k + 3] = 255 * Math.max(0, Math.min(1, e)) * streak[x] * (0.8 + 0.2 * Math.random()); } }
+  g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+
 /** What the wreck leaves on the ground: a burnt patch where it struck, furrows where the parts slid, and their shadows. */
 class Marks {
   constructor(scene, floor) {
     this.scene = scene; this.floor = floor; const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), spot = (x, y, r, a) => { const f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, `rgba(255,255,255,${a})`); f.addColorStop(0.5, `rgba(255,255,255,${a * 0.6})`); f.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = f; g.fillRect(0, 0, 128, 128); };
     spot(64, 64, 60, 0.85); this.soft = new THREE.CanvasTexture(c.cloneNode()); this.soft.image.getContext("2d").drawImage(c, 0, 0); for (let i = 0; i < 46; i++) { const a = i * 2.399, r = 8 + 40 * ((i * 0.618) % 1); spot(64 + r * Math.cos(a), 64 + r * Math.sin(a), 6 + 12 * ((i * 0.37) % 1), 0.4); } this.burnt = new THREE.CanvasTexture(c);
     this.shade = new THREE.MeshBasicMaterial({ map: this.soft, color: 0, transparent: true, opacity: 0.55, depthWrite: false }); this.square = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-    const geo = this.geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRACK * 18), 3)); geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(TRACK * 24), 4));
-    this.track = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); this.track.frustumCulled = false; this.track.renderOrder = 10; scene.add(this.track); this.clear();
+    const geo = this.geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRACK * 18), 3)); geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(TRACK * 24), 4)); geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(TRACK * 12), 2));
+    this.track = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: scraped(), vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); this.track.frustumCulled = false; this.track.renderOrder = 10; scene.add(this.track); this.clear();
   }
   clear() { this.n = 0; this.geo.setDrawRange(0, 0); this.track.visible = false; if (this.patch) { this.scene.remove(this.patch); this.patch.geometry.dispose(); this.patch.material.dispose(); this.patch = null; } }
   /** A burnt patch, longer along the way the aircraft came. It follows the ground. */
@@ -101,9 +117,9 @@ class Marks {
   /** The next piece of a furrow, from the last point of this part to where it is now. */
   furrow(p, x, z, wide, hard, day) {
     const l = p.last; if (!l) { p.last = { x, z, a: 0 }; return; } const s = Math.hypot(x - l.x, z - l.z); if (s < 1.4) return; if (s > 12 || this.n >= TRACK) { p.last = { x, z, a: 0 }; return; }
-    const nx = -(z - l.z) / s * wide, nz = (x - l.x) / s * wide, a = 0.62 * Math.min(1, p.part.speed / 14), { position: P, color: C } = this.geo.attributes, k = this.n++ * 6, rgb = (hard ? [0.05, 0.05, 0.05] : [0.17, 0.12, 0.075]).map(v => v * day);
-    const old = l.edge ?? [[l.x + nx, l.z + nz], [l.x - nx, l.z - nz]], now = [[x + nx, z + nz], [x - nx, z - nz]]; [[old[0], l.a], [old[1], l.a], [now[0], a], [old[1], l.a], [now[1], a], [now[0], a]].forEach(([q, o], i) => { P.setXYZ(k + i, q[0], this.floor(q[0], q[1]) + 0.12, q[1]); C.setXYZW(k + i, ...rgb, o); });
-    p.last = { x, z, a, edge: now }; P.needsUpdate = C.needsUpdate = true; this.geo.setDrawRange(0, this.n * 6); this.track.visible = true;
+    const nx = -(z - l.z) / s * wide, nz = (x - l.x) / s * wide, a = 0.9 * Math.min(1, p.part.speed / 14), { position: P, color: C, uv: U } = this.geo.attributes, v0 = l.v ?? 0, v1 = v0 + s / 8, k = this.n++ * 6, rgb = (hard ? [0.05, 0.05, 0.05] : [0.17, 0.12, 0.075]).map(v => v * day);
+    const old = l.edge ?? [[l.x + nx, l.z + nz], [l.x - nx, l.z - nz]], now = [[x + nx, z + nz], [x - nx, z - nz]]; [[old[0], l.a, 0, v0], [old[1], l.a, 1, v0], [now[0], a, 0, v1], [old[1], l.a, 1, v0], [now[1], a, 1, v1], [now[0], a, 0, v1]].forEach(([q, o, u, v], i) => { U.setXY(k + i, u, v); P.setXYZ(k + i, q[0], this.floor(q[0], q[1]) + 0.12, q[1]); C.setXYZW(k + i, ...rgb, o); });
+    p.last = { x, z, a, v: v1, edge: now }; P.needsUpdate = C.needsUpdate = U.needsUpdate = true; this.geo.setDrawRange(0, this.n * 6); this.track.visible = true;
   }
 }
 
