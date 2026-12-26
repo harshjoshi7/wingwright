@@ -275,10 +275,10 @@ export function createWorld(view) {
     hangar(floorY) { cache.hangar = cache.hangar || buildHangar(); place('hangar', cache.hangar, floorY); },
     field(kind, strip, floorY) { const id = kind + strip; cache[id] = cache[id] || buildField(kind, strip); place(kind, cache[id], floorY); return now; },
     sky(kind) { const id = 'sky' + kind; cache[id] = cache[id] || buildSky(kind); place(kind, cache[id], 0); now.userData.clouds.forEach((c) => { c.material.opacity = CLOUD; }); return now; },
-    /** The high air over farmland flows by dx, dz metres past an aircraft that stays where it is. Clouds keep below it and fade where they leave and enter. */
+    /** The high air over farmland flows by dx, dz metres past an aircraft that stays where it is. Clouds keep below it and fade where they leave and enter, and close to the camera. */
     flow(dx, dz) {
-      const u = now.userData, wrap = (v, R) => v - 2 * R * Math.round(v / (2 * R)), T = TILE; u.below.position.y = -HIGH; u.tex.offset.x = (u.tex.offset.x - dx / T) % 1; u.tex.offset.y = (u.tex.offset.y + dz / T) % 1;
-      u.clouds.forEach((c) => { const p = c.position; p.set(wrap(p.x + dx, 750), Math.min(p.y, -25 - 0.28 * c.scale.x), wrap(p.z + dz, 950)); c.material.opacity = CLOUD * (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(p.x) / 750, Math.abs(p.z) / 950), 0.75, 1)); });
+      const u = now.userData, eye = view.camera.position, wrap = (v, R) => v - 2 * R * Math.round(v / (2 * R)), T = TILE; u.below.position.y = -HIGH; u.tex.offset.x = (u.tex.offset.x - dx / T) % 1; u.tex.offset.y = (u.tex.offset.y + dz / T) % 1;
+      u.clouds.forEach((c) => { const p = c.position; p.set(wrap(p.x + dx, 750), Math.min(p.y, -25 - 0.28 * c.scale.x), wrap(p.z + dz, 950)); c.material.opacity = CLOUD * (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(p.x) / 750, Math.abs(p.z) / 950), 0.75, 1)) * THREE.MathUtils.smoothstep(p.distanceTo(eye), 0.7 * c.scale.x, 1.9 * c.scale.x); });
     },
     /** Keep the sun's shadow and the sky centred on a moving aircraft. */
     follow(p) { if (now === cache.hangar) now.userData.front.visible = view.camera.position.z > Z0 + 0.5; const o = now === cache.hangar ? new THREE.Vector3(-7, 15, -14) : new THREE.Vector3(-14, 17, 6); sun.target.position.copy(p); sun.position.copy(p).add(o); if (sky) sky.position.set(p.x, 0, p.z); },

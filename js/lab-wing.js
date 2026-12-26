@@ -4,8 +4,8 @@
  * factor, the pull to destruction, sizing, layouts compared by weight, vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226m';
-import { setSlider } from './slider.js?v=20261226m';
+import * as Ink from './contour.js?v=20261226n';
+import { setSlider } from './slider.js?v=20261226n';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
