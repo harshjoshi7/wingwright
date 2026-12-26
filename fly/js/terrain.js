@@ -8,7 +8,7 @@ import { AIR, inAir } from "./sky.js";
 
 const SEG = 32, MAX_Z = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 8;
 export const NEAR = 6144, MID = 20480;
-const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
+export const FIELD = 2048, FAR = 61440; const N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
 const PHOTO = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();

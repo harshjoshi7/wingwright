@@ -21,6 +21,7 @@ const HELP = `<dl><dt>Stick, right thumb</dt><dd>Drag down to raise the nose, up
   <dt>Landing</dt><dd>Start with 3 mile final in the menu. Reduce the power and keep two of the four lights beside the runway white and two red. Raise the nose just before the ground, then hold Brake.</dd>
   <dt>On the ground</dt><dd>At low speed the stick steers the nose wheel when you push it sideways.</dd>
   <dt>At the top</dt><dd>Left: airspeed and heading. Right: height above the ground and climb in feet per minute. The speed turns amber close to the stall and red when it is too fast for the wing.</dd>
+  <dt>Map</dt><dd>The way you are heading is at the top. The pink mark on the edge points to the runway. Tap the map for the large one.</dd>
   <dt>Assist</dt><dd>It holds the attitude, prevents a stall and works the rudder. Switch it off in the menu and you get the rudder and the trim yourself.</dd>
   <dt>Look around</dt><dd>Drag across the picture.</dd></dl><p class="note">Tap anywhere to close.</p>`;
 // where the existing controls go on a phone

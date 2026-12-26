@@ -17,6 +17,7 @@
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#1f2a1b">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/map.css">
 <link rel="stylesheet" href="css/phone.css" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script src="js/files.js"></script>
@@ -36,9 +37,11 @@
 <link rel="modulepreload" href="js/flighttest.js">
 <link rel="modulepreload" href="js/geo.js">
 <link rel="modulepreload" href="js/hud.js">
+<link rel="modulepreload" href="js/map.js">
 <link rel="modulepreload" href="js/obstacles.js">
 <link rel="modulepreload" href="js/phone.js">
 <link rel="modulepreload" href="js/physics.js">
+<link rel="modulepreload" href="js/places.js">
 <link rel="modulepreload" href="js/ready.js">
 <link rel="modulepreload" href="js/runway.js">
 <link rel="modulepreload" href="js/scenery.js">
@@ -187,7 +190,8 @@
       <tr class="engine-only"><td><kbd>I</kbd></td><td>Engine off / on. After a landing it is shut down three seconds after the aircraft has come to rest; adding power starts it again</td></tr>
       <tr><td><kbd>G</kbd></td><td>Landing gear up / down (airborne only)</td></tr>
       <tr class="brake-only"><td><kbd>X</kbd></td><td>Speed brake in / out. It slows the aircraft in the air or steepens the way down</td></tr>
-      <tr><td><kbd>M</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Large map with the whole scenery, the towns and the way you have flown. The flight waits while it is open. The small map shows the way you are heading at the top; the pink mark on its edge points to the runway</td></tr>
+      <tr><td><kbd>J</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
       <tr><td><kbd>N</kbd></td><td>Sound on/off</td></tr>
       <tr class="key-row"><td><kbd>K</kbd></td><td>Show or hide the controls at the sides of the screen</td></tr>
       <tr><td><kbd>C</kbd> · drag</td><td>Cycle camera · drag to look around (chase and cockpit)</td></tr>
