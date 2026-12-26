@@ -55,7 +55,7 @@ const TASKS = [
   } },
   { name: 'simulator at night', page: 'fly/', async run(p, look) {
     await p.evaluate(() => { document.getElementById('mGo').click(); __sim.paused = true; const t = document.getElementById('time'); t.value = 21; t.dispatchEvent(new Event('input')); }); await look('approach over lit streets');
-    await p.evaluate(() => { __sim.paused = false; __sim.x[2] += 100; __sim.x[5] = 60; }); await p.waitForFunction(() => __sim.crashed, null, { timeout: 60000 }); await look('fire and smoke');
+    await p.evaluate(() => { __sim.paused = false; __sim.x[2] = -(__sim.known(__sim.x[0], __sim.x[1]) + 12); __sim.x[5] = 60; }); await p.waitForFunction(() => __sim.crashed, null, { timeout: 60000 }); await look('fire and smoke');
   } },
   { name: 'simulator over water', page: 'fly/', async run(p, look) {
     await p.evaluate(() => { const a = document.getElementById('airport'), i = [...a.options].findIndex((o) => /LXGB/.test(o.textContent)); a.value = i; a.dispatchEvent(new Event('change')); });
