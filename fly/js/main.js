@@ -534,7 +534,10 @@ function openMenu() {
 }
 function fly(start) {
   if (start === "task") start = task.tow ? "runway" : "air"; else if (task) freeFlight();
-  menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
+  menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") {
+    flash(`Automatic landing, runway ${rwyName()}`, `The autopilot flies the approach and brakes to a stop. ${hud.touch ? "To take over, tap Autopilot in the menu" : "Press Z to take over"}`, 6); $("apAPR").click();
+  }
+  document.activeElement?.blur();
 }
 document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => (b.dataset.start === "auto" && b.dataset.bar ? pages.scrollTo({ top: $(b.dataset.bar === "runway" ? "mPlace" : "mSky").offsetTop, behavior: still ? "auto" : "smooth" }) : fly(b.dataset.start)); });
 $("btnMenu").onclick = openMenu; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
