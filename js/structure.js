@@ -3,12 +3,15 @@
  *
  * Model: ribs at every station; skin, spar webs and ribs are 4-node plane-stress panels with incompatible modes
  * (Wilson, Taylor), spar caps, stringers and the strut are rods. Three displacements a node, banded Cholesky.
- * Two spars at 25 and 70 % chord. A cantilever wing is held at the side of the fuselage; a strut-braced wing hangs
- * there on one bolt a spar, as on the Cessna 172, and the strut takes the rest.
+ * One to five spars, the first and the last where the designer puts them. With one spar the nose is the torsion box and
+ * the ribs reach back to a false spar for the flaps. Any number of ribs: where they stand far apart the wing is divided
+ * further for the calculation, and weightless diaphragms, too soft to carry load, keep the section's shape there.
+ * A cantilever wing is held at the side of the fuselage; a strut-braced wing hangs there on one bolt a spar, as on the
+ * Cessna 172, and the strut takes the rest.
  * Checks: yield at limit load, ultimate at 1.5 x limit (CS/FAR 23.303, 23.305), stringers as columns between
  * the ribs (Johnson-Euler), skin buckling (Redshaw) with the buckled skin carrying only its effective width.
  * Modes: lumped masses, subspace iteration. Flutter: strip theory with Jones' unsteady lift on the wing modes.
- * Not modelled: rivet lines, cut-outs, fuel sloshing, control-surface flutter, the fuselage's own flexibility.
+ * Not modelled: lightening holes and flanges of the ribs, rivet lines, cut-outs, fuel sloshing, control-surface flutter, the fuselage's own flexibility.
  *
  * Axes: x aft, y starboard, z up. SI units.
  * Runs in the browser (window.WWStructure) and in Node (module.exports).
@@ -24,101 +27,122 @@
     al7075: { name: 'Aluminium 7075-T6', E: 71.0e9, nu: 0.33, rho: 2800, Fy: 462e6, Fu: 538e6, Fsu: 317e6 },
     carbon: { name: 'Carbon laminate', E: 52e9, nu: 0.31, rho: 1580, Fy: 260e6, Fu: 290e6, Fsu: 170e6 },
   };
-  const FS = 0.25, RS = 0.70, NET = 0.85;      // spar positions; net section left between rivet holes in tension
+  const FS = 0.25, RS = 0.70, NET = 0.85;      // usual places of the front and rear spar; net section left between rivet holes in tension
   const JOINTS = 1.2, SECONDARY = 2.3;         // joints and fittings; leading edge, flaps, ailerons and tips in kg per m2 of wing
+  const COVER = 0.4, HOLD = 0.02;              // skin behind a single spar [mm], there for the air only; stiffness of the diaphragms between ribs over that of a rib
 
   // ---------------------------------------------------------------- mesh
+  /** Stations along the chord, in chords: { f, spars: which of them are spars }. Stringers stand evenly between the spars. */
+  function chordwise(s) {
+    const a = s.front, step = (s.rear - a) / Math.max(1, s.spars - 1), f = [0.32 * a, 0.66 * a, a], spars = [2]; if (s.spars < 2) f.push(s.rear);
+    for (let c = 1, left = s.str; c < s.spars; c++) { const k = Math.round(left / (s.spars - c)), p = a + step * (c - 1); left -= k; for (let i = 1; i <= k; i++) f.push(p + step * i / (k + 1)); spars.push(f.length); f.push(p + step); }
+    return { f, spars };
+  }
+  /**
+   * Stations along the span: { ys, ribs: which of them are ribs, cut: stations a rib bay }. A number of ribs is spread evenly with
+   * one of them at the strut; a spacing gives even bays, and the strut goes to the nearest rib.
+   */
+  function spanwise(g, s) {
+    const L = g.half - g.y0, n = s.ribs ? Math.max(3, Math.min(40, Math.round(s.ribs))) - 1 : Math.max(6, Math.min(30, Math.round(L / s.rib))), cut = Math.ceil(10 / n);
+    const y = s.strut && s.strut.y, k = s.ribs && s.strut ? Math.max(1, Math.min(n - 1, Math.round(n * (y - g.y0) / L))) : 0, at = (i) => (!k ? g.y0 + L * i / n : i <= k ? g.y0 + (y - g.y0) * i / k : y + (g.half - y) * (i - k) / (n - k));
+    const ys = [], ribs = []; for (let i = 0; i <= n; i++) { ribs.push(ys.length); ys.push(at(i)); if (i < n) for (let j = 1; j < cut; j++) ys.push(at(i) + (at(i + 1) - at(i)) * j / cut); }
+    return { ys, ribs, cut };
+  }
   /**
    * g: { half [m], y0 [m], chord(y), xq(y) quarter chord, z(y), twist(y) [rad], upper(f), lower(f) in chords }
-   * s: { mat, cap [mm2], skin, web [mm], str (stringers a side), strA [mm2], rib [m], strut: {y, foot:[x,y,z], A [mm2]} | null, capShape(y) }
+   * s: { mat, spars, front, rear (in chords), cap [mm2], skin, web [mm], str (stringers a side), strA [mm2], ribs (number) or rib (spacing) [m],
+   *      strut: {y, foot:[x,y,z], A [mm2]} | null, capShape(y) }
    */
   function mesh(g, s) {
-    const nb = Math.max(6, Math.min(30, Math.round((g.half - g.y0) / s.rib))), ns = nb + 1, f = [0.08, 0.165, FS];
-    for (let i = 1; i <= s.str; i++) f.push(FS + (RS - FS) * i / (s.str + 1));
-    f.push(RS); const m = f.length, per = 2 * m + 1, nodes = [], ys = [];
-    let js = -1; for (let i = 0; i <= nb; i++) ys.push(g.y0 + (g.half - g.y0) * i / nb);
-    if (s.strut) { js = 1; ys.forEach((y, i) => { if (i && Math.abs(y - s.strut.y) < Math.abs(ys[js] - s.strut.y)) js = i; }); }
+    s = Object.assign({ spars: 2, front: FS, rear: RS }, s); const { f, spars } = chordwise(s), { ys, ribs, cut } = spanwise(g, s), nb = ys.length - 1, m = f.length, per = 2 * m + 1, nodes = [];
+    let js = -1; if (s.strut) { js = ribs[1]; ribs.forEach((i, r) => { if (r && Math.abs(ys[i] - s.strut.y) < Math.abs(ys[js] - s.strut.y)) js = i; }); }
     ys.forEach((y) => {
       const c = g.chord(y), xq = g.xq(y), z = g.z(y), t = g.twist(y), put = (fx, v) => { const u = (fx - 0.25) * c, w = v * c; nodes.push([xq + u * Math.cos(t) + w * Math.sin(t), y, z - u * Math.sin(t) + w * Math.cos(t)]); };
-      for (let i = m - 1; i >= 0; i--) put(f[i], g.upper(f[i])); put(0, 0); for (let i = 0; i < m; i++) put(f[i], g.lower(f[i]));   // round the box: rear spar, over the top, nose, underside
+      for (let i = m - 1; i >= 0; i--) put(f[i], g.upper(f[i])); put(0, 0); for (let i = 0; i < m; i++) put(f[i], g.lower(f[i]));   // round the section: last spar, over the top, nose, underside
     });
     const F = 2, N = (i, k) => i * per + k, U = (j) => m - 1 - j, L = (j) => m + 1 + j, quads = [], rods = [], mm = 1e-3, mat = MATERIALS[s.mat] || MATERIALS.al2024;
+    const last = spars.length - 1, share = (w, end) => 1 - (last ? (1 - end) * w / last : 0), from = U(spars[last]), to = L(spars[last]);      // later spars are lighter, down to `end` of the first; skin runs from the last spar round the nose and back to it
     for (let i = 0; i < nb; i++) {
-      const y = (ys[i] + ys[i + 1]) / 2, a = s.cap * 1e-6 * s.capShape(y);
-      for (let k = 0; k < per - 1; k++) {
+      const y = (ys[i] + ys[i + 1]) / 2, a = s.cap * 1e-6 * s.capShape(y), rod = (k, A, o) => rods.push(Object.assign({ n: [N(i, k), N(i + 1, k)], A, bay: i }, o));
+      for (let k = from; k < to; k++) {
         const top = k < m, fr = top ? (f[m - 1 - k] + (k === m - 1 ? 0 : f[m - 2 - k])) / 2 : (f[k - m] + (k === m ? 0 : f[k - m - 1])) / 2;
         quads.push({ n: [N(i, k), N(i + 1, k), N(i + 1, k + 1), N(i, k + 1)], t: s.skin * mm, kind: 'skin', top, bay: i, f: fr });
       }
-      quads.push({ n: [N(i, L(F)), N(i + 1, L(F)), N(i + 1, U(F)), N(i, U(F))], t: s.web * mm, kind: 'web', bay: i, f: FS });
-      quads.push({ n: [N(i, L(m - 1)), N(i + 1, L(m - 1)), N(i + 1, U(m - 1)), N(i, U(m - 1))], t: 0.7 * s.web * mm, kind: 'web', bay: i, f: RS });
-      [[U(F), 1, true], [L(F), 1, false], [U(m - 1), 0.4, true], [L(m - 1), 0.4, false]].forEach(([k, q, top]) => rods.push({ n: [N(i, k), N(i + 1, k)], A: q * a, kind: 'cap', top, bay: i, f: k === U(F) || k === L(F) ? FS : RS }));
-      for (let j = 0; j < m; j++) if (j !== F && j !== m - 1) [[U(j), true], [L(j), false]].forEach(([k, top]) => rods.push({ n: [N(i, k), N(i + 1, k)], A: s.strA * 1e-6, kind: 'stringer', top, bay: i, f: f[j] }));
-      rods.push({ n: [N(i, m), N(i + 1, m)], A: 0.5 * s.strA * 1e-6, kind: 'stringer', top: true, bay: i, f: 0 });
+      spars.forEach((j, w) => quads.push({ n: [N(i, L(j)), N(i + 1, L(j)), N(i + 1, U(j)), N(i, U(j))], t: share(w, 0.7) * s.web * mm, kind: 'web', bay: i, f: f[j], spar: w }));
+      spars.forEach((j, w) => [[U(j), true], [L(j), false]].forEach(([k, top]) => rod(k, share(w, 0.4) * a, { kind: 'cap', top, f: f[j], spar: w })));
+      for (let j = 0; j < m; j++) if (!spars.includes(j)) [[U(j), true], [L(j), false]].forEach(([k, top]) => rod(k, (j > spars[last] ? 20 : s.strA) * 1e-6, { kind: j > spars[last] ? 'edge' : 'stringer', top, f: f[j] }));
+      rod(m, 0.5 * s.strA * 1e-6, { kind: 'stringer', top: true, f: 0 });
     }
     for (let i = 0; i <= nb; i++) {
-      const t = Math.max(0.5, s.skin) * mm; quads.push({ n: [N(i, L(0)), N(i, U(0)), N(i, m)], t, kind: 'rib', st: i });
-      for (let j = 0; j < m - 1; j++) quads.push({ n: [N(i, L(j)), N(i, L(j + 1)), N(i, U(j + 1)), N(i, U(j))], t, kind: 'rib', st: i });
+      const rib = ribs.includes(i), t = (rib ? 1 : HOLD) * Math.max(0.5, s.skin) * mm, kind = rib ? 'rib' : 'hold'; quads.push({ n: [N(i, L(0)), N(i, U(0)), N(i, m)], t, kind, st: i });
+      for (let j = 0; j < m - 1; j++) quads.push({ n: [N(i, L(j)), N(i, L(j + 1)), N(i, U(j + 1)), N(i, U(j))], t, kind, st: i });
     }
     const fixed = new Uint8Array(3 * nodes.length), fix = (n, a) => a.forEach((d) => { fixed[3 * n + d] = 1; });
     if (s.strut) [L(F), L(m - 1), U(F), U(m - 1)].forEach((k) => fix(N(0, k), [0, 2])); else for (let k = 0; k < per; k++) fix(N(0, k), [0, 1, 2]);
-    // a braced wing hangs on one bolt a spar at half depth: the mean of upper and lower cap cannot move spanwise
-    const pins = s.strut ? [[N(0, U(F)), N(0, L(F))], [N(0, U(m - 1)), N(0, L(m - 1))]] : [];
+    // a braced wing hangs on one bolt a spar at half depth: the mean of upper and lower cap cannot move spanwise. With a single spar
+    // the second bolt sits in the nose, and the edges of the false spar, which no web ties together, are held as they are
+    const bolts = last ? m - 1 : 0, pins = s.strut ? [[N(0, U(F)), N(0, L(F))], [N(0, U(bolts)), N(0, L(bolts))]] : []; if (s.strut && !last) [U(m - 1), L(m - 1)].forEach((k) => fix(N(0, k), [1]));
     const strut = s.strut ? { n: N(js, L(F)), foot: s.strut.foot, A: s.strut.A * 1e-6, rho: s.strut.rho || 0.022, st: js, mat: MATERIALS.al2024 } : null;
-    return { nodes, ys, quads, rods, strut, pins, per, m, f, nb, ns, front: F, fixed, mat, U, L, N, bw: 6 * per - 1, set: s, g };
+    return { nodes, ys, ribs, cut, quads, rods, strut, pins, per, m, f, nb, ns: nb + 1, front: F, spars, skins: [from, to], fixed, mat, U, L, N, bw: 6 * per - 1, set: s, g };
   }
+  /** What a spar is called: front, middle, rear, or by its number. */
+  function sparName(M, w) { const n = M.spars.length; return n === 1 ? 'spar' : w === 0 ? 'front spar' : w === n - 1 ? 'rear spar' : n === 3 ? 'middle spar' : `spar ${w + 1}`; }
 
   // ------------------------------------------------------------- elements
-  /** Panel stiffness in its own plane, turned into the 3 directions: { K (3n x 3n), S (3 x 3n) stress at the centre, area }. */
-  function panel(P, t, E, nu, eta) {
+  /** What a panel's stiffness needs of its corners P (3 or 4): axes e1, e2, slopes bx, by at the centre, and the products of slopes for each entry of the elasticity matrix. */
+  function panelShape(P) {
     const tri = P.length === 3; if (tri) P = [P[0], P[1], P[2], P[2]];
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], un = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const e3 = un(cr(sub(P[2], P[0]), sub(P[3], P[1]))), mid = [0, 1, 2].map((i) => (P[1][i] + P[2][i] - P[0][i] - P[3][i]) / 2), d3 = dot(mid, e3), e1 = un(mid.map((v, i) => v - d3 * e3[i])), e2 = cr(e3, e1);
-    const X = P.map((p) => [dot(sub(p, P[0]), e1), dot(sub(p, P[0]), e2)]);
-    // a buckled skin keeps only the share eta of its spanwise and shear stiffness
-    const q = E / (1 - nu * nu), e = eta == null ? 1 : eta, D = e === 1 ? [q, nu * q, q, E / (2 * (1 + nu))] : [E * e, 0, E, E / (2 * (1 + nu)) * Math.max(e, 0.35)];
-    const kuu = Array.from({ length: 8 }, () => new Float64Array(8)), kua = Array.from({ length: 8 }, () => new Float64Array(4)), kaa = Array.from({ length: 4 }, () => new Float64Array(4)); let area = 0;
+    const e3 = un(cr(sub(P[2], P[0]), sub(P[3], P[1]))), mid = [0, 1, 2].map((i) => (P[1][i] + P[2][i] - P[0][i] - P[3][i]) / 2), d3 = dot(mid, e3), e1 = un(mid.map((v, i) => v - d3 * e3[i])), e2 = cr(e3, e1), X = P.map((p) => [dot(sub(p, P[0]), e1), dot(sub(p, P[0]), e2)]);
     const sx = [-1, 1, 1, -1], sy = [-1, -1, 1, 1], jac = (r, s) => { const J = [0, 0, 0, 0], dr = [], ds = []; for (let i = 0; i < 4; i++) { const a = sx[i] * (1 + sy[i] * s) / 4, b = sy[i] * (1 + sx[i] * r) / 4; dr.push(a); ds.push(b); J[0] += a * X[i][0]; J[1] += a * X[i][1]; J[2] += b * X[i][0]; J[3] += b * X[i][1]; } return { J, det: J[0] * J[3] - J[1] * J[2], dr, ds }; };
-    const c0 = jac(0, 0), gp = 1 / Math.sqrt(3);
     const B = (o) => { const bx = [], by = []; for (let i = 0; i < 4; i++) { bx.push((o.J[3] * o.dr[i] - o.J[1] * o.ds[i]) / o.det); by.push((-o.J[2] * o.dr[i] + o.J[0] * o.ds[i]) / o.det); } return [bx, by]; };
-    const addTo = (K, a, b, na, nb, w) => { for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) K[i][j] += w * (a[0][i] * (D[0] * b[0][j] + D[1] * b[1][j]) + a[1][i] * (D[1] * b[0][j] + D[2] * b[1][j]) + a[2][i] * D[3] * b[2][j]); };
-    const strain = (bx, by, n) => { const m = [new Float64Array(2 * n), new Float64Array(2 * n), new Float64Array(2 * n)]; for (let i = 0; i < n; i++) { m[0][2 * i] = bx[i]; m[1][2 * i + 1] = by[i]; m[2][2 * i] = by[i]; m[2][2 * i + 1] = bx[i]; } return m; };
+    // 4 corners and 2 incompatible modes: 12 movements in the plane; q[k] holds the part that multiplies D[k]
+    const c0 = jac(0, 0), gp = 1 / Math.sqrt(3), n = tri ? 8 : 12, q = [0, 1, 2, 3].map(() => new Float64Array(144)); let area = 0;
     for (const r of [-gp, gp]) for (const s of [-gp, gp]) {
-      const o = jac(r, s), [bx, by] = B(o), w = o.det * t, bu = strain(bx, by, 4); area += o.det; addTo(kuu, bu, bu, 8, 8, w);
-      if (tri) continue;
-      const k = c0.det / o.det, ar = -2 * r * k / c0.det, as = -2 * s * k / c0.det, ba = strain([c0.J[3] * ar, -c0.J[1] * as], [-c0.J[2] * ar, c0.J[0] * as], 2); addTo(kua, bu, ba, 8, 4, w); addTo(kaa, ba, ba, 4, 4, w);
+      const o = jac(r, s), [bx, by] = B(o), w = o.det; area += o.det;
+      if (!tri) { const k = c0.det / o.det, ar = -2 * r * k / c0.det, as = -2 * s * k / c0.det; bx.push(c0.J[3] * ar, -c0.J[1] * as); by.push(-c0.J[2] * ar, c0.J[0] * as); }
+      const x = new Float64Array(n), y = new Float64Array(n), g = new Float64Array(n); for (let i = 0; i < n / 2; i++) { x[2 * i] = bx[i]; y[2 * i + 1] = by[i]; g[2 * i] = by[i]; g[2 * i + 1] = bx[i]; }
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const at = 12 * i + j; q[0][at] += w * x[i] * x[j]; q[1][at] += w * (x[i] * y[j] + y[i] * x[j]); q[2][at] += w * y[i] * y[j]; q[3][at] += w * g[i] * g[j]; }
     }
-    if (!tri) {
-      const M = kaa.map((r, i) => Array.from(r).concat(Array.from({ length: 8 }, (_, j) => kua[j][i])));
-      for (let c = 0; c < 4; c++) { const d = M[c][c]; for (let j = c; j < 12; j++) M[c][j] /= d; for (let r = 0; r < 4; r++) if (r !== c) { const f = M[r][c]; if (f) for (let j = c; j < 12; j++) M[r][j] -= f * M[c][j]; } }
-      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { let s = 0; for (let k = 0; k < 4; k++) s += kua[i][k] * M[k][4 + j]; kuu[i][j] -= s; }
-    }
-    const [bx, by] = B(c0), n = tri ? 3 : 4, T = [e1, e2], K = Array.from({ length: 12 }, () => new Float64Array(12)), S = [new Float64Array(12), new Float64Array(12), new Float64Array(12)];
+    const [bx, by] = B(c0); return { tri, e1, e2, bx, by, q, area };
+  }
+  const TMP = new Float64Array(144);
+  /** Panel stiffness in its own plane, turned into the 3 directions: { K (3n x 3n), S (3 x 3n) stress at the centre, area }. shape: from panelShape, if at hand. */
+  function panel(P, t, E, nu, eta, shape) {
+    const g = shape || panelShape(P), { tri, e1, e2, bx, by, q } = g, k = TMP, n = tri ? 3 : 4;
+    // a buckled skin keeps only the share eta of its spanwise and shear stiffness
+    const m = E / (1 - nu * nu), e = eta == null ? 1 : eta, D = e === 1 ? [m, nu * m, m, E / (2 * (1 + nu))] : [E * e, 0, E, E / (2 * (1 + nu)) * Math.max(e, 0.35)];
+    for (let i = 0; i < 144; i++) k[i] = t * (D[0] * q[0][i] + D[1] * q[1][i] + D[2] * q[2][i] + D[3] * q[3][i]);
+    if (!tri) for (let c = 11; c > 7; c--) for (let i = 0; i < c; i++) { const f = k[12 * i + c] / k[13 * c]; if (f) for (let j = 0; j < c; j++) k[12 * i + j] -= f * k[12 * c + j]; }      // the incompatible modes are eliminated
+    const T = [e1, e2], K = Array.from({ length: 12 }, () => new Float64Array(12)), S = [new Float64Array(12), new Float64Array(12), new Float64Array(12)];
     for (let a = 0; a < 4; a++) for (let i = 0; i < 3; i++) {
       const ex = bx[a] * e1[i], ey = by[a] * e2[i], gm = by[a] * e1[i] + bx[a] * e2[i], at = 3 * Math.min(a, n - 1) + i;
       S[0][at] += D[0] * ex + D[1] * ey; S[1][at] += D[1] * ex + D[2] * ey; S[2][at] += D[3] * gm;
-      for (let b = 0; b < 4; b++) for (let j = 0; j < 3; j++) { let v = 0; for (let p = 0; p < 2; p++) for (let r = 0; r < 2; r++) v += T[p][i] * kuu[2 * a + p][2 * b + r] * T[r][j]; K[at][3 * Math.min(b, n - 1) + j] += v; }
+      for (let b = 0; b < 4; b++) { const u = T[0][i] * k[24 * a + 2 * b] + T[1][i] * k[24 * a + 12 + 2 * b], v = T[0][i] * k[24 * a + 2 * b + 1] + T[1][i] * k[24 * a + 13 + 2 * b]; for (let j = 0; j < 3; j++) K[at][3 * Math.min(b, n - 1) + j] += u * T[0][j] + v * T[1][j]; }
     }
-    return { K, S, area, n };
+    return { K, S, area: g.area, n };
   }
 
   // ------------------------------------------------------------- assembly and solution
-  function assemble(M, eta) {
+  function assemble(M, eta, soft) {
     const nd = 3 * M.nodes.length, w = M.bw + 1, K = new Float64Array(nd * w), { E, nu } = M.mat;
-    const put = (n, k) => { for (let a = 0; a < n.length; a++) for (let i = 0; i < 3; i++) { const r = 3 * n[a] + i; for (let b = 0; b < n.length; b++) for (let j = 0; j < 3; j++) { const c = 3 * n[b] + j; if (c <= r) K[r * w + c - r + M.bw] += k[3 * a + i][3 * b + j]; } } };
-    M.quads.forEach((q, i) => { const e = eta && eta[i] < 1 ? eta[i] : 1; if (!q.el || e !== q.e) { q.el = panel(q.n.map((k) => M.nodes[k]), q.t, E, nu, e); q.e = e; } put(q.n, q.el.K); });
-    M.rods.forEach((r) => { const a = M.nodes[r.n[0]], b = M.nodes[r.n[1]], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), u = d.map((v) => v / L), k = E * r.A / L; r.L = L; r.u = u; put(r.n, Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, j) => k * u[i % 3] * u[j % 3] * ((i < 3) === (j < 3) ? 1 : -1)))); });
+    const put = (n, k) => { for (let a = 0; a < n.length; a++) for (let b = 0; b < n.length; b++) if (n[b] <= n[a]) for (let i = 0; i < 3; i++) { const r = 3 * n[a] + i, o = r * w - r + M.bw + 3 * n[b], q = k[3 * a + i], e = n[a] === n[b] ? i + 1 : 3; for (let j = 0; j < e; j++) K[o + j] += q[3 * b + j]; } };
+    M.quads.forEach((q, i) => { const e = eta && eta[i] < 1 ? eta[i] : 1; if (!q.el || e !== q.e) { q.shape = q.shape || panelShape(q.n.map((k) => M.nodes[k])); q.el = panel(null, q.t, E, nu, e, q.shape); q.e = e; } put(q.n, q.el.K); });
+    M.rods.forEach((r, i) => { const a = M.nodes[r.n[0]], b = M.nodes[r.n[1]], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), u = d.map((v) => v / L), k = (soft ? soft[i] : 1) * E * r.A / L; r.L = L; r.u = u; const hi = Math.max(...r.n), lo = Math.min(...r.n); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const v = k * u[i] * u[j], at = (p, q) => (3 * p + i) * (w - 1) + M.bw + 3 * q + j; if (j <= i) { K[at(hi, hi)] += v; K[at(lo, lo)] += v; } K[at(hi, lo)] -= v; } });
     if (M.strut) { const s = M.strut, a = M.nodes[s.n], d = [a[0] - s.foot[0], a[1] - s.foot[1], a[2] - s.foot[2]], L = Math.hypot(...d); s.L = L; s.u = d.map((v) => v / L); const k = s.mat.E * s.A / L; for (let i = 0; i < 3; i++) for (let j = 0; j <= i; j++) K[(3 * s.n + i) * w + j - i + M.bw] += k * s.u[i] * s.u[j]; }
     M.pins.forEach(([a, b]) => { [[a, a], [b, b], [Math.max(a, b), Math.min(a, b)]].forEach(([i, j]) => { const r = 3 * i + 1, c = 3 * j + 1; K[r * w + c - r + M.bw] += 2.5e9; }); });
     for (let r = 0; r < nd; r++) if (M.fixed[r]) { for (let c = Math.max(0, r - M.bw); c < r; c++) K[r * w + c - r + M.bw] = 0; for (let q = r + 1; q <= Math.min(nd - 1, r + M.bw); q++) K[q * w + r - q + M.bw] = 0; K[r * w + M.bw] = 1; }
     return K;
   }
-  /** In-place Cholesky of the lower band. */
+  /** In-place Cholesky of the lower band. Rows start at their first entry that is not zero; before it nothing ever fills in. */
   function cholesky(K, nd, bw) {
-    const w = bw + 1;
+    const w = bw + 1, first = new Int32Array(nd); for (let r = 0; r < nd; r++) { let c = Math.max(0, r - bw); const o = r * w - r + bw; while (c < r && K[o + c] === 0) c++; first[r] = c; }
     for (let r = 0; r < nd; r++) {
-      const r0 = Math.max(0, r - bw), o = r * w - r + bw;
+      const r0 = first[r], o = r * w - r + bw;
       for (let c = r0; c <= r; c++) {
-        const p = c * w - c + bw, k0 = Math.max(r0, c - bw); let s = K[o + c]; for (let k = k0; k < c; k++) s -= K[o + k] * K[p + k];
+        const p = c * w - c + bw; let k = Math.max(r0, first[c]), a = 0, b = 0, d = 0, e = 0;
+        for (const end = c - 3; k < end; k += 4) { a += K[o + k] * K[p + k]; b += K[o + k + 1] * K[p + k + 1]; d += K[o + k + 2] * K[p + k + 2]; e += K[o + k + 3] * K[p + k + 3]; }
+        for (; k < c; k++) a += K[o + k] * K[p + k]; const s = K[o + c] - (a + b + d + e);
         if (c < r) K[o + c] = s / K[p + c]; else { if (!(s > 0)) throw new Error('The structure is a mechanism.'); K[o + r] = Math.sqrt(s); }
       }
     }
@@ -134,8 +158,8 @@
   // ------------------------------------------------------------- loads and masses
   /** Force F at (x, y) handed to the ribs either side and there to the box without changing force or moment. */
   function spread(M, R, x, y, F) {
-    const ys = M.ys; let i = 0; while (i < M.nb - 1 && y > ys[i + 1]) i++; const t = Math.max(0, Math.min(1, (y - ys[i]) / (ys[i + 1] - ys[i])));
-    [[i, 1 - t], [i + 1, t]].forEach(([k, s]) => {
+    const { ys, ribs } = M; let i = 0; while (i < ribs.length - 2 && y > ys[ribs[i + 1]]) i++; const y1 = ys[ribs[i]], y2 = ys[ribs[i + 1]], t = Math.max(0, Math.min(1, (y - y1) / (y2 - y1)));
+    [[ribs[i], 1 - t], [ribs[i + 1], t]].forEach(([k, s]) => {
       if (!s) return; const f = (x - M.g.xq(y)) / M.g.chord(y) + 0.25, m = M.m, put = (j, q) => { [[M.U(j), 0.6], [M.L(j), 0.4]].forEach(([n, h]) => { R[3 * M.N(k, n) + 2] += F * s * q * h; }); };
       const xf = (j) => M.f[j];
       if (f <= xf(0) || f >= xf(m - 1)) { const a = M.front, q = (f - xf(a)) / (xf(m - 1) - xf(a)); put(m - 1, q); put(a, 1 - q); } else { let j = 0; while (f > xf(j + 1)) j++; const q = (f - xf(j)) / (xf(j + 1) - xf(j)); put(j + 1, q); put(j, 1 - q); }
@@ -145,13 +169,15 @@
   function masses(M, fuel) {
     const m = new Float64Array(M.nodes.length), part = { caps: 0, skin: 0, webs: 0, ribs: 0, stringers: 0, strut: 0, secondary: 0, fuel: 0 }, rho = M.mat.rho;
     if (!M.quads[0].el) assemble(M);
-    M.quads.forEach((q) => { const w = q.el.area * q.t * rho * (q.kind === 'rib' ? 0.7 : 1); part[q.kind === 'skin' ? 'skin' : q.kind === 'web' ? 'webs' : 'ribs'] += w; q.n.forEach((n) => { m[n] += JOINTS * w / q.n.length; }); });
+    M.quads.forEach((q) => { if (q.kind === 'hold') return; const w = q.el.area * q.t * rho * (q.kind === 'rib' ? 0.7 : 1); part[q.kind === 'skin' ? 'skin' : q.kind === 'web' ? 'webs' : 'ribs'] += w; q.n.forEach((n) => { m[n] += JOINTS * w / q.n.length; }); });
     M.rods.forEach((r) => { const w = r.A * r.L * rho; part[r.kind === 'cap' ? 'caps' : 'stringers'] += w; r.n.forEach((n) => { m[n] += JOINTS * w / 2; }); });
     if (M.strut) { const w = M.strut.A * M.strut.L * M.strut.mat.rho * 1.3; part.strut = w; m[M.strut.n] += w / 2; }
     ['caps', 'skin', 'webs', 'ribs', 'stringers'].forEach((k) => { part[k] *= JOINTS; });
     for (let i = 0; i < M.nb; i++) {
       const y = (M.ys[i] + M.ys[i + 1]) / 2, dy = M.ys[i + 1] - M.ys[i], c = M.g.chord(y), w = SECONDARY * c * dy, share = (k, q, W) => [i, i + 1].forEach((s) => { m[M.N(s, M.U(k))] += W * q / 4; m[M.N(s, M.L(k))] += W * q / 4; });
-      part.secondary += w; share(0, 0.25, w); share(M.m - 1, 0.75, w);
+      // nose; flaps and ailerons, larger if the last spar stands further forward; the skin behind a single spar
+      const end = M.f[M.m - 1], aft = 0.75 * (1 - end) / (1 - RS), open = M.spars.length > 1 ? 0 : (end - M.f[M.front]) * c * dy * (2e-3 * COVER * rho * JOINTS + 0.5);
+      part.secondary += (0.25 + aft) * w + open; share(0, 0.25, w); share(M.m - 1, aft, w); if (open) { share(M.front, 0.5, open); share(M.m - 1, 0.5, open); }
       if (fuel && fuel.mass) { const a = Math.max(M.ys[i], fuel.y0), b = Math.min(M.ys[i + 1], fuel.y1); if (b > a) { const F = fuel.mass * (b - a) / (fuel.y1 - fuel.y0); part.fuel += F; share(M.front, 0.5, F); share(M.m - 1, 0.5, F); } }
     }
     let total = 0; Object.entries(part).forEach(([k, v]) => { if (k !== 'fuel') total += v; });
@@ -164,72 +190,82 @@
     const r = 0.6 * Math.sqrt(A), l = L / Math.SQRT2 / r, Fe = Math.PI ** 2 * mat.E / (l * l);
     return Fe > mat.Fy / 2 ? mat.Fy * (1 - mat.Fy / (4 * Fe)) : Fe;
   }
-  /** Compression a skin bay takes before it wrinkles: flat plate on simple supports plus curvature (Redshaw, halved for imperfections). */
-  function wrinkle(mat, t, b, R) {
-    const p = (Math.PI * t / b) ** 2, k = 12 * (1 - mat.nu ** 2) * (0.5 * t / R) ** 2; return mat.E / (6 * (1 - mat.nu ** 2)) * (Math.sqrt(k + p * p) + p);
+  /**
+   * Compression a skin bay takes before it wrinkles: flat plate on simple supports, a long and b wide, plus curvature (Redshaw, halved for
+   * imperfections). A bay shorter than wide gets a single wave: its factor is (b/a + a/b)^2 in place of 4.
+   */
+  function wrinkle(mat, t, a, b, R) {
+    const p = (Math.PI * t / b) ** 2 * (a < b ? (b / a + a / b) ** 2 / 4 : 1), k = 12 * (1 - mat.nu ** 2) * (0.5 * t / R) ** 2; return mat.E / (6 * (1 - mat.nu ** 2)) * (Math.sqrt(k + p * p) + p);
   }
 
   /**
    * load: { air: [{x, y, F}] newtons, n: load factor, mass: from masses() }. Returns displacements, stresses and
    * reserves. Buckled skins lose stiffness, so a few passes are made (o.linear skips them).
+   * o.bowed: the wing after stringers have given way. Those that bow are left out, and the skin they held straight wrinkles
+   * from spar to spar.
    */
   function solve(M, load, o) {
     o = o || {}; const nd = 3 * M.nodes.length, R = new Float64Array(nd); load.air.forEach((p) => spread(M, R, p.x, p.y, p.F));
     if (load.mass) for (let i = 0; i < M.nodes.length; i++) R[3 * i + 2] -= load.n * G0 * load.mass.m[i];
     let sum = 0; for (let i = 2; i < nd; i += 3) sum += R[i];
     for (let i = 0; i < nd; i++) if (M.fixed[i]) R[i] = 0;
-    const mat = M.mat, eta = o.eta ? Float64Array.from(o.eta) : new Float64Array(M.quads.length).fill(1); let u, Q, buckled = 0, pass = 0;
+    const mat = M.mat, eta = o.eta ? Float64Array.from(o.eta) : new Float64Array(M.quads.length).fill(1); let u, Q, B, buckled = 0, pass = 0; const soft = new Float64Array(M.rods.length).fill(1), slack = new Uint8Array(M.quads.length);
     if (M.bend == null) curvature(M);
     for (;; pass++) {
-      u = back(cholesky(assemble(M, eta), nd, M.bw), nd, M.bw, R);
+      u = back(cholesky(assemble(M, eta, soft), nd, M.bw), nd, M.bw, R);
       let change = 0; buckled = 0;
+      B = M.rods.map((r, i) => { const a = 3 * r.n[0], b = 3 * r.n[1]; let e = 0; for (let k = 0; k < 3; k++) e += (u[b + k] - u[a + k]) * r.u[k]; return soft[i] * mat.E * e / r.L; });
+      if (o.bowed) M.rods.forEach((r, i) => { if (r.kind === 'stringer' && soft[i] === 1 && -B[i] > column(mat, r.A, r.L * M.cut)) { soft[i] = 0.02; r.skins.forEach((k) => { slack[k] = 1; }); change = 1; } });
       Q = M.quads.map((q, i) => {
         const s = [0, 0, 0]; q.n.forEach((n, a) => { for (let k = 0; k < 3; k++) { const v = u[3 * n + k], c = 3 * a + k; s[0] += q.el.S[0][c] * v; s[1] += q.el.S[1][c] * v; s[2] += q.el.S[2][c] * v; } });
         const r = { sx: s[0], sy: s[1], t: s[2], vm: Math.sqrt(s[0] * s[0] + s[1] * s[1] - s[0] * s[1] + 3 * s[2] * s[2]), eta: eta[i], wr: Infinity };
         if (q.kind === 'skin') {
-          const c = Math.max(0, -s[0] / eta[i]), h = Math.abs(s[2]) / Math.max(eta[i], 0.35), Rc = c / q.cr, Rs = h / q.crs, x = (Rc + Math.sqrt(Rc * Rc + 4 * Rs * Rs)) / 2;   // interaction Rc + Rs^2 = 1
-          r.wr = x > 1e-9 ? 1 / x : Infinity; const want = o.linear || x <= 1 ? 1 : Math.max(0.12, Math.sqrt(1 / x)); if (x > 1) buckled++;
+          const c = Math.max(0, -s[0] / eta[i]), h = Math.abs(s[2]) / Math.max(eta[i], 0.35), Rc = c / (slack[i] ? q.crw : q.cr), Rs = h / q.crs, x = (Rc + Math.sqrt(Rc * Rc + 4 * Rs * Rs)) / 2;   // interaction Rc + Rs^2 = 1
+          r.wr = x > 1e-9 ? 1 / x : Infinity; const want = o.linear || x <= 1 ? 1 : Math.max(slack[i] ? 0.03 : 0.12, Math.sqrt(1 / x)); if (x > 1) buckled++;
           const next = eta[i] + 0.7 * (want - eta[i]); change = Math.max(change, Math.abs(next - eta[i])); q.next = next;
         } else q.next = 1;
         return r;
       });
-      if (o.linear || change < 0.03 || pass >= 7) break;
+      if (o.linear || change < 0.03 || pass >= (o.bowed ? 11 : 7)) break;
       M.quads.forEach((q, i) => { eta[i] = q.next; });
     }
-    const E = mat.E, B = M.rods.map((r) => { const a = 3 * r.n[0], b = 3 * r.n[1]; let e = 0; for (let k = 0; k < 3; k++) e += (u[b + k] - u[a + k]) * r.u[k]; return E * e / r.L; });
     const st = M.strut ? (() => { const s = M.strut; let e = 0; for (let k = 0; k < 3; k++) e += u[3 * s.n + k] * s.u[k]; const N = s.mat.E * s.A * e / s.L; return { N, sigma: N / s.A }; })() : null;
-    return { u, Q, B, strut: st, lift: load.air.reduce((a, p) => a + p.F, 0), total: sum, eta, buckled, passes: pass + 1, n: load.n };
+    return { u, Q, B, strut: st, lift: load.air.reduce((a, p) => a + p.F, 0), total: sum, eta, buckled, bowed: o.bowed ? soft : null, passes: pass + 1, n: load.n };
   }
 
   function curvature(M) {
-    M.bend = 1; const { E, nu } = M.mat;
+    M.bend = 1; const { E, nu } = M.mat, by = new Map(); M.quads.forEach((q, i) => { if (q.kind === 'skin') [[q.n[0], q.n[1]], [q.n[3], q.n[2]]].forEach(([a, b]) => { const k = a + ',' + b; by.set(k, (by.get(k) || []).concat(i)); }); }); M.rods.forEach((r) => { r.skins = by.get(r.n[0] + ',' + r.n[1]) || []; });
+    const pitch = (y) => (M.spars.length > 1 ? M.f[M.spars[1]] - M.f[M.front] : M.f[M.front]) * M.g.chord(y);
     M.quads.forEach((q) => {
-      if (q.kind !== 'skin') return; const P = q.n.map((k) => M.nodes[k]), y = P[0][1], c = M.g.chord(y), b = Math.hypot(P[3][0] - P[0][0], P[3][2] - P[0][2]), a = Math.abs(P[1][1] - P[0][1]), h = 0.03, s = q.top ? M.g.upper : M.g.lower, f = Math.max(0.1, q.f);
+      if (q.kind !== 'skin') return; const P = q.n.map((k) => M.nodes[k]), y = P[0][1], c = M.g.chord(y), b = Math.hypot(P[3][0] - P[0][0], P[3][2] - P[0][2]), a = M.cut * Math.abs(P[1][1] - P[0][1]), h = 0.03, s = q.top ? M.g.upper : M.g.lower, f = Math.max(0.1, q.f);
       const R = c / Math.max(1e-3, Math.abs(s(f + h) - 2 * s(f) + s(f - h)) / (h * h)), sh = Math.min(a, b);
-      q.cr = wrinkle(M.mat, q.t, Math.min(a, b), R); q.crs = (5.35 + 4 * (sh / Math.max(a, b)) ** 2) * Math.PI ** 2 * E / (12 * (1 - nu * nu)) * (q.t / sh) ** 2;
+      q.cr = wrinkle(M.mat, q.t, a, b, R); q.crw = wrinkle(M.mat, q.t, a, Math.max(b, pitch(y)), R); q.crs = (5.35 + 4 * (sh / Math.max(a, b)) ** 2) * Math.PI ** 2 * E / (12 * (1 - nu * nu)) * (q.t / sh) ** 2;
     });
   }
 
   /**
    * Strength reserves of a solution at limit load: how many times that load the part carries (1.5 = just meets
-   * the ultimate-load rule). Returns the smallest per element and the one that fails first.
+   * the ultimate-load rule). Returns the smallest per element and the one that fails first. spars: the wing counts as whole
+   * until its spars, skin or strut give way, whatever the stringers do.
    */
-  function reserves(M, r) {
+  function reserves(M, r, spars) {
     const { Fy, Fu, Fsu } = M.mat, best = { k: Infinity, what: '', at: null };
     const note = (k, what, bay, extra) => { if (k < best.k) { best.k = k; best.what = what; best.at = Object.assign({ y: bay == null ? null : (M.ys[bay] + M.ys[bay + 1]) / 2 }, extra); } return k; };
     const q = M.quads.map((e, i) => {
-      if (e.kind === 'rib') return Infinity; const s = r.Q[i];
-      if (e.kind === 'web') return note(Math.min(Fsu / Math.max(1, Math.abs(s.t)), Fu / Math.max(1, s.vm)), e.f < 0.5 ? 'front spar web' : 'rear spar web', e.bay, { quad: i });
+      if (e.bay == null) return Infinity; const s = r.Q[i];
+      if (e.kind === 'web') return note(Math.min(Fsu / Math.max(1, Math.abs(s.t)), Fu / Math.max(1, s.vm)), `${sparName(M, e.spar)} web`, e.bay, { quad: i });
       const inPlane = s.sx > 0 ? NET * Fu / Math.max(1, s.vm) : Math.min(Fu / Math.max(1, s.vm), Fsu / Math.max(1, Math.abs(s.t))); return note(inPlane, `${e.top ? 'upper' : 'lower'} skin`, e.bay, { quad: i });
     });
     const b = M.rods.map((e, i) => {
       // caps are held by web and skin, so they fail by yielding; stringers can bow between the ribs
-      const s = r.B[i], c = s >= 0 ? NET * Fu : e.kind === 'cap' ? Fy : column(M.mat, e.A, e.L);
-      return note(c / Math.max(1, Math.abs(s)), `${e.top ? 'upper' : 'lower'} ${e.kind === 'cap' ? (e.f < 0.5 ? 'front spar cap' : 'rear spar cap') : 'stringer'}${s < 0 && e.kind !== 'cap' ? ' buckling' : ''}`, e.bay, { rod: i });
+      if (e.kind === 'edge') return Infinity; if (r.bowed && r.bowed[i] < 1) return 1;
+      const s = r.B[i], c = s >= 0 ? NET * Fu : e.kind === 'cap' ? Fy : column(M.mat, e.A, e.L * M.cut);
+      if (e.kind === 'stringer' && s < 0 && (spars || r.bowed)) return c / Math.max(1, -s);
+      return note(c / Math.max(1, Math.abs(s)), `${e.top ? 'upper' : 'lower'} ${e.kind === 'cap' ? `${sparName(M, e.spar)} cap` : `${e.f < M.f[M.front] ? 'nose ' : ''}stringer`}${s < 0 && e.kind !== 'cap' ? ' buckling' : ''}`, e.bay, { rod: i });
     });
     if (r.strut) { const s = r.strut.sigma, m = M.strut.mat, l = M.strut.L / M.strut.rho, fe = Math.PI ** 2 * m.E / (l * l); note((s > 0 ? NET * m.Fu : Math.min(m.Fy, fe)) / Math.max(1, Math.abs(s)), s > 0 ? 'strut in tension' : 'strut buckling', null, { strut: true, y: M.ys[M.strut.st] }); }
     // yield is asked for at limit load, so it counts as 1.5 times its reserve
-    let yk = Infinity; M.quads.forEach((e, i) => { if (e.kind !== 'rib') yk = Math.min(yk, Fy / Math.max(1, r.Q[i].vm)); }); M.rods.forEach((e, i) => { yk = Math.min(yk, Fy / Math.max(1, Math.abs(r.B[i]))); });
+    let yk = Infinity; M.quads.forEach((e, i) => { if (e.bay != null) yk = Math.min(yk, Fy / Math.max(1, r.Q[i].vm)); }); M.rods.forEach((e, i) => { yk = Math.min(yk, Fy / Math.max(1, Math.abs(r.B[i]))); });
     const wr = M.quads.reduce((a, e, i) => (e.kind === 'skin' ? Math.min(a, r.Q[i].wr) : a), Infinity);
     return { quad: q, rod: b, ultimate: best.k, yield: yk, wrinkle: wr, what: best.what, at: best.at, ok: best.k >= 1.5 && yk >= 1 };
   }
@@ -238,7 +274,7 @@
    * Smooth stress and strain for contour pictures. The panels are most exact in their middle, so the values there are
    * carried to the corners in straight lines, along the span and round the section, and over the edges at the ends.
    * Nothing is averaged across the strut fitting, where the stress jumps, nor shear across a spar. Webs bend with
-   * their caps. Returns four values per panel and two per rod: sx, sy, t [Pa]; ex, ey, g; share of the buckling stress of the skin b.
+   * their caps. Returns four values per panel and two per rod: sx, sy, t [Pa]; ex, ey, g; share of the buckling stress of the skin b; for ribs the equivalent stress r.
    */
   function nodal(M, r) {
     const n = M.quads.length, { E, nu } = M.mat, G = E / (2 * (1 + nu)), KEY = ['sx', 'sy', 't', 'ex', 'ey', 'g', 'b'], out = { rod: new Float32Array(2 * M.rods.length) }, mid = {}; KEY.forEach((k) => { out[k] = new Float32Array(4 * n); mid[k] = new Float64Array(n); });
@@ -249,21 +285,24 @@
       for (let i = 0; i < len; i++) for (const d of [-1, 1]) { const j = i + d, k = i - d, open = j < 0 || j >= len || cut(d < 0 ? i : j), back = k < 0 || k >= len || cut(d < 0 ? k : i); a[2 * i + (d > 0 ? 1 : 0)] = !open ? (v(i) * w(j) + v(j) * w(i)) / (w(i) + w(j)) : back ? v(i) : v(i) + (v(i) - v(k)) * w(i) / (w(i) + w(k)); }
       return a;
     };
-    const nb = M.nb, js = M.strut ? M.strut.st : -1, along = (i) => i === js, dy = (i) => M.ys[i + 1] - M.ys[i], row = M.per + 1, S = M.per - 1, spar = [M.m - 1 - M.front, M.m + 1 + M.front];
-    // skin: S strips round the section in every bay, then the two webs (see mesh)
-    const wide = []; for (let k = 0; k < S; k++) { const a = M.nodes[k], b = M.nodes[k + 1]; wide.push(Math.hypot(a[0] - b[0], a[2] - b[2])); }
+    const nb = M.nb, js = M.strut ? M.strut.st : -1, along = (i) => i === js, dy = (i) => M.ys[i + 1] - M.ys[i], nw = M.spars.length, k0 = M.skins[0], S = M.skins[1] - k0, row = S + nw, spar = M.spars.flatMap((j) => [M.U(j) - k0, M.L(j) - k0]);
+    // skin: S strips round the section in every bay, then the webs (see mesh)
+    const wide = []; for (let k = k0; k < k0 + S; k++) { const a = M.nodes[k], b = M.nodes[k + 1]; wide.push(Math.hypot(a[0] - b[0], a[2] - b[2])); }
     KEY.forEach((key) => {
-      const v = mid[key], o = out[key], cut = key === 't' || key === 'g' ? (k) => k === spar[0] || k === spar[1] : () => false, A = new Float64Array(2 * nb * S);
+      const v = mid[key], o = out[key], cut = key === 't' || key === 'g' ? (k) => spar.includes(k) : () => false, A = new Float64Array(2 * nb * S);
       for (let k = 0; k < S; k++) { const a = ends(nb, (i) => v[i * row + k], dy, along); for (let i = 0; i < nb; i++) { A[2 * (i * S + k)] = a[2 * i]; A[2 * (i * S + k) + 1] = a[2 * i + 1]; } }
       for (let i = 0; i < nb; i++) for (let e = 0; e < 2; e++) { const a = ends(S, (k) => A[2 * (i * S + k) + e], (k) => wide[k], cut); for (let k = 0; k < S; k++) { const q = 4 * (i * row + k); o[q + (e ? 1 : 0)] = a[2 * k]; o[q + (e ? 2 : 3)] = a[2 * k + 1]; } }
       for (let q = nb * row * 4; q < 4 * n; q++) o[q] = v[q >> 2];
     });
     const R = M.rods.length / nb; for (let j = 0; j < R; j++) { const a = ends(nb, (i) => r.B[i * R + j], dy, along); for (let i = 0; i < nb; i++) for (let e = 0; e < 2; e++) out.rod[2 * (i * R + j) + e] = a[2 * i + e]; }
-    for (let w = 0; w < 2; w++) {
+    for (let w = 0; w < nw; w++) {
       const web = (i) => i * row + S + w, cap = (i, low) => r.B[i * R + 2 * w + low];
       KEY.forEach((key) => { const h = key === 'sx' ? 0.5 : key === 'ex' ? 0.5 / E : 0; for (let low = 0; low < 2; low++) { const a = ends(nb, (i) => mid[key][web(i)] + (low ? -h : h) * (cap(i, 0) - cap(i, 1)), dy, along); for (let i = 0; i < nb; i++) { const q = 4 * web(i); out[key][q + (low ? 0 : 3)] = a[2 * i]; out[key][q + (low ? 1 : 2)] = a[2 * i + 1]; } } });
     }
     for (let q = 0; q < 4 * n; q++) if (out.b[q] < 0) out.b[q] = 0;
+    // ribs: von Mises stress, averaged where their panels meet
+    const sum = new Float64Array(M.nodes.length), cnt = new Uint8Array(M.nodes.length), rib = (f) => M.quads.forEach((q, i) => { if (q.kind === 'rib') q.n.forEach((k, c) => f(k, i, c)); }); out.r = new Float32Array(4 * n);
+    rib((k, i) => { sum[k] += r.Q[i].vm; cnt[k]++; }); rib((k, i, c) => { out.r[4 * i + c] = sum[k] / cnt[k]; });
     return out;
   }
   /** One number for a state of stress (von Mises), and for the strain that belongs to it: stress over E while the metal is elastic. */
@@ -361,21 +400,22 @@
   }
 
   // ------------------------------------------------------------- the design's wing
-  const DEFAULTS = { stMat: 'al2024', stCap: 250, stSkin: 0.6, stWeb: 0.8, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480 };
+  const DEFAULTS = { stMat: 'al2024', stCap: 250, stSkin: 0.6, stWeb: 0.8, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: FS, stRear: RS, stStrut: 480 };      // stRibs 0: as many as the spacing stRib gives
   const setting = (ac, k) => (ac[k] == null ? DEFAULTS[k] : ac[k]);
 
   /** Geometry and settings of a Wingwright design for mesh(). AF, k: airfoil.js and the section's Kulfan weights. */
   function ofAircraft(ac, geom, AF, k) {
     const D = Math.PI / 180, half = ac.span / 2, d = 1.2 * ac.fusWidth, high = ac.wingMount !== 'low', zW = (high ? 0.5 : -0.4) * d, y0 = 0.45 * ac.fusWidth, dih = Math.tan((ac.dihedralDeg || 0) * D), sw = Math.tan((ac.sweepDeg || 0) * D);
+    const spars = Math.max(1, Math.min(5, Math.round(setting(ac, 'stSpars')))), front = Math.max(0.1, Math.min(0.45, setting(ac, 'stFront'))), rear = Math.max(front + 0.1, Math.min(0.85, setting(ac, 'stRear')));
     const g = { half, y0, chord: (y) => geom.cr * (1 - (1 - ac.taper) * y / half), xq: (y) => ac.xWing + y * sw - (geom.xAcShift || 0), z: (y) => zW + y * dih, twist: (y) => (ac.incidenceDeg + ac.washoutDeg * y / half) * D, upper: (f) => AF.surface(k, f, 1), lower: (f) => AF.surface(k, f, -1) };
     const braced = !!ac.struts && high, ys = 0.47 * half, strut = braced ? { y: ys, foot: [ac.xWing + 0.12, 0.45 * ac.fusWidth, -0.45 * d], A: setting(ac, 'stStrut') } : null;
     // caps follow the bending moment of an elliptic lift: largest at the root, or at the strut
-    const l = (y) => Math.sqrt(Math.max(0, 1 - (y / half) ** 2)), n = 80, hgt = (y) => (g.upper(FS) - g.lower(FS)) * g.chord(y), mo = new Float64Array(n + 1), V = new Float64Array(n + 1);
+    const l = (y) => Math.sqrt(Math.max(0, 1 - (y / half) ** 2)), n = 80, hgt = (y) => (g.upper(front) - g.lower(front)) * g.chord(y), mo = new Float64Array(n + 1), V = new Float64Array(n + 1);
     for (let i = n - 1; i >= 0; i--) { const dy = (half - y0) / n, y = y0 + (i + 0.5) * dy; V[i] = V[i + 1] + l(y) * dy; mo[i] = mo[i + 1] + (V[i] + V[i + 1]) / 2 * dy; }
     if (braced) { const P = mo[0] / (ys - y0); for (let i = 0; i <= n; i++) { const y = y0 + (half - y0) * i / n; if (y < ys) mo[i] -= P * (ys - y); } }
     let top = 0; const A = Array.from(mo, (m, i) => { const v = Math.abs(m) / hgt(y0 + (half - y0) * i / n); top = Math.max(top, v); return v; });
     const capShape = (y) => { const x = Math.max(0, Math.min(n - 1e-6, (y - y0) / (half - y0) * n)), i = Math.floor(x), v = (A[i] + (x - i) * (A[i + 1] - A[i])) / top; return Math.max(0.18, v); };
-    return mesh(g, { mat: setting(ac, 'stMat'), cap: setting(ac, 'stCap'), skin: setting(ac, 'stSkin'), web: setting(ac, 'stWeb'), str: setting(ac, 'stStr'), strA: setting(ac, 'stStrA'), rib: setting(ac, 'stRib'), strut, capShape });
+    return mesh(g, { mat: setting(ac, 'stMat'), spars, front, rear, cap: setting(ac, 'stCap'), skin: setting(ac, 'stSkin'), web: setting(ac, 'stWeb'), str: setting(ac, 'stStr'), strA: setting(ac, 'stStrA'), ribs: setting(ac, 'stRibs'), rib: setting(ac, 'stRib'), strut, capShape });
   }
   /** Fuel in the wing between the fuselage and 55 % of the half span, one side. */
   const fuelOf = (ac, share) => ({ mass: (share == null ? 1 : share) * ac.massFuel / 2, y0: 0.45 * ac.fusWidth, y1: 0.275 * ac.span });
@@ -385,7 +425,7 @@
     const out = []; lat.panels.forEach((p, i) => { const s = lat.strips[p.strip]; if (s.name === 'wing' && s.y > 0) out.push({ x: p.mx, y: s.y, F: q * r.dcp[i] * p.dx * s.w * s.n0[2] }); }); return out;
   }
 
-  const API = { MATERIALS, DEFAULTS, FS, RS, mesh, panel, assemble, cholesky, back, masses, solve, reserves, nodal, equal, shape, modes, flutter, ofAircraft, fuelOf, airLoad, column, wrinkle };
+  const API = { MATERIALS, DEFAULTS, setting, FS, RS, mesh, sparName, panelShape, panel, assemble, cholesky, back, masses, solve, reserves, nodal, equal, shape, modes, flutter, ofAircraft, fuelOf, airLoad, column, wrinkle };
   root.WWStructure = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

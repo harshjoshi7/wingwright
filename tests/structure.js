@@ -37,7 +37,37 @@ near('first bending frequency, beam theory', S.modes(M, { m }, 3)[0].hz, 1.8751 
   const f = S.flutter({ w, M: K, strips }, 1.225, 220, 60); near('Goland wing, flutter speed', f.vf, 137.2, 0.02, 'm/s'); near('Goland wing, flutter frequency', f.wf, 70.7, 0.03, 'rad/s');
 }
 
-// 4. The presets: strong enough for their own flight envelope, free of flutter to 1.2 times dive speed (CS 23.629)
+// 4. Wings the designer lays out: any number of spars and ribs, against beam theory for the sections they really have
+{
+  const box = (o, cant) => S.mesh({ half: L, y0: 0, chord: () => c, xq: () => 0.5, z: () => 0, twist: () => 0, upper: () => 0.05, lower: () => -0.05 }, Object.assign({ mat: 'al2024', cap: 400, skin: 1, web: 1, str: 3, strA: 40, strut: null, capShape: () => 1 }, o));
+  // second moment of area of the first bay, counted from the sheets and bars that carry load along the span
+  const inertia = (M) => { let I = 0; const at = (k) => M.nodes[k]; M.quads.forEach((q) => { if (q.bay !== 0) return; const a = at(q.n[0]), b = at(q.n[3]); I += q.t * Math.hypot(a[0] - b[0], a[2] - b[2]) * (a[2] ** 2 + a[2] * b[2] + b[2] ** 2) / 3; }); M.rods.forEach((r) => { if (r.bay === 0) I += r.A * at(r.n[0])[2] ** 2; }); return I; };
+  for (const [spars, ribs, front, rear] of [[1, 8, 0.3, 0.7], [2, 4, 0.2, 0.6], [3, 7, 0.25, 0.7], [5, 21, 0.15, 0.75]]) {
+    const M = box({ spars, ribs, front, rear }), I = inertia(M), r = S.solve(M, { air: [{ x: 0.5, y: L, F: 1000 }], n: 0 }, { linear: true }), sh = S.shape(M, r.u), bay = Math.round(M.nb / 3), k = M.rods.findIndex((q) => q.kind === 'cap' && q.top && q.bay === bay && q.spar === 0), name = `${spars} ${spars > 1 ? 'spars' : 'spar'}, ${ribs} ribs`;
+    ok(`${name}: as many as asked for, where they were asked for`, M.spars.length === spars && M.ribs.length === ribs && Math.abs(M.f[M.spars[0]] - front) < 1e-9 && Math.abs(M.f[M.m - 1] - rear) < 1e-9);
+    near(`${name}: tip deflection, beam theory`, sh[sh.length - 1].h, 1000 * L ** 3 / 3 / E / I, 0.04, 'm'); near(`${name}: spar cap stress, beam theory`, r.B[k], -1000 * (L - (M.ys[bay] + M.ys[bay + 1]) / 2) * H / I, 0.05, 'Pa');
+  }
+  // the diaphragms between far ribs weigh nothing and hold the shape only: ribs are weighed once each
+  const a = box({ ribs: 4 }), b = box({ ribs: 16 }), wa = S.masses(a).part, wb = S.masses(b).part; near('16 ribs weigh four times as much as 4', wb.ribs / wa.ribs, 4, 1e-9); near('and the skin stays the same', wb.skin, wa.skin, 1e-9, 'kg');
+  // Euler: a slender stringer held at half the distance carries four times the stress. Redshaw: a square panel buckles at a factor of 4, a flat one half as long as wide at 6.25
+  near('stringers between ribs, Euler', S.column(M.mat, 40e-6, 0.4) / S.column(M.mat, 40e-6, 0.8), 4, 1e-6); near('and in numbers: 0.8 m, pin-jointed at a fixity of 2', S.column(M.mat, 40e-6, 0.8), 2 * Math.PI ** 2 * E * 0.36 * 40e-6 / 0.64, 1e-3, 'Pa');
+  const plate = Math.PI ** 2 * E / 12 / (1 - 0.33 ** 2) * (1e-3 / 0.2) ** 2; near('square panel between two ribs, plate theory', S.wrinkle(M.mat, 1e-3, 0.2, 0.2, Infinity), 4 * plate, 0.01, 'Pa'); near('ribs at half the stringer distance', S.wrinkle(M.mat, 1e-3, 0.1, 0.2, Infinity), 6.25 * plate, 0.01, 'Pa');
+}
+
+// 5. A real wing with other layouts: the lift asked for is there at any load, and the breaking load is where the reserve is one
+{
+  const ac = P.trainer4, q = W.analyse(ac), lat = X.lattice(ac, q), lay = (o) => { const w = Object.assign({}, ac, o); return [w, X.structure(w, q)]; };
+  const [, base] = lay({}), [, same] = lay({ stRibs: 15 }); ok('15 ribs or 36 cm between them: the same wing', same.M.ribs.length === base.M.ribs.length && Math.abs(same.mass.total - base.mass.total) < 0.02 * base.mass.total, `${(2 * same.mass.total).toFixed(1)} and ${(2 * base.mass.total).toFixed(1)} kg`);
+  const c12 = X.loadCase(ac, lat, base, q.vn.va, 12); near('12 g: the wing lifts what was asked for', c12.aero.CL * c12.q * ac.area, 12 * ac.mtow * 9.80665, 0.01, 'N');
+  for (const o of [{ stSpars: 1, stRibs: 12 }, { stSpars: 3, stRibs: 9 }, { stRibs: 7 }]) {
+    const [w, st] = lay(o), name = `${o.stSpars || 2} ${o.stSpars === 1 ? 'spar' : 'spars'}, ${o.stRibs} ribs`, b = X.breaking(w, lat, st, q.vn.va, 1, 5), first = X.breaking(w, lat, st, q.vn.va, 1, 4, true);
+    near(`${name}: breaking load agrees with the reserve`, X.loadCase(w, lat, st, q.vn.va, b.n).res.ultimate, 1, 0.03); ok(`${name}: stringers bow no later than the wing breaks`, first.n <= b.n * 1.02, `${first.n.toFixed(1)} and ${b.n.toFixed(1)} g`);
+  }
+  const [w1] = lay({}), sized = [...X.layouts(w1, q, [1], [20])].filter(Boolean).pop(), [w2, st2] = lay(sized.set), up = X.breaking(w2, lat, st2, q.vn.va, 1, 6, true).n, need = 1.5 * Math.max(...X.corners(q).map((k) => k.n));
+  ok('a wing from the comparison carries what the rules ask for, stringers straight', up > 0.98 * need && st2.M.spars.length === 1 && st2.M.ribs.length === 20, `${up.toFixed(2)} g, asked for ${need.toFixed(2)}, ${(2 * st2.mass.total).toFixed(0)} kg`); near('and weighs what the chart says', st2.mass.total, sized.mass, 2e-3, 'kg');
+}
+
+// 6. The presets: strong enough for their own flight envelope, free of flutter to 1.2 times dive speed (CS 23.629)
 for (const [key, ac] of Object.entries(P)) {
   const q = W.analyse(ac), lat = X.lattice(ac, q), st = X.structure(ac, q), e = X.corners(q).map((k) => X.loadCase(ac, lat, st, k.V, 1.5 * k.n)), u = Math.min(...e.map((k) => k.res.ultimate)), y = 1.5 * Math.min(...e.map((k) => k.res.yield)), d = X.dynamics(ac, lat, st, 2 * q.vn.vd), b = X.breaking(ac, lat, st, q.vn.va, 1, 5);
   ok(`${key}: carries 1.5 times every limit load`, u >= 1 && y >= 1, `reserve ${u.toFixed(2)} at that load, both wings ${(2 * st.mass.total).toFixed(0)} kg`);

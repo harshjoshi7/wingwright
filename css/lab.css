@@ -12,7 +12,7 @@
 .lab .fix button[aria-pressed=true] { background: var(--deep); color: #fff; }
 
 .lab:not(.charts) .lab-side { display: none; }
-.lab-side { position: absolute; right: 24px; top: 84px; width: 330px; max-height: calc(100% - 96px - var(--tray, 200px)); overflow: auto; background: linear-gradient(#f4f5ef, #e6e9df); padding: 14px 16px 12px; }
+.lab-side { position: absolute; right: 24px; top: 84px; width: 330px; max-height: calc(100% - 96px - var(--tray, 200px)); overflow: hidden auto; background: linear-gradient(#f4f5ef, #e6e9df); padding: 14px 16px 12px; }
 .lab-side::after { content: ''; position: sticky; bottom: -12px; display: block; height: 22px; margin: 0 -16px -12px; background: linear-gradient(rgb(230 233 223 / 0), #e6e9df 85%); pointer-events: none; } .lab-side figure { position: relative; margin: 0 0 8px; padding: 0; border: 0; background: none; } .lab-side figcaption { font: inherit; font-weight: 600; color: var(--deep); padding: 0; } .lab-chart { display: block; width: 100%; touch-action: pan-y; } .lab-note { font-size: 13px; line-height: 1.35; color: #46513f; }
 .lab-key { display: flex; flex-wrap: wrap; gap: 2px 16px; padding-bottom: 8px !important; font-size: 13.5px; } .lab-key li { display: flex; align-items: center; gap: 7px; } .lab-side i { display: inline-block; flex: none; width: 16px; height: 0; border-top: 3px solid; font-style: normal; }
 .lab-chart text { font-size: 12.5px; fill: #46513f; font-variant-numeric: tabular-nums; } .lab-chart .g { stroke: #d2d6ca; } .lab-chart .g.z { stroke: #8f978a; } .lab-chart .ref { stroke: #46513f; stroke-width: 1.5; stroke-dasharray: 6 4; } .lab-chart .rt { fill: var(--deep); font-weight: 600; }
@@ -20,6 +20,7 @@
 .lab-chart .dot { stroke: #f4f5ef; stroke-width: 2; }
 .lab-chart .l.new { stroke: #c62f1d; } .lab-chart .dot.new { fill: #c62f1d; } .lab-side i.new { border-color: #c62f1d; }
 .lab-chart .l.old { stroke: #1d6fae; } .lab-chart .dot.old { fill: #1d6fae; } .lab-side i.old { border-color: #1d6fae; }
+.lab-chart .dot.here { fill: none; stroke: var(--deep); stroke-width: 2.5; r: 7.5px; } #wing-lay { cursor: pointer; } .wing-lay-t { margin-bottom: 16px !important; }
 .lab-chart .l.third { stroke: #8a6d00; } .lab-chart .dot.third { fill: #8a6d00; } .lab-side i.third { border-color: #8a6d00; }
 .tip { position: absolute; z-index: 3; min-width: 150px; background: var(--deep); color: #fff; padding: 7px 10px 8px; font-size: 13.5px; pointer-events: none; } .tip p { font-weight: 600; } .tip li { display: flex; align-items: center; gap: 8px; } .tip b { margin-left: auto; font-variant-numeric: tabular-nums; } .tip i.old { border-color: #7fb4dc; } .tip i.new { border-color: #ff7a55; } .tip i.third { border-color: #ffd34d; }
 
@@ -60,7 +61,7 @@
 @media (max-width: 900px), (max-height: 620px) { .lab-ck { left: 10px; right: 10px; top: auto; bottom: calc(var(--tray, 214px) + 10px); transform: none; width: auto; min-width: 0; padding: 6px 8px 4px; } .lab.charts .lab-ck { display: none; } }
 .air-tip { min-width: 190px; pointer-events: none !important; } .air-tip li { justify-content: space-between; }
 .lab-ck .see { display: grid; grid-template-columns: repeat(4, 1fr); } .lab-ck .see[hidden] { display: none; } .lab-ck .see button { padding: 0 4px; min-height: 34px; font-size: 14px; line-height: 1.15; }
-.air-tip .now { font-weight: 700; }
+.air-tip .now { font-weight: 700; } .air-tip .do { font-weight: 400; margin-top: 2px; }
 .wing-top { margin: 5px -8px 12px; } .wing-top button { display: grid; grid-template-columns: 1fr auto; align-items: baseline; width: 100%; min-height: 27px; border: 0; border-radius: 9px; background: none; padding: 3px 8px; text-align: left; color: var(--deep); font-size: 14px; line-height: 1.45; }
 .wing-top button + button { background: linear-gradient(rgb(31 42 27 / .14), rgb(31 42 27 / .14)) 8px 0 / calc(100% - 16px) 1px no-repeat; } .wing-top button:is(:hover, :focus-visible):not([aria-pressed=true]) { background: rgb(255 255 255 / .6); } .wing-top button[aria-pressed=true][data-see] { background: #fff; padding: 6px 8px; } .wing-top b { font-weight: 600; font-variant-numeric: tabular-nums; } .wing-top small { display: none; grid-column: 1 / -1; font-size: 13px; color: #46513f; } .wing-top [aria-pressed=true] :is(span, b) { font-weight: 700; } .wing-top [aria-pressed=true] small { display: block; }
 .wing-top [aria-pressed=true] + button:not(:hover) { background: none; }

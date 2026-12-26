@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226b';
+import { createScene } from './scene3d.js?v=20261226d';
 
 (function () {
   'use strict';
@@ -100,6 +100,8 @@ import { createScene } from './scene3d.js?v=20261226b';
     { k: 'stSkin', label: 'Wing structure: skin thickness', unit: 'mm', min: 0.3, max: 6 }, { k: 'stWeb', label: 'Wing structure: spar web thickness', unit: 'mm', min: 0.3, max: 8 },
     { k: 'stCap', label: 'Wing structure: front spar cap area', unit: 'mm²', min: 20, max: 8000 }, { k: 'stStr', label: 'Wing structure: stringers a side', unit: '', min: 0, max: 12 },
     { k: 'stStrA', label: 'Wing structure: stringer area', unit: 'mm²', min: 0, max: 400 }, { k: 'stRib', label: 'Wing structure: rib spacing', unit: 'm', min: 0.1, max: 2 },
+    { k: 'stSpars', label: 'Wing structure: spars', unit: '', min: 1, max: 5 }, { k: 'stRibs', label: 'Wing structure: ribs a side (0: from their spacing)', unit: '', min: 0, max: 40 },
+    { k: 'stFront', label: 'Wing structure: front spar', unit: '% chord', min: 10, max: 45, scale: 0.01 }, { k: 'stRear', label: 'Wing structure: rear spar', unit: '% chord', min: 50, max: 80, scale: 0.01 },
     { k: 'stStrut', label: 'Wing structure: strut area', unit: 'mm²', min: 50, max: 6000 }, { k: 'stK', label: 'Wing structure: mass over the original', unit: '', min: 0.2, max: 8 },
   ];
 

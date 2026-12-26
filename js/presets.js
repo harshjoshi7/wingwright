@@ -45,7 +45,7 @@
       dihedralDeg: 1.73, tailIncDeg: -1.8, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
-      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 184, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 184, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
     },
     trainer2: {
       name: 'Two-seat high-wing trainer (C152-class)',
@@ -64,7 +64,7 @@
       dihedralDeg: 1.0, tailIncDeg: -2.0, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2000, cruiseTAS: 52, fieldElev: 0,
-      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 60, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 60, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
     },
     motorglider: {
       name: 'Touring motor-glider (illustrative)',
@@ -83,7 +83,7 @@
       dihedralDeg: 4.0, tailIncDeg: -1.5, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
-      stMat: 'carbon', stSkin: 0.5, stWeb: 0.57, stCap: 3724, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'carbon', stSkin: 0.5, stWeb: 0.57, stCap: 3724, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
     },
     tourer: {
       name: 'Fast retractable tourer (illustrative)',
@@ -102,7 +102,7 @@
       dihedralDeg: 6.0, tailIncDeg: -1.7, elevChord: 0.4, ailChord: 0.26, ailIn: 0.54, rudChord: 0.4, elevMax: 28, ailMax: 20, rudMax: 16,
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
-      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 875, stStr: 5, stStrA: 40, stRib: 0.35, stStrut: 480,
+      stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 875, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
     },
   };
   // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).
