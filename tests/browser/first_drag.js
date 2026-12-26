@@ -31,10 +31,14 @@ async function check(browser, base, s, [width, height]) {
   const ctx = await browser.newContext({ viewport: { width, height } }), p = await ctx.newPage(), errors = [], label = `${s.name}, ${width} x ${height}`;
   p.on('pageerror', (e) => errors.push(e.message));
   try {
-    await p.addInitScript((m) => Object.entries(m).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))), s.memory);
-    await p.goto(base + (s.query || ''));
+    await p.addInitScript((m) => {
+      Object.entries(m).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v)));
+      // the picture itself is not needed, and drawing it without a graphics card takes most of the time
+      for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {};
+    }, s.memory);
+    await p.goto(base + (s.query || ''), { waitUntil: 'domcontentloaded', timeout: 60000 });
     await p.waitForFunction(() => window.WWHangar && window.WWLab && document.body.classList.contains('loaded'), null, { timeout: 60000 });
-    await p.evaluate(() => { WWHangar.view.renderer.render = () => {}; });   // the picture itself is not needed and slow without a graphics card
+    await p.evaluate(() => { WWHangar.view.controls.enableDamping = false; });   // no coasting: each drag shows its whole effect at once and none carries over into the next
     if (s.click) await p.click(s.click);
     if (s.lab) await p.waitForFunction((k) => WWLab.station === k, s.lab);
     await p.waitForTimeout(1500);
@@ -49,8 +53,9 @@ async function check(browser, base, s, [width, height]) {
     // the airfoil station has no aircraft: there a drag up or down tilts the airfoil
     const [dx, dy, least, what] = s.lab === 'foil' ? [0, 30, 0.5, 'tilt the airfoil'] : [50, 0, 0.05, 'turn the aircraft'], pts = s.lab === 'foil' ? at.slice(0, 1) : at, still = [];
     for (const [x, y] of pts) {
-      const a = await state(); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up(); await p.waitForTimeout(60);
-      if (Math.abs(await state() - a) < least) still.push(`${Math.round(x)},${Math.round(y)}`);
+      const a = await state(); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up();
+      let moved = false; for (let i = 0; i < 20 && !moved; i++) { moved = Math.abs(await state() - a) >= least; if (!moved) await p.waitForTimeout(50); }
+      if (!moved) still.push(`${Math.round(x)},${Math.round(y)}`);
     }
     say(pts.length && !still.length, `${label}: ${pts.length - still.length} of ${pts.length} drags ${what}${still.length ? ', not from ' + still.join(' ') : ''}`);
     if (errors.length) say(false, `${label}: ${errors[0]}`);
