@@ -4,7 +4,7 @@
  * loads as arrows, each test up to the break, sizing, and layouts compared by weight.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226f';
+import * as Ink from './contour.js?v=20261226h';
 
 const KT = 0.514444, G0 = 9.80665, rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), METAL = [0.75, 0.77, 0.72], STOUT = rgb(0xd9b44a), SHEET = [0.62, 0.65, 0.58], HOLD = rgb(0x1b211a);
 const RAMP = Array.from({ length: 10 }, (_, i) => Ink.heat((i + 0.5) / 10).map((v) => v / 255));
@@ -26,8 +26,10 @@ export function createBody(ctx) {
   // --------------------------------------------------------------- numbers
   /** Everything the loads on the body depend on, apart from the body itself. */
   const outside = () => { const c = Object.assign({}, App.current); Object.keys(c).forEach((k) => { if (/^bd/.test(k)) delete c[k]; }); return JSON.stringify(c); };
+  /** The air loads follow the weight of the body too, but not while a slider is being dragged: they take longer than a frame. */
+  let drag = false;
   function work() {
-    const ac = App.current, r = App.result, k = outside(); if (!air || air.key !== k) { air = A.bodyLoads(ac, r); air.key = k; wingAt = null; guessWing(); }
+    const ac = App.current, r = App.result, k = outside(), m = ac.bdMass || 0, moved = !air || air.key !== k; if (moved || (air.mass !== m && !drag)) { air = Object.assign(A.bodyLoads(ac, r), { key: k, mass: m }); if (moved) { wingAt = null; guessWing(); } }
     B = F.ofAircraft(ac, r, Object.assign({ geo }, air)); geo = B.g; ends = {}; F.cases(B).forEach((c) => { ends[c] = F.breaking(B, c); }); tops = {};
     if (x.drop == null) x.drop = F.required(B, 'drop').limit; if (B.press) { if (!x.pump) x.pump = B.press; } else x.pump = null; within(); look();
   }
@@ -203,11 +205,15 @@ export function createBody(ctx) {
     else if (e < up1 + hang + fall + hit) { const s = Math.sin(Math.PI * (e - up1 - hang - fall) / hit); lift(0, 0.75 * B.gear.travel * s); if (last && s > 0.95) { crack(); return; } show(s); } else if (last) { crack(); return; } else { lift(0, 0); G.i++; G.t = t; }
     function show(s) { x.drop = Math.max(0.02, s) * F.gearLoad(B.gear, v); look(); paint(); readout(true); }
   }
-  async function sizeIt() {
-    if (sizing) { sizing = false; return; } sizing = true; const my = ++token; mend(); readout(); let step; const it = F.size(App.current, App.result, air), old = B.mass.total;
-    for (;;) { const t = performance.now(); do step = it.next(); while (!step.done && performance.now() - t < 25); if (step.done) break; $('body-size').textContent = step.value.best ? `Best so far ${nf(step.value.best.mass)} kg` : 'Trying sizes'; await wait(); if (!on || !sizing || my !== token) { sizing = false; readout(); return; } }
-    sizing = false; const best = step.value; if (!best) { ctx.toast('No body in the workshop carries these loads. Add frames or stringers, or change the material.'); readout(); return; }
-    edit(best.set, false, true); const now = B.mass.total; ctx.toast(Math.abs(now - old) < 0.5 ? `These are already the lightest sizes for this layout: ${nf(now)} kg.` : `Lightest sizes for ${value('bdStr')} stringers and ${B.g.frames.length} frames: ${nf(now)} kg (was ${nf(old)} kg).`);
+  async function sizeIt(quiet) {
+    if (sizing) { sizing = false; return; } const my = ++token, old = B.mass.total, stop = () => { sizing = false; readout(); }; mend();
+    // the body's own weight changes the loads a little: size it again if it no longer holds them
+    for (let round = 0; round < 3 && (!round || short()); round++) {
+      const it = F.size(App.current, App.result, air); let step; sizing = true; readout();
+      for (;;) { const t = performance.now(); do step = it.next(); while (!step.done && performance.now() - t < 25); if (step.done) break; $('body-size').textContent = step.value.best ? `Best so far ${nf(step.value.best.mass)} kg` : 'Trying sizes'; await wait(); if (!on || !sizing || my !== token) { stop(); return; } }
+      stop(); if (!step.value) { ctx.toast('No body in the workshop carries these loads. Add frames or stringers, or change the material.'); return; } edit(step.value.set, false, true);
+    }
+    mend(); const now = B.mass.total; if (quiet !== true) ctx.toast(Math.abs(now - old) < 0.5 ? `These are already the lightest sizes for this layout: ${nf(now)} kg.` : `Lightest sizes for ${value('bdStr')} stringers and ${B.g.frames.length} frames: ${nf(now)} kg (was ${nf(old)} kg).`);
   }
   const studyKey = () => outside() + value('bdMat') + value('bdPress') + value('bdGear');
   /** Weighs the lightest body that carries the loads for a few numbers of stringers, with few and many frames. */
@@ -221,9 +227,10 @@ export function createBody(ctx) {
     ctx.plot(el, { title: 'Weight of the body against the number of frames, for three numbers of stringers', x: { min: 7, max: 34, n: 6, d: 0, unit: ' frames', name: 'With' }, y: { min: lo, max: hi, n: 4, d: 0, f: (q) => `${nf(q)} kg`, name: 'Weight' }, series: TRY.str.map((n, i) => ({ name: `${n} stringers`, cls: LINES[i], pts: ok.filter((q) => q.str === n).map((q) => [q.frames, q.mass]) })), dots: dots.map((q) => ({ x: q.frames, y: q.mass, cls: LINES[TRY.str.indexOf(q.str)] })).concat({ x: here.x, y: here.y, cls: 'here' }) });
     $('body-lay-t').textContent = study.run ? `Sized ${study.list.length} of ${study.total} bodies.` : best ? `Lightest of these: ${best.str} stringers and ${best.frames} frames, ${nf(low)} kg. Your body, the ring, weighs ${nf(here.y)} kg. Click a point to build that body.` : 'No body in this material carries the loads.';
   }
-  function take(e) { const el = $('body-lay'), box = el.getBoundingClientRect(), px = (e.clientX - box.left) * el.viewBox.baseVal.width / box.width, py = (e.clientY - box.top) * el.viewBox.baseVal.height / box.height; let best = null, d = 26; el.querySelectorAll('.dot').forEach((c, i) => { const q = el.dots[i], r = Math.hypot(c.cx.baseVal.value - px, c.cy.baseVal.value - py); if (q && r < d) { d = r; best = q; } }); if (!best) return; edit(best.set, false); ctx.toast(`Built with ${best.str} stringers and ${best.frames} frames: ${nf(best.mass)} kg.`); }
+  function take(e) { const el = $('body-lay'), box = el.getBoundingClientRect(), px = (e.clientX - box.left) * el.viewBox.baseVal.width / box.width, py = (e.clientY - box.top) * el.viewBox.baseVal.height / box.height; let best = null, d = 26; el.querySelectorAll('.dot').forEach((c, i) => { const q = el.dots[i], r = Math.hypot(c.cx.baseVal.value - px, c.cy.baseVal.value - py); if (q && r < d) { d = r; best = q; } }); if (!best) return; edit(best.set, false); if (short()) sizeIt(true); ctx.toast(`Built with ${best.str} stringers and ${best.frames} frames: ${nf(best.mass)} kg.`); }
   /** One change to the body, with the mass it brings. A change of its parts is shown from the inside. */
-  function edit(set, live, stay) { broken = null; lift(0, 0); if (!stay && skin && Object.keys(set).some((k) => LAYOUT.includes(k))) { skin = false; if (what === 'buckle') what = 'stress'; toggles(); } App.set(Object.assign({ bdMass: extra(set) }, set), live); }
+  function edit(set, live, stay) { broken = null; lift(0, 0); if (!stay && skin && Object.keys(set).some((k) => LAYOUT.includes(k))) { skin = false; if (what === 'buckle') what = 'stress'; toggles(); } drag = !!live; App.set(Object.assign({ bdMass: extra(set) }, set), live); drag = false; }
+  const short = () => Object.keys(ends).some((c) => ends[c].x < F.required(B, c).ultimate);
   function tick(t) {
     if (!on) return; raf = requestAnimationFrame(tick); clock = t / 1000; mark();
     if (going && test === 'drop') dropping(t); else if (going) { const e = (t - going.t) / 1000, s = Math.min(1, e / 3.2), top = end().x; x[test] = going.from + (top - going.from) * s * (0.6 + 0.4 * s); if (s >= 1) { crack(); return; } look(); paint(); const near = x[test] / top; if (near > 0.8) { const a = 0.012 * (near - 0.8) * 5; grp.position.set(a * Math.sin(clock * 83) * 0.5, a * Math.sin(clock * 90), 0); } readout(true); }
@@ -236,7 +243,7 @@ export function createBody(ctx) {
     b1.textContent = none() ? 'Fit a pressure cabin' : broken ? 'Build it again' : going ? TESTS[test].busy : TESTS[test].go; b1.disabled = !!going; if (!sizing) b2.textContent = 'Size it'; b3.textContent = study && study.run ? 'Stop comparing' : 'Compare layouts';
     if (none()) { ctx.tag.classList.remove('grounded'); ctx.read.innerHTML = `<h2>No pressure cabin</h2><p class="t-second">The air in this cabin is as thin as the air outside, as in most light aircraft. Fit a pressure cabin to see what it asks of the body.</p>${ctx.rows([mass])}`; dials(); peaks(); return; }
     const e = end(), q = F.required(B, test), v = load(), share = Math.min(1, v / e.x), fails = Object.keys(ends).filter((c) => ends[c].x < 0.995 * F.required(B, c).ultimate), weak = fails.includes(test), other = fails.find((c) => c !== test), limit = test === 'pump' ? B.press : q.limit, tall = Math.max(e.x, q.ultimate) * 1.05; ctx.tag.classList.toggle('grounded', !!broken || (weak && !going));
-    const spot = `${nf(e.at.z, 1)} m from the nose`, L = sol.load, head = { pull: `Pulling ${named(v)}`, drop: `Landing at ${named(v)}`, pump: `${named(v)} in the cabin` }[test], place = { pull: `${nf(App.result.vn.va / KT)} kt, ${nf(B.W / G0)} kg, ${F.MOMENTS[sol.moment] || ''}`, drop: `${nf(B.W / G0)} kg, the wing still lifts two thirds`, pump: test === 'pump' && `Feels like 2,400 m up to a height of ${nf(Math.round(F.heightFor(B.press, 2400) / 100) * 100)} m` }[test];
+    const spot = `${nf(e.at.z, 1)} m from the nose`, L = sol.load, head = { pull: `Pulling ${named(v)}`, drop: `Landing at ${named(v)}`, pump: `${named(v)} in the cabin` }[test], place = { pull: `${nf(App.result.vn.va / KT)} kt, ${nf(B.W / G0)} kg, ${B.press && L ? `${nf(L.p / 1e3)} kPa inside, ` : ''}${F.MOMENTS[sol.moment] || ''}`, drop: `${nf(B.W / G0)} kg, the wing still lifts two thirds`, pump: test === 'pump' && `Feels like 2,400 m up to a height of ${nf(Math.round(F.heightFor(B.press, 2400) / 100) * 100)} m` }[test];
     ctx.read.innerHTML = `<h2>${broken ? `${test === 'pump' ? 'Burst' : 'Broke'} at ${named(broken.x)}` : head}</h2><p class="t-place">${place}</p>` + (broken ? `<p class="t-fault">First to go: ${e.what}, ${spot}. The rules ask for ${named(q.ultimate)}.</p>` : weak && !going ? `<p class="t-fault">Too weak. It breaks at ${named(e.x)}; the rules ask for ${named(q.ultimate)}.</p>` : other && !going ? `<p class="t-fault">Fine here, but too weak for the test “${TESTS[other].tab}”.</p>` : '') +
       `<div class="t-score"><span>Share of the breaking load</span><strong>${nf(100 * share)}<small> %</small></strong><div class="bar"><i style="width:${Math.min(100, 100 * v / tall)}%"></i>${[[limit, 'Highest load in service'], [q.ultimate, 'Load the rules ask for']].map(([z, t]) => `<b class="tick flat" title="${t}" style="left:${100 * z / tall}%"></b>`).join('')}</div></div>` +
       ctx.rows([['In service', amount(limit), unit[test]], ['Rules ask for', amount(q.ultimate), unit[test]], ['Breaks at', amount(e.x), unit[test]], ...(test === 'pull' ? [['Wing breaks at', wingAt ? nf(wingAt, 1) : '…', 'g']] : []), ['Weakest part', e.what],

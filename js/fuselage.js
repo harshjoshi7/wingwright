@@ -332,7 +332,11 @@
   function load(B, c, x, m) {
     if (c === 'pump') return { P: [], p: x, zone: B.zone, hold: B.hold, arrows: [] };
     const C = B.cargo, P = [], pl = B.pl; let n, al = 0, tail = 0, share = 0;
-    if (c === 'pull') { share = x / B.vn.nPos; al = (m === 'start' ? 1 : m === 'stop' ? -1 : 0) * B.pitch * share; n = m === 'start' ? share : x; tail = share * (B.tail[0] + B.tail[1] * (m === 'start' ? 1 : B.vn.nPos)) - B.Iyy * al / (pl.tail - C.x); }
+    if (c === 'pull') {
+      // up to the limit as in flight: the pull starts from 1 g and turns the aircraft the faster the harder it is; beyond it all loads grow together
+      const L = B.vn.nPos, over = x > L || L <= 1.5, turn = over ? x / L : Math.max(0, x * (x - 1.5)) / (L * (L - 1.5)), g = Math.min(1, x); share = x / L;
+      al = (m === 'start' ? 1 : m === 'stop' ? -1 : 0) * B.pitch * turn; n = m !== 'start' ? x : over ? share : g; tail = (over ? share * (B.tail[0] + B.tail[1] * (m === 'start' ? 1 : L)) : B.tail[0] + B.tail[1] * n) - B.Iyy * al / (pl.tail - C.x);
+    }
     else { const G = B.gear, V = x * B.W; n = x + G.lift; al = -(V * (pl.gear - C.x) + 0.25 * V * pl.h) / B.Iyy; }
     const at = (z) => n - al * (z - C.x) / G0, put = (m0, z, name) => P.push({ z, F: -m0 * G0 * at(z), name });
     B.shell.forEach((m0, i) => put(m0, B.g.st[i].z)); C.list.forEach((i) => { if (!i.half) put(i.m, i.z, i.name); else for (let k = 0; k < 8; k++) put(i.m / 8, i.z + i.half * ((k + 0.5) / 4 - 1), i.name); });
@@ -344,7 +348,7 @@
   /** The case at x: for the pull-up the worst of its three moments. */
   function run(B, c, x, m) {
     if (c !== 'pull' || m) { const s = solve(B, load(B, c, x, m)); s.moment = m; s.x = x; return s; }
-    return Object.keys(MOMENTS).map((k) => run(B, c, x, k)).reduce((a, b) => (b.k < a.k ? b : a));
+    return ['hold', 'start', 'stop'].map((k) => run(B, c, x, k)).reduce((a, b) => (b.k < a.k ? b : a));
   }
   /** The load at which the first part fails, in the measure of the case, with what fails and where. */
   function breaking(B, c, m) {
