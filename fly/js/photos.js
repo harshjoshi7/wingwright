@@ -14,12 +14,12 @@ function cover(p, W, H, [left, top, w, h], X, Y) {                // X, Y: where
   }
 }
 // Every source has its own colours, mostly paler than the simulator's own picture of the land. look brings them together, with numbers from comparing both over 1600 km2 around each airport:
-// curve: [power, factor] of the brightness, red and blue: [factor, shift in dark places] of green minus red and green minus blue.
+// curve: [power, factor] of the brightness, red and blue: [factor, shift in dark places, cast that grey things have in the photo] of green minus red and green minus blue.
 const curves = new Map(), curve = ([power, factor]) => { const k = power + "/" + factor; if (!curves.has(k)) curves.set(k, Float32Array.from({ length: 766 }, (_, i) => 255 * factor * (i / 765) ** power)); return curves.get(k); };
 function match(p, look) {
-  const Y = curve(look.curve), [r1, r0] = look.red, [b1, b0] = look.blue;
+  const Y = curve(look.curve), [r1, r0, r2 = 0] = look.red, [b1, b0, b2 = 0] = look.blue;
   for (let i = 0; i < p.length; i += 4) {
-    const r = p[i], g = p[i + 1], b = p[i + 2], sum = r + g + b, shift = 1 - sum / 765, red = r1 * (g - r) + r0 * shift, blue = b1 * (g - b) + b0 * shift, G = Y[sum] + (red + blue) / 3;
+    const r = p[i], g = p[i + 1], b = p[i + 2], sum = r + g + b, shift = 1 - sum / 765, red = r1 * (g - r - r2) + r0 * shift, blue = b1 * (g - b - b2) + b0 * shift, G = Y[sum] + (red + blue) / 3;
     p[i] = G - red; p[i + 1] = G; p[i + 2] = G - blue;            // the array itself keeps them between 0 and 255
   }
 }
