@@ -47,6 +47,7 @@ export async function buildCraft(s) {
   parts.legs = c.legs.map((list, i) => { const [x, z] = spots[i], g = group(list, x, 0, z), r = s.gear[i].r; g.position.set(r[1], Lo.cgY - r[2] - Lo.groundY, a.xCG - r[0]); g.userData.rest = g.position.y; return g; });
   parts.gear = new THREE.Group(); body.add(parts.gear); parts.legs.forEach(l => parts.gear.add(l));
 
+  root.userData.stop = () => { disc.material.opacity = 0; c.prop.children[1].visible = c.prop.children[2].visible = true; };      // the engine stands still at once: a crash
   /** Controls [rad], engine power 0 to 1, wheels on the ground. */
   parts.move = (ctrl, throttle, dt, contacts, gearUp, turning) => {
     movers.elevL.userData.turn(ctrl.de); movers.elevR.userData.turn(ctrl.de);     // positive: trailing edge down

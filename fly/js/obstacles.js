@@ -5,6 +5,12 @@ const CELL = 64, key = (i, j) => (i + 32768) * 65536 + j + 32768, sq = v => v * 
 /** Shape of a small building: [walls, roof rise] for its depth, height and type (scenery.js draws the same). */
 export const roof = (d, h, pitched) => { const rise = pitched ? Math.min(d * 0.42, 5) : 0; return [h - rise * 0.6, rise]; };
 
+/** How high a building is over a point [north, east]; 0 beside it. */
+function tall(o, N, E) {
+  if (o.pts) { let inside = false; for (let i = 0, j = o.pts.length - 1; i < o.pts.length; j = i++) { const [xi, yi] = o.pts[i], [xj, yj] = o.pts[j]; if (yi > N !== yj > N && E < (xj - xi) * (N - yi) / (yj - yi) + xi) inside = !inside; } return inside ? o.wall : 0; }
+  const dE = E - o.E, dN = N - o.N, z = Math.abs(o.s * dE - o.c * dN); return Math.abs(o.c * dE + o.s * dN) < o.a && z < o.b ? o.wall + o.rise * (1 - z / o.b) : 0;
+}
+
 export class Obstacles {
   /** ground(N, E): height of the terrain [m]. trees(i, j): the trees of a 256 m square, 9 numbers each (scenery.js), or null. */
   constructor(ground, trees = null) { this.ground = ground; this.trees = trees; this.items = []; this.grid = new Map(); this.near = []; this.at = null; }
@@ -22,30 +28,33 @@ export class Obstacles {
     put(0, 0, 4, 38, 0, 5.7); put(0, 0.5, 34, 9, 2, 4.6); put(0, 16, 0.6, 6.5, 4, 11.6);
   }
 
-  /** What lies within reach of a point, kept until the aircraft has moved on. */
+  /** What lies within reach of a point, kept until the aircraft has moved on. within() only looks it up. */
   around(N, E, R) {
     if (this.at && Math.hypot(N - this.at[0], E - this.at[1]) < 12) return this.near;
-    this.at = [N, E]; const r = R + 14, seen = new Set(), out = [];
+    this.at = [N, E]; const out = this.within(N, E, R + 14); this.top = out.reduce((m, o) => Math.max(m, o.base + o.wall + o.rise), -1e9); return this.near = out;
+  }
+  within(N, E, r) {
+    const seen = new Set(), out = [];
     for (let i = Math.floor((E - r) / CELL); i <= Math.floor((E + r) / CELL); i++) for (let j = Math.floor((N - r) / CELL); j <= Math.floor((N + r) / CELL); j++) for (const k of this.grid.get(key(i, j)) || []) {
       if (seen.has(k)) continue; seen.add(k); const o = this.items[k]; o.base ??= this.ground(o.N, o.E); out.push(o);
     }
     if (this.trees) for (let i = Math.floor((E - r) / 256); i <= Math.floor((E + r) / 256); i++) for (let j = Math.floor((N - r) / 256); j <= Math.floor((N + r) / 256); j++) {
       const t = this.trees(i, j) || [];
-      for (let k = 0; k < t.length; k += 9) { const tE = t[k], tN = -t[k + 2]; if (sq(tE - E) + sq(tN - N) < r * r) out.push({ E: tE, N: tN, base: this.ground(tN, tE), wall: t[k + 3], rise: 0, cone: t[k + 8] === 0, tree: true, what: "tree" }); }
+      for (let k = 0; k < t.length; k += 9) { const tE = t[k], tN = -t[k + 2]; if (sq(tE - E) + sq(tN - N) < r * r) out.push({ E: tE, N: tN, base: this.ground(tN, tE), wall: t[k + 3], rise: 0, cone: t[k + 8] === 0, tree: true, what: "tree", from: t, k }); }
     }
-    this.top = out.reduce((m, o) => Math.max(m, o.base + o.wall + o.rise), -1e9); return this.near = out;
+    return out;
   }
-  /** The obstacle a point [north, east, height] is inside of, or null. Call around() first. */
-  hit(N, E, h) {
-    for (const o of this.near) {
+  /** The obstacle a point [north, east, height] is inside of, or null. Without a list from within(), call around() first. */
+  hit(N, E, h, list = this.near) {
+    for (const o of list) {
       const up = h - o.base; if (up > o.wall + o.rise || up < (o.low ?? -1)) continue; const dE = E - o.E, dN = N - o.N;
       if (o.tree) { const f = up / o.wall, r = o.wall * (o.cone ? 0.22 * (1 - f) : f < 0.2 ? 0.05 : 0.27 * Math.sqrt(Math.max(0, 1 - sq((f - 0.55) / 0.45)))); if (dE * dE + dN * dN < r * r) return o; continue; }     // the trunk and the denser part of the crown
-      if (o.pts) { let inside = false; for (let i = 0, j = o.pts.length - 1; i < o.pts.length; j = i++) { const [xi, yi] = o.pts[i], [xj, yj] = o.pts[j]; if (yi > N !== yj > N && E < (xj - xi) * (N - yi) / (yj - yi) + xi) inside = !inside; } if (inside) return o; continue; }
-      const x = o.c * dE + o.s * dN, z = o.s * dE - o.c * dN;
-      if (Math.abs(x) < o.a && Math.abs(z) < o.b && up < o.wall + o.rise * (1 - Math.abs(z) / o.b)) return o;
+      const t = tall(o, N, E); if (t > 0 && up < t) return o;
     }
     return null;
   }
+  /** Height of the roof above a point [north, east], however high one is, or null where no building stands. */
+  roof(N, E, list) { let top = null; for (const o of list) { if (o.tree) continue; const t = tall(o, N, E); if (t > 0) top = Math.max(top ?? -1e9, o.base + t); } return top; }
 }
 
 /** Reads scenery/<airport>/buildings.bin (unzipped) into obstacles. most: how many small buildings are drawn, corners: how many corners of true outlines. look: share of pitched roofs. */
