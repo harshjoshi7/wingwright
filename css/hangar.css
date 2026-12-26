@@ -133,3 +133,11 @@ body.hangar { height: 100dvh; overflow: hidden; background: var(--sky); font-fam
 }
 @media (prefers-reduced-motion: reduce) { .play *, .hangar .topbar { transition: none !important; animation: none !important; } }
 @media print { .play { display: none !important; } }
+
+/* a small window that is wider than tall, and a phone held sideways: the card stands at the side */
+@media (min-width: 640px) and (max-width: 900px) and (orientation: landscape), (min-width: 640px) and (max-height: 620px) {
+  .tag-card { right: auto; width: 250px; max-height: calc(100% - 180px); overflow-y: auto; } .t-score { column-gap: 8px; font-size: 13.5px; }
+}
+@media (min-width: 640px) and (max-height: 480px) {
+  .topbar { height: 50px; } .tag-card { top: 52px; max-height: calc(100% - 140px); } .hint-line { display: none; } .side { bottom: 88px; } .smoking .side { bottom: auto; top: 54px; flex-direction: row; }
+}

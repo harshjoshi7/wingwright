@@ -4,7 +4,7 @@
  * vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225j';
+import * as Ink from './contour.js?v=20261226a';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -133,7 +133,7 @@ export function createWing(ctx) {
   /** Keeps the flag on the highest value while the camera moves. */
   function mark() {
     flag.hidden = !on || !grp || view !== 'load' || !!broken || !!pulling || !peak || !peak.at || Math.abs(peak.v) < 0.05 || !tip.hidden; if (flag.hidden) return; const cv = canvas(), p = grp.localToWorld(at3.fromArray(peak.at)).project(ctx.view.camera), w = cv.clientWidth, h = cv.clientHeight; if (p.z > 1) { flag.hidden = true; return; }
-    const text = `Highest: ${say(what, peak.v)}`; if (flag.dataset.text !== text + peak.name) { flag.dataset.text = text + peak.name; flag.innerHTML = `<p><b>${text}</b>${peak.name}</p>`; } flag.style.transform = `translate(${((p.x + 1) / 2 * w).toFixed(1)}px, ${((1 - p.y) / 2 * h).toFixed(1)}px)`;
+    const text = `Highest: ${say(what, peak.v)}`; if (flag.dataset.text !== text + peak.name) { flag.dataset.text = text + peak.name; flag.innerHTML = `<p><b>${text}</b>${peak.name}</p>`; } const y = (1 - p.y) / 2 * h; flag.style.transform = `translate(${((p.x + 1) / 2 * w).toFixed(1)}px, ${y.toFixed(1)}px)`; const key = ctx.key.getBoundingClientRect(), top = canvas().getBoundingClientRect().top + y; flag.classList.toggle('low', key.width > 0 && top > key.bottom && top - 84 < key.bottom);
   }
   const at3 = new THREE.Vector3(), ray = new THREE.Raycaster(), spot = new THREE.Vector2();
   function probe(e) {

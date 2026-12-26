@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261225j';
-import { createSmoke } from './smoke.js?v=20261225j';
-import { createFraming } from './framing.js?v=20261225j';
+import { createWorld } from './world.js?v=20261226a';
+import { createSmoke } from './smoke.js?v=20261226a';
+import { createFraming } from './framing.js?v=20261226a';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -117,7 +117,7 @@ function start() {
     const n = Object.values(won).reduce((s, w) => s + w.medal, 0); $('tally').textContent = n ? `${n} of ${J.JOBS.length * 3} medal points won` : 'Six customers, three medals each';
   }
   function openBoard() { if (runNow) return; drawBoard(); $('board').hidden = false; body.classList.add('board-open'); const f = $('cards').querySelector('button'); if (f) f.focus({ preventScroll: true }); }
-  function closeBoard() { $('board').hidden = true; body.classList.remove('board-open'); store.set('ww-seen', 1); }
+  function closeBoard() { $('board').hidden = true; body.classList.remove('board-open'); store.set('ww-seen', 1); eye.again(); }   // the panels are back, so the free part of the window is smaller
   // ----------------------------------------------------------- start screen
   let homeOn = false;
   function openHome() { if (runNow) return; if (lab || body.classList.contains('bench')) mode('hangar'); stopSmoke(); stopControls(); bare(false); closeBoard(); homeOn = true; $('home').hidden = false; body.classList.add('home-open'); lookAt('home'); }

@@ -23,9 +23,9 @@ export function createFraming(view, world, stageEl, calm) {
 
   /** The largest part of the stage that no panel covers, in pixels. */
   function free() {
-    const s = stageEl.getBoundingClientRect(), W = s.width, H = s.height, r = { l: 0, t: 0, r: W, b: H }, phone = W <= 900;
+    const s = stageEl.getBoundingClientRect(), W = s.width, H = s.height, r = { l: 0, t: 0, r: W, b: H }, upright = W <= 900 && H > 480;
     document.querySelectorAll(PANELS).forEach((el) => {
-      if (phone && el.classList.contains('side')) return;
+      if (upright && el.classList.contains('side')) return;
       const q = el.getBoundingClientRect(), style = getComputedStyle(el); if (q.width < 8 || q.height < 8 || style.visibility === 'hidden' || q.right <= s.left || q.left >= s.right || q.bottom <= s.top || q.top >= s.bottom) return;
       const l = q.left - s.left, t = q.top - s.top, R = q.right - s.left, B = q.bottom - s.top;
       if (q.width > 2 * q.height && !el.classList.contains('home-head')) { if (t + B < H) r.t = Math.max(r.t, B); else r.b = Math.min(r.b, t); } else if (l + R < W) r.l = Math.max(r.l, R); else r.r = Math.min(r.r, l);
@@ -39,7 +39,7 @@ export function createFraming(view, world, stageEl, calm) {
    * outside the open door }. Returns the camera's place, lens and the shift of the picture.
    */
   function solve(o) {
-    const f = free(), pad = o.pad == null ? 24 : o.pad, w = Math.max(80, f.w - 2 * pad), h = Math.max(80, f.h - 2 * pad), pts = (o.part ? outline().map(o.part) : outline()), box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3());
+    const f = free(), pad = Math.min(o.pad == null ? 24 : o.pad, 0.1 * f.w, 0.1 * f.h), w = Math.max(80, f.w - 2 * pad), h = Math.max(80, f.h - 2 * pad), pts = (o.part ? outline().map(o.part) : outline()), box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3());
     const back = new THREE.Vector3(...o.from).normalize(), right = new THREE.Vector3(0, 1, 0).cross(back).normalize(), up = back.clone().cross(right), rel = pts.map((p) => { const d = p.clone().sub(c); return [d.dot(right), d.dot(up), d.dot(back)]; });
     const size = (t, k) => { let a = Infinity, b = -Infinity, u = Infinity, v = -Infinity; rel.forEach(([x, y, z]) => { const q = k / Math.max(0.5, t - z), X = x * q, Y = y * q; a = Math.min(a, X); b = Math.max(b, X); u = Math.min(u, Y); v = Math.max(v, Y); }); return { w: b - a, h: v - u, x: (a + b) / 2, y: (u + v) / 2 }; };
     const lens = (deg) => f.H / 2 / Math.tan(deg * Math.PI / 360), base = f.W / f.H > 1.15 ? 38 : 52; let far = 6; while (far < 60 && world.inside(c.x + back.x * (far + 0.25), c.y + back.y * (far + 0.25), c.z + back.z * (far + 0.25), view.craft.Lo.groundY, o.door)) far += 0.25;

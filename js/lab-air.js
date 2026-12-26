@@ -6,7 +6,7 @@
  * pulled along the span from tip to tip: around the wing section there, or around the fuselage in the middle.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261225j';
+import * as Ink from './contour.js?v=20261226a';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
@@ -170,8 +170,8 @@ export function createAir(ctx) {
     // the label stays inside the window and keeps clear of the card and the charts; under the colour scale it moves below the handle
     const spot = `${Math.round(a[0])} ${Math.round(a[1])} ${text}`; if (spot === laid) return; laid = spot;
     const o = ctx.view.renderer.domElement.getBoundingClientRect(), [card, key, side] = [ctx.tag, ctx.key, ctx.side].map((el) => el.getBoundingClientRect()), y = a[1] + o.top, w = label.offsetWidth / 2 + 8;
-    const L = card.width && y - 80 < card.bottom && y + 80 > card.top && o.width > 900 ? card.right - o.left : 0, R = side.width && o.width > 900 ? side.left - o.left : o.width, x = Math.max(L + w, Math.min(R - w, a[0])), hit = key.width && x + w > key.left - o.left && x - w < key.right - o.left && y - 80 < key.bottom && y > key.top;
-    label.style.marginLeft = `${(x - a[0]).toFixed(1)}px`; grip.classList.toggle('low', !!hit);
+    const near = card.width && y - 80 < card.bottom && y + 80 > card.top, beside = card.right - o.left < 0.6 * o.width, L = near && beside ? card.right - o.left : 0, R = side.width && o.width > 900 ? side.left - o.left : o.width, x = Math.max(L + w, Math.min(R - w, a[0])), hit = key.width && x + w > key.left - o.left && x - w < key.right - o.left && y - 80 < key.bottom && y > key.top;
+    label.style.marginLeft = `${(x - a[0]).toFixed(1)}px`; grip.classList.toggle('low', !!hit || (near && !beside));
   }
   ctx.view.onFrame(place);
   function finer() { if (rough) { rough = false; frame(() => { if (on && r && cps) recut(); }); } }

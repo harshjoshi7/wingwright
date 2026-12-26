@@ -115,3 +115,9 @@ kbd { display: inline-block; min-width: 24px; padding: 0 6px; text-align: center
 body:not(.braked) .brake-only, .glider .engine-only, .glider .power, .glider [data-start=auto], .glider #apAPR, .glider #apAP, .glider #tThrottle, .glider #counters > div:first-child { display: none !important; } .glider #kBrake { margin-top: 0; }
 @media (max-width: 760px) { #line { grid-auto-columns: 74vw; } .turn { display: none; } }
 @media (prefers-reduced-motion: reduce) { #line a { transition: none; } }
+/* small windows and phones held sideways: nothing covers the instruments, and no button is cut off */
+@media (max-width: 900px) { #keys .wide { gap: 6px; } #keys .wide b { font-size: 14px; } #keys .wide span { font-size: 12px; } #acts { width: 158px; } #acts button { gap: 7px; padding-right: 6px; white-space: nowrap; } }
+@media (max-width: 900px) and (max-height: 760px) { #acts button { min-height: 28px; } #acts [data-key]::before { padding-block: 0; } }
+@media (max-height: 600px) { body.flying:not(.touch) #acts.flight-only { display: none; } } @media (max-height: 480px) { body.flying:not(.touch) #keys.flight-only { display: none; } }
+@media (min-width: 761px) { body.touch #strip .push:nth-of-type(2) { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%; } body.touch #strip .push:nth-of-type(2) button { padding: 2px 4px; font-size: 13px; line-height: 1.1; } }
+@media (min-width: 761px) and (max-height: 500px) { #menu h1 { font-size: 54px; } #menu h2 { font-size: 40px; } #menu #line img { height: 92px; aspect-ratio: auto; object-fit: cover; } body.touch #strip { gap: 5px; } body.touch #strip .push:nth-of-type(2) { gap: 5px; } body.touch #strip .push:nth-of-type(2) button { min-height: 32px; white-space: nowrap; font-size: 12px; } }

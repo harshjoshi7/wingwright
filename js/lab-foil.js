@@ -3,7 +3,7 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261225j';
+import * as Ink from './contour.js?v=20261226a';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {
@@ -54,9 +54,10 @@ export function createFoil(ctx) {
   function reference() { const a = App.current, f = W.parseFoil(a.foil); return { name: f ? f.name : 'NACA ' + a.naca, k: f ? f.k.slice() : AF.naca(a.naca), key: a.foil || a.naca }; }
 
   // ------------------------------------------------------------- geometry
+  /** Where the section goes: beside the card in a window, below it on a phone. */
   function layout() {
-    const w = cv.clientWidth, h = cv.clientHeight, r = (el) => el.getBoundingClientRect(), o = r(cv), big = w > 900, t = r(ctx.tag), s = r(ctx.side), tr = r(ctx.tray), st = r($('stations'));
-    const L = big ? t.right - o.left + 34 : 20, R = big && s.width ? s.left - o.left - 34 : w - 20, ck = r(ctx.key), T = Math.max(big ? st.bottom : t.bottom, big ? ck.bottom : 0) - o.top + 12, B = (!big && ck.height ? ck.top : tr.top) - o.top - 12, S = Math.max(120, Math.min((R - L) * 0.76, (B - T) * 1.25));
+    const w = cv.clientWidth, h = cv.clientHeight, r = (el) => el.getBoundingClientRect(), o = r(cv), t = r(ctx.tag), big = t.right - o.left < 0.6 * w, s = r(ctx.side), tr = r(ctx.tray), st = r($('stations'));
+    const L = big ? t.right - o.left + 34 : 20, R = big && s.width && s.left > t.right + 160 ? s.left - o.left - 34 : w - 20, ck = r(ctx.key), T = Math.max(big ? st.bottom : t.bottom, big ? ck.bottom : 0) - o.top + 12, B = (!big && ck.height ? ck.top : tr.top) - o.top - 12, S = Math.max(120, Math.min((R - L) * 0.76, (B - T) * 1.25));
     return { w, h, S, x: (L + R) / 2 - 0.25 * S, y: (T + B) / 2, L, R, T, B };
   }
   const SX = (x) => box.x + (x - 0.25) * box.S, SY = (y) => box.y - y * box.S;
