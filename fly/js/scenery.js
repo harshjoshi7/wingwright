@@ -107,12 +107,27 @@ export class Scenery {
       const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); return g;
     };
     const kinds = [tree([[0.05, 0, 0], [0.3, 0.13, 0.3], [0.17, 0.55, 0.6], [0, 1, 1.5]]), tree([[0.06, 0, 0], [0.4, 0.38, 0.2], [0.38, 0.75, 1], [0, 1, 3]])], cap = this.q.trees;
-    this.crowns = kinds.map(g => {
-      const p = attr(new Float32Array(4 * cap), 4), s = attr(new Float32Array(4 * cap), 4); p.setUsage(THREE.DynamicDrawUsage); s.setUsage(THREE.DynamicDrawUsage); g.setAttribute("iPos", p); g.setAttribute("iSee", s); g.instanceCount = 0;
-      const shape = { head: `attribute vec4 iPos; attribute vec4 iSee;`,
-        main: `float d = distance(iPos.xyz, uEye), k = iPos.w * (1. - smoothstep(iSee.x * .82, iSee.x, d)), t = iPos.w * 91.7, c = cos(t), s = sin(t);
-          vec3 q = position * vec3(k, k, k); pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
-          vC = iSee.yzw * (.55 + 1.35 * position.y);` }, m = surface(shape, { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m, outline(shape)); return { g, p, s };
+    this.crowns = kinds.map((g, kind) => {
+      const p = attr(new Float32Array(4 * cap), 4), s = attr(new Float32Array(4 * cap), 4); p.setUsage(THREE.DynamicDrawUsage); s.setUsage(THREE.DynamicDrawUsage);
+      const card = new THREE.InstancedBufferGeometry(); card.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3)); card.setIndex([0, 1, 2, 0, 2, 3]);
+      for (const x of [g, card]) { x.setAttribute("iPos", p); x.setAttribute("iSee", s); x.instanceCount = 0; }
+      const size = "float k = iPos.w * (1. - smoothstep(iSee.x * .82, iSee.x, distance(iPos.xyz, uEye))), t = iPos.w * 91.7;", head = "attribute vec4 iPos; attribute vec4 iSee;";
+      // for the sun: a simple crown
+      const crown = { head, main: `${size} float c = cos(t), s = sin(t); vec3 q = position * k; pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = normal; vC = vec3(1.);` };
+      // for the eye: a picture of a tree (tools/trees.py) that faces the pilot, mixed from the two that were drawn from about the same height above the horizon
+      const m = surface({ head: `${head} varying vec3 vRight, vCell; varying vec4 vAt;`, main: `${size}
+          vec3 mid = iPos.xyz + vec3(0., k * .5 - .3, 0.), v = normalize(uEye - mid); float l = length(v.xz), high = clamp(asin(clamp(v.y, 0., 1.)) / 1.5708, 0., 1.) * 7., i = min(floor(high), 6.), flip = fract(t * 5.3) < .5 ? -1. : 1.;
+          vec3 right = l > .002 ? vec3(v.z, 0., -v.x) / l : vec3(1., 0., 0.); pos = mid + (right * position.x * (.86 + .3 * fract(t * 2.9)) + cross(v, right) * position.y) * k * 1.12;
+          nor = v; vC = iSee.yzw * 1.7; vRight = right * flip; vCell = vec3(i, ${2 * kind}. + step(.5, fract(t * 3.7)), high - i); vAt = vec4(.5 + position.x * flip * .98, .5 - position.y * .98, k, flip);` },
+        { head: "varying vec3 vRight, vCell; varying vec4 vAt; uniform sampler2D uTree;", main: `
+          vec4 a = texture2D(uTree, (vCell.xy + vAt.xy) / vec2(8., 4.)), b = texture2D(uTree, (vCell.xy + vec2(1., 0.) + vAt.xy) / vec2(8., 4.)); a = mix(a, b, vCell.z); float edge = max(fwidth(a.a), .02); if (a.a < .2) discard;
+          cover = clamp((a.a - .5) / edge + .5, 0., 1.); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); c0 *= a.r; spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null } });
+      m.alphaToCoverage = true; m.side = THREE.DoubleSide; const shape = outline(crown), cast = this.add(card, m).userData.cast = new THREE.Mesh(g, shape); cast.frustumCulled = false; this.shapes.add(shape); return { g, card, p, s, kind };
+    });
+    new THREE.ImageLoader().load("scenery/trees.webp", img => {                                        // left half: light and direction, right half: what the tree covers
+      const w = img.width / 2, h = img.height, g = Object.assign(document.createElement("canvas"), { width: 2 * w, height: h }).getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, 2 * w, h).data, out = new Uint8Array(4 * w * h);
+      for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) { const q = 4 * (y * 2 * w + x); out[o] = d[q]; out[o + 1] = d[q + 1]; out[o + 2] = d[q + 2]; out[o + 3] = d[q + 4 * w]; }
+      const t = new THREE.DataTexture(out, w, h); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 1; t.needsUpdate = true; if (this.disposed) return; this.tree.value = t; this.at = null;
     });
   }
   /** The trees take their colour from the ground pictures, which can arrive after the map of the trees. */
@@ -133,9 +148,9 @@ export class Scenery {
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); if (!this.crowns || !this.seen()) return;
+    this.blow(wind, dt); if (!this.crowns || !this.tree.value || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
-    if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = 0; }); this.at = null; return; }
+    if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }
     const k = Math.ceil(R / 256), order = this.ring ??= (() => { const l = []; for (let a = -k; a <= k; a++) for (let b = -k; b <= k; b++) if (Math.hypot(a, b) * 256 < R + 180) l.push([a, b]); return l.sort((x, y) => Math.hypot(...x) - Math.hypot(...y)); })();
     const n = [0, 0], cap = this.q.trees; this.done = true;
     for (const [a, b] of order) {
@@ -143,7 +158,7 @@ export class Scenery {
       const c = this.cell(i0 + a, j0 + b), d = (Math.hypot(a, b) - 1.5) * 256;
       for (let q = 0; q < c.length; q += 9) { const see = c[q + 4] * this.q.reach; if (see < d) continue; const w = c[q + 8]; if (n[w] >= cap) continue; const t = this.crowns[w], o = n[w]++; t.p.array[4 * o] = c[q]; t.p.array[4 * o + 1] = c[q + 1]; t.p.array[4 * o + 2] = c[q + 2]; t.p.array[4 * o + 3] = c[q + 3]; t.s.array[4 * o] = see; t.s.array[4 * o + 1] = c[q + 5]; t.s.array[4 * o + 2] = c[q + 6]; t.s.array[4 * o + 3] = c[q + 7]; }
     }
-    this.crowns.forEach((c, w) => { c.g.instanceCount = n[w]; c.p.clearUpdateRanges(); c.s.clearUpdateRanges(); c.p.addUpdateRange(0, 4 * n[w]); c.s.addUpdateRange(0, 4 * n[w]); c.p.needsUpdate = c.s.needsUpdate = true; });
+    this.crowns.forEach((c, w) => { c.g.instanceCount = c.card.instanceCount = n[w]; c.p.clearUpdateRanges(); c.s.clearUpdateRanges(); c.p.addUpdateRange(0, 4 * n[w]); c.s.addUpdateRange(0, 4 * n[w]); c.p.needsUpdate = c.s.needsUpdate = true; });
     this.at = p.clone(); this.stamp++; if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
   }
   // ---------------------------------------------------------------- airliners at the gates
@@ -172,5 +187,5 @@ export class Scenery {
     this.t += dt; const v = Math.hypot(wind[0], wind[1]), droop = 1.45 * Math.max(0.04, 1 - v / 7.7), to = Math.atan2(wind[1], -wind[0]);
     this.sock.forEach((c, i) => { c.rotation.set(droop + 0.05 * Math.sin(this.t * 5 + i), to + (0.03 + 0.02 * v / 8) * Math.sin(this.t * 2.3 + 2 * i), 0); });
   }
-  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.cells.clear(); }
+  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.tree?.value?.dispose(); this.cells.clear(); }
 }

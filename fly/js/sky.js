@@ -121,10 +121,10 @@ export function inAir(mat, patch) {
 
 // A material for things built in shader code: `vertex` sets pos, nor and vC (colour); `fragment` may change the colour c,
 // the normal n and the light it gives off (glow). Sunlight, sky light and distance are added here.
-const LIGHT_GLSL = `vec3 lit(vec3 c, vec3 n) {
+const LIGHT_GLSL = `vec3 spot = vec3(0.); vec3 lit(vec3 c, vec3 n) {             // spot: from the painted point to the one that the sun has to reach
   float day = .12 + .88 * uDay, s = max(dot(n, uSun), 0.) * smoothstep(-.02, .1, uSun.y);
   #ifdef SHADE
-    if (s > 0.) s *= lightAt(cameraPosition + vAir, .1);
+    if (s > 0.) s *= lightAt(cameraPosition + vAir + spot, .1);
   #endif
   return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay);
 }`;
@@ -141,8 +141,8 @@ export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE
     varying vec3 vAir, vN, vC; ${AIR_GLSL} ${LOOK.shade} ${LIGHT_GLSL} ${fragment.head}
     void main() {
       #include <logdepthbuf_fragment>
-      vec3 c0 = vC, n = normalize(vN), glow = vec3(0.); ${fragment.main}
-      gl_FragColor = vec4(inAir(lit(c0, n) + glow, vAir), 1.);
+      vec3 c0 = vC, n = normalize(vN), glow = vec3(0.); float cover = 1.; ${fragment.main}
+      gl_FragColor = vec4(inAir(lit(c0, n) + glow, vAir), cover);
       #include <colorspace_fragment>
     }` });
 

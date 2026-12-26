@@ -8,6 +8,7 @@ Everything in this folder is made by [`tools/build_scenery.py`](../../tools/buil
 | `buildings.bin` | Overture Maps, release 2026-12-16.0 | © OpenStreetMap contributors, Overture Maps Foundation, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 | `cover.png`, `trees.png` | ESA WorldCover 2021 v200, water also from Overture Maps | © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `detail.webp` | Drawn by [`tools/ground_detail.py`](../../tools/ground_detail.py): patterns of grass, soil and asphalt, no photos | MIT, like the rest of the repository |
+| `trees.webp` | Drawn by [`tools/trees.py`](../../tools/trees.py): spruces and broadleaf trees seen from eight heights, no photos | MIT, like the rest of the repository |
 | `height.bin` | [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) | [Attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) of the elevation sources |
 
 `buildings.bin` is a database derived from ODbL data, so it is offered under the ODbL as well.
