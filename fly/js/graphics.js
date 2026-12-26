@@ -121,11 +121,12 @@ export class Graphics {
     if (slow) {
       s.calm = 0; if (++s.slow < 2) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
       const to = this.ratio * (work ? Math.min(0.92, Math.max(0.7, Math.sqrt(ROOM / work))) : 0.85);
-      if (this.ratio > low * 1.02) this.ratio = Math.max(low, to), this.size(); else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; this.changed?.(); }
+      if (this.ratio > low * 1.02) this.ratio = Math.max(low, to), this.size(); else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; s.wait = now + 20000 * 2 ** Math.min(5, s.tries++); this.changed?.(); }
       return;
     }
     s.slow = 0; if (now < s.wait) return; const up = Math.min(top, this.ratio * 1.12);
     if (this.ratio < top * 0.98) { if (work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57 && ++s.calm > 4) { s.calm = 0; s.up = work === null; this.ratio = up; this.size(); } return; }
+    const full = this.L.reach; if (this.quality.reach < full * 0.99) { if ((work !== null ? work < ROOM * 0.8 : each < 1 / 57) && ++s.calm > 4) { s.calm = 0; this.quality.reach = Math.min(full, this.quality.reach / 0.7); this.changed?.(); } return; }     // fast again: trees and houses come back
     s.up = false; if (this.auto && !this.phone && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(); this.keep(); }
   }
 }
