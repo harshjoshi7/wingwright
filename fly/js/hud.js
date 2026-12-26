@@ -6,7 +6,7 @@ const PLATE = "#141c11", FACE = "rgba(20,28,17,0.7)", INK = "#fff", AMBER = "#ff
 const font = (px, bold) => `semi-condensed ${bold ? 700 : 500} ${px}px Saira, "Segoe UI", sans-serif`;
 
 export class Hud {
-  constructor(over, dials) { this.over = over; this.dials = dials; this.low = 0; this.vMax = 220; this.vsMax = 2000; }
+  constructor(over, dials) { this.over = over; this.dials = dials; this.low = 0; this.clear = null; this.vMax = 220; this.vsMax = 2000; }
   // size the two canvases to the boxes the page layout gives them
   resize() {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -24,7 +24,7 @@ export class Hud {
     const o = this.over.getContext("2d"); o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); o.clearRect(0, 0, this.ow, this.oh);
     this.messages(o, s);
     if (!s.show) return;
-    if (s.inCabin) return;                                            // the dials are on the panel in the cabin instead
+    if (s.inCabin || this.clear) return;                                            // the dials are on the panel in the cabin instead
     const g = this.dials.getContext("2d"); g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.w, this.h);
     this.dialsOn(g, this.w, this.cols, this.size, this.lab + 6, s, false);
   }
@@ -98,6 +98,8 @@ export class Hud {
     g.strokeStyle = AMBER; g.lineWidth = r * 0.055; g.beginPath(); g.moveTo(0, -r * 0.42); g.lineTo(0, r * 0.1); g.moveTo(-r * 0.27, -r * 0.14); g.lineTo(r * 0.27, -r * 0.14); g.moveTo(-r * 0.11, r * 0.08); g.lineTo(r * 0.11, r * 0.08); g.stroke();
     this.window(g, r, r * 0.34, String(Math.round(h) % 360).padStart(3, "0") + "°");
   }
+  /** A small horizon without figures, for a phone. */
+  ball(g, r, s) { const f = g.fillText; g.fillText = () => {}; this.horizon(g, r, s); g.fillText = f; }
   horizon(g, r, s) {
     const { phi, theta, fpa, fd } = s, ppd = r / 25;                                                  // pixels per degree of pitch
     g.save(); g.beginPath(); g.arc(0, 0, r * 0.97, 0, TAU); g.clip(); g.rotate(-phi);
@@ -126,7 +128,7 @@ export class Hud {
   }
   // ------------------------------------------------------------- over the windscreen
   messages(g, s) {
-    const W = this.ow, H = this.oh, small = W <= 700 || H < 330, side = this.side || 0, card = small ? 0 : s.card || 0, mid = card ? (card + W - side) / 2 : W / 2, free = card ? W - side - card - 40 : W - 40 - 2 * side;     // beside the score card, if it is open
+    const W = this.ow, H = this.oh, clear = this.clear, small = W <= 700 || H < 330 || !!clear, side = this.side || 0, card = small ? 0 : s.card || 0, mid = card ? (card + W - side) / 2 : W / 2, free = clear ? clear.wide : card ? W - side - card - 40 : W - 40 - 2 * side;     // beside the score card, if it is open
     g.textBaseline = "middle"; g.textAlign = "center";
     const box = (lines, y, px, back, ink, x = W / 2) => {
       g.font = font(px, true); const lh = px * 1.35, w = Math.max(...lines.map(l => g.measureText(l).width)) + px * 1.8, h = lines.length * lh + px * 0.8;
@@ -134,13 +136,13 @@ export class Hud {
     };
     let low = H - this.low - (small ? 6 : 12);
     if (s.show && s.fma) {                                                                            // annunciator lights: power, lateral, vertical, status
-      const cells = [...s.fma.modes, [s.fma.ap ? "AP" : "", s.fma.fd ? "FD" : ""].filter(Boolean).join(" ")], cw = Math.min(104, (W - 24) / 4), x0 = W / 2 - 2 * cw, h = 28, top = 46;
+      const cells = [...s.fma.modes, [s.fma.ap ? "AP" : "", s.fma.fd ? "FD" : ""].filter(Boolean).join(" ")], cw = Math.min(104, (W - 24) / 4, free / 4), x0 = W / 2 - 2 * cw, h = 28, top = clear ? clear.top : 46;
       cells.forEach((t, i) => { g.fillStyle = FACE; g.fillRect(x0 + i * cw + 2, top, cw - 4, h); g.fillStyle = i === 3 ? INK : GREEN; g.font = font(13, true); g.fillText(t, x0 + (i + 0.5) * cw, top + h / 2 + 1); });
     }
     if (s.apDisc) { box(["Autopilot off"], low - 32, 15, AMBER, "#111"); low -= 40; }
-    if (s.warning) { g.font = font(15, true); const l = wrapText(g, s.warning, W - 60); box(l, low - l.length * 20.25 - 12, 15, AMBER, "#111"); }
+    if (s.warning) { g.font = font(15, true); const l = wrapText(g, s.warning, clear ? clear.foot - 28 : W - 60); box(l, low - l.length * 20.25 - 12, 15, AMBER, "#111"); }
     if (s.message) {
-      const px = small ? 16 : 21, top = small ? 44 : 40; g.font = font(px, true);
+      const px = small ? 16 : 21, top = clear ? clear.top + (s.fma ? 34 : 0) : small ? 44 : 40; g.font = font(px, true);
       let y = box(wrapText(g, s.message, free - 30), top, px, s.messageColor, "#fff", mid);
       if (s.submessage) { const p2 = small ? 13 : 15; g.font = font(p2); const l = wrapText(g, s.submessage, Math.min(free - 20, 760)), w = Math.max(...l.map(q => g.measureText(q).width)) + 20, lh = p2 * 1.4;
         g.fillStyle = "#fff"; g.fillRect(mid - w / 2, y, w, l.length * lh + 10); g.fillStyle = NAVY; l.forEach((q, i) => g.fillText(q, mid, y + 5 + lh * (i + 0.5))); }

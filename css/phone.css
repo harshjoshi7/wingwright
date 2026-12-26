@@ -1,0 +1,16 @@
+/* Phones only: index.html links this file for a touch screen of phone size, so nothing here reaches a computer or a tablet. */
+button, a, label, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tray ul { grid-auto-columns: minmax(150px, max-content); }      /* the third ruler looks in from the edge, so one sees that there is more */
+
+@media (orientation: portrait) {
+  .vtools { flex-wrap: wrap; overflow: visible; gap: 6px; } .vtools .seg button { padding: 0 8px; font-size: 13.5px; } .vtools .chk { padding: 0 9px; font-size: 13.5px; } .vtools .modectl { font-size: 13.5px; } .viewport { height: 70vh; }
+  .lab-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .lab-row > * { flex: none; } .lab-row .fix button { padding: 0 9px; font-size: 13.5px; } .lab-row .lab-sel { font-size: 0; } .lab-row .lab-sel select { margin: 0; width: 164px; font-size: 14px; }
+  .home { top: 56px; box-shadow: 0 -56px 0 rgb(31 42 27 / .62); } .home-head { padding-top: 12px; } .home h2 { font-size: 36px; } .home-head p { margin-top: 8px !important; line-height: 1.32; } .doors { gap: 8px; padding-block: 14px; } .door { padding: 12px 18px 12px; } .door span { margin-top: 6px; line-height: 1.34; } .door i { padding-top: 5px; }
+}
+@media (orientation: landscape) {
+  .lab .lab-ck:not(:has(.see)) { gap: 10px; } .lab .lab-ck:not(:has(.see)) > .fix { flex: 0 0 auto; width: auto; } .lab .lab-ck:not(:has(.see)) .fix button { flex: none; padding: 0 9px; font-size: 13px; } .lab .lab-ck .ck { font-size: 11px; padding-inline: 0; font-stretch: 80%; }
+  .lab .lab-ck:has(.see):not([hidden]) { display: flex; align-items: center; gap: 10px; } .lab.charts .lab-ck:has(.see) { display: none; } .lab .lab-ck > .see { flex: 1 1 0; min-width: 0; } .lab .lab-ck:has(.see) > .ck { flex: 0 0 120px; padding-top: 2px; }
+  .lab .t-fault { display: none; } .lab .tag-card { padding-block: 9px; } .lab .tag-act { margin-top: 6px; gap: 6px; } .lab .tag-act button { min-height: 42px; padding-block: 4px; line-height: 1.1; }
+  .viewport { height: calc(100vh - 66px); min-height: 0; }
+  #cards { grid-auto-columns: 290px; padding-block: 12px; } #cards li { container-type: inline-size; } .board h2 { font-size: 30px; } .job { min-height: 0; padding: 92px 16px 12px; } .job .art { --h: 82px; inset: calc(var(--up) * -59.1cqw) 0 auto; height: auto; aspect-ratio: 220 / 130; clip-path: inset(calc(var(--up) * 59.1cqw) 0 calc(100% - var(--up) * 59.1cqw - var(--h)) 0); } .j-title { font-size: 23px; } .j-brief { margin-top: 6px; font-size: 14.5px; line-height: 1.32; } .j-foot { padding-top: 7px; }
+}

@@ -95,7 +95,7 @@ export function bindTouchControls(input, root) {
     let id = null;
     const at = e => {
       const r = el.getBoundingClientRect();
-      move(clamp((e.clientX - r.left) / r.width * 2 - 1), clamp((e.clientY - r.top) / r.height * 2 - 1));
+      move((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);      // -1..1 inside the element, more beyond its edges
     };
     el.addEventListener("pointerdown", e => { if (id !== null) return; id = e.pointerId; el.setPointerCapture(id); at(e); });
     el.addEventListener("pointermove", e => { if (e.pointerId === id) at(e); });
@@ -103,8 +103,12 @@ export function bindTouchControls(input, root) {
       el.addEventListener(t, e => { if (e.pointerId === id) { id = null; release?.(); } });
     }
   };
-  follow(q("#tStick"), (x, y) => { input.touch.stick = [soft(x), soft(y)]; }, () => { input.touch.stick = null; });
-  follow(q("#tRudder"), x => { input.touch.pedal = soft(x); }, () => { input.touch.pedal = null; });
+  let from = null, thumb = [0, 0];                             // on a phone the stick starts where the thumb lands, so the first touch does not jerk the aircraft
+  follow(q("#tStick"), (x, y) => {
+    if (input.thumb) { from ??= [x, y].map(v => Math.max(-0.5, Math.min(0.5, v))); thumb = [x, y]; x = (x - from[0]) / 0.85; y = (y - from[1]) / 0.85; }
+    input.touch.stick = [soft(clamp(x)), soft(clamp(y))];
+  }, () => { input.touch.stick = from = null; });
+  follow(q("#tRudder"), x => { input.touch.pedal = soft(clamp(x)); }, () => { input.touch.pedal = null; });
   follow(q("#tThrottle"), (x, y) => { input.throttle = Math.min(1, Math.max(0, 0.5 - y / 1.8)); });   // small dead ends, so 0 and 100 % are easy to reach
   for (const b of root.querySelectorAll("[data-hold]")) {      // same as holding the key
     follow(b, () => input.keys.add(b.dataset.hold), () => input.keys.delete(b.dataset.hold));
@@ -113,7 +117,8 @@ export function bindTouchControls(input, root) {
   root.addEventListener("contextmenu", e => e.preventDefault());
   const knob = q("#tStick i"), pedal = q("#tRudder i"), level = q("#tThrottle i"), pct = q("#tThrottle b");
   return () => {                                               // once per frame: show the actual positions
-    knob.style.transform = `translate(${input.stick[0] * 44}px, ${input.stick[1] * 44}px)`;
+    const far = Math.max(1, Math.hypot(...thumb)), [x, y] = from ? thumb.map(v => v / far * knob.parentElement.clientWidth / 2) : input.stick.map(v => v * 44);
+    knob.style.transform = `translate(${x}px, ${y}px)`;
     pedal.style.left = `${50 + input.pedal * 38}%`;
     level.style.height = `${input.throttle * 100}%`;
     pct.textContent = `${Math.round(input.throttle * 100)} %`;

@@ -98,6 +98,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **Wing strength:** the wing breaks at the load the test lab calculated. **Try to break the wing** in the settings starts you high enough to do it.
 - **Engine switch:** press I, or the button, to stop and start the engine. Two seconds after a landing has come to a stop the parking brake goes on, then the engine shuts down and the propeller runs out. Open the throttle and it starts again.
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
+- **On a phone:** the throttle is under the left thumb and the stick under the right, upright or sideways. Flaps, gear, brakes and view are next to them; everything else is behind the menu button at the top left, which pauses the flight.
 - **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
 
 ### Six landings to win

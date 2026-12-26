@@ -1,0 +1,60 @@
+/* Phones only: the media query on the link in index.html is the one in js/phone.js, so computers and tablets never use this file. */
+:root { --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --edge: 12px; }
+body.phone, .phone button { -webkit-touch-callout: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+
+/* ---- in flight ---- */
+.phone #board { inset: 0; padding: 0; background: none; display: block; } .phone:not(.flying) #board, .phone.clean #board { display: none; } .phone #instr, .phone #tMid { display: none; }
+#pBar { position: absolute; min-height: 60px; left: calc(var(--sl) + var(--edge)); right: calc(var(--sr) + var(--edge)); top: calc(var(--st) + 8px); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#pBar button { flex: none; width: 48px; height: 48px; border: 0; border-radius: 24px; background: var(--glass); color: #fff; display: grid; place-items: center; } #pBar svg { width: 22px; height: 22px; fill: currentColor; } .phone #pBar button:active { background: var(--fill); }
+#pRead { flex: 1; max-width: 330px; display: grid; grid-template-columns: 1fr 60px 1fr; align-items: center; height: 60px; border-radius: 30px; background: var(--glass); color: #fff; text-align: center; } #pBall { width: 60px; height: 60px; border-radius: 50%; display: block; }
+#pRead p { line-height: 1.1; white-space: nowrap; } #pRead b { display: block; font-size: 20px; font-weight: 700; font-stretch: 84%; } #pRead span { font-size: 13px; font-stretch: 84%; } #pSpeed.slow { color: var(--amber); } #pSpeed.fast { color: #ff8274; }
+.phone.touch.flying #touch { position: absolute; left: calc(var(--sl) + var(--edge)); right: calc(var(--sr) + var(--edge)); bottom: calc(var(--sb) + var(--edge)); margin: 0; display: grid; grid: "yaw yaw yaw" auto "thr act stk" auto / var(--thr, 62px) minmax(0, 1fr) 144px; gap: 10px 12px; align-items: end; pointer-events: none; }
+.phone #tThrottle { grid-area: thr; width: auto; height: 156px; margin: 0; border-radius: 14px; } .phone #tThrottle span, .phone #tThrottle b { font-size: 12px; font-stretch: 84%; } .phone #tThrottle b { font-size: 15px; padding-top: 1px; }
+.phone #tStick { grid-area: stk; width: 144px; height: 144px; margin: 0; } .phone #tStick i { width: 56px; height: 56px; left: calc(50% - 28px); top: calc(50% - 28px); box-shadow: 0 2px 10px #0006; }
+.phone #tStick::before, .phone #tStick::after { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; font-stretch: 84%; opacity: .85; content: "Nose down"; top: 9px; } .phone #tStick::after { content: "Nose up"; top: auto; bottom: 9px; }
+.phone.glider { --thr: 0px; } .glider #pActs { margin-left: -12px; }
+#pActs { grid-area: act; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; pointer-events: none; } .phone #touch #pActs button { min-height: 46px; padding: 4px; border-radius: 14px; font-size: 13px; line-height: 1.12; pointer-events: auto; } .phone #touch #pActs [aria-pressed=true] { background: var(--primer); color: var(--deep); }
+.phone #pActs [data-hold=KeyB] { grid-column: 1 / -1; } .phone:not(.braked) #pActs #btnGear:not([hidden]) ~ #btnCam { grid-column: auto; }
+#pYaw { grid-area: yaw; display: none; grid-template-columns: 62px 1fr 62px; gap: 6px; pointer-events: none; } .direct #pYaw { display: grid; } #pYaw > * { height: 46px; border-radius: 14px !important; pointer-events: auto; touch-action: none; }
+.phone #tRudder { grid-column: auto; }
+#pGo { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); display: none; width: 108px; height: 108px; border: 0; border-radius: 54px; background: var(--primer); color: var(--deep); font-weight: 700; } #pGo svg { width: 38px; height: 38px; fill: currentColor; display: block; margin: 0 auto 2px; } .paused #pGo { display: block; }
+#pAgain { position: absolute; left: calc(var(--sl) + var(--edge)); right: calc(var(--sr) + var(--edge)); bottom: calc(var(--sb) + 22px); display: none; gap: 8px; justify-content: center; } .crashed #pAgain { display: flex; } #pAgain button { flex: 0 1 220px; min-height: 58px; border: 0; border-radius: 29px; background: var(--primer); color: var(--deep); font-size: 17px; font-weight: 700; } .phone.crashed.flying #touch, .crashed #pPause, body:has(#score:not([hidden])) #pAgain { display: none; } .crashed #pBar { justify-content: flex-start; } .crashed #pRead { display: none; }
+
+/* ---- the sheet behind the menu button: from below when upright, from the left when held sideways ---- */
+#pShade { position: fixed; inset: 0; z-index: 5; background: #141c1188; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; } #pShade.open { opacity: 1; visibility: visible; }
+#pSheet { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; max-height: calc(100% - 40px); overflow-y: auto; overscroll-behavior: contain; padding: 0 16px calc(var(--sb) + 18px); border-radius: 22px 22px 0 0; background: linear-gradient(#f4f5ef, #e6e9df); transform: translateY(102%); visibility: hidden; transition: transform .25s cubic-bezier(.2, .8, .3, 1), visibility .25s; } #pSheet.open { transform: none; visibility: visible; }
+#pSheet header { position: sticky; top: 0; z-index: 1; align-items: center; margin: 0 -16px; padding: 14px 16px 10px; background: #f4f5ef; } #pSheet h2 { font-size: 24px; line-height: 1.05; font-stretch: 76%; } #pSheet header p { font-size: 14px; } #pSheet h3 { margin: 14px 0 6px; font-size: 14px; font-weight: 600; }
+#pSheet [data-row] { display: flex; flex-wrap: wrap; gap: 8px; } #pSheet button { flex: 1 1 28%; min-height: 48px; padding: 6px 4px; border: 0; border-radius: 24px; background: #fff; font-weight: 600; font-size: 15px; line-height: 1.15; } #pSheet header button { flex: none; background: var(--deep); color: #fff; padding-inline: 20px; } #pSheet [aria-pressed=true], #pSheet .on { background: var(--primer); } #pSheet .arm { box-shadow: inset 0 0 0 3px var(--fill); }
+.phone #counters { width: 100%; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 6px; font-size: 13px; } .phone #counters > div { flex-direction: column; align-items: flex-start; gap: 0; line-height: 1.2; white-space: normal; } .phone #counters b { font-size: 16px; min-width: 0; } .phone #counters b.lit { color: inherit; }
+
+/* ---- map credit: in full at first, then behind the i ---- */
+.phone #attrib, .phone:not(.flying) #attrib { left: calc(var(--sl) + var(--edge)); right: calc(var(--sr) + var(--edge)); padding: 5px 10px; border-radius: 10px; background: #1f2a1bcc; font-size: 11px; } .phone #attrib { top: calc(var(--st) + 74px); } .phone:not(.flying) #attrib { top: auto; bottom: calc(var(--sb) + 6px); }
+.phone:not(.credit) #attrib { display: none; } #pInfo { position: fixed; z-index: 4; left: calc(var(--sl) + var(--edge) + 10px); top: calc(var(--st) + 64px); width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: var(--glass); color: #fff; font: 700 15px Georgia, serif; } #pInfo::after { content: ""; position: absolute; inset: -8px; } .phone:not(.flying) #pInfo { top: auto; left: auto; right: calc(var(--sr) + 8px); bottom: calc(var(--sb) + 5px); width: 24px; height: 24px; } .credit #pInfo, #pSheet.open ~ #pInfo, body:has(#score:not([hidden])) #pInfo { display: none; }
+@media (orientation: portrait) { .phone.flying #pInfo { left: calc(var(--edge) + 4px); top: auto; bottom: calc(var(--sb) + 178px); } .phone.flying.direct #pInfo { bottom: calc(var(--sb) + 234px); } }
+.phone.flying #load { top: calc(var(--st) + 74px); bottom: auto; width: min(320px, calc(100vw - 24px)); border-radius: 10px; overflow: hidden; }
+
+/* ---- landing score, settings, help ---- */
+.phone #score { left: calc(var(--sl) + var(--edge)); top: calc(var(--st) + 76px); width: min(400px, calc(100vw - var(--sl) - var(--sr) - 24px)); padding: 16px 20px 18px; } .phone #scoreN { font-size: 84px; } .phone #score ul { gap: 9px; margin-bottom: 14px; } .phone.flying:has(#score:not([hidden])) #touch { display: none; }
+.phone #panel { width: 100%; padding: 0 calc(var(--sr) + 18px) calc(var(--sb) + 24px) calc(var(--sl) + 18px); } .phone #panel header { position: sticky; top: 0; z-index: 1; margin: 0 -18px; padding: calc(var(--st) + 14px) 18px 10px; background: #f4f5ef; } .phone #panel input[type=range] { height: 40px; }
+.phone #help { padding: calc(var(--st) + 12px) calc(var(--sr) + 12px) calc(var(--sb) + 12px) calc(var(--sl) + 12px); } .phone #help .card { padding: 20px 20px 16px; } .phone #help .card > :not(#helpTitle, #pHelp) { display: none; } body:not(.phone) #pHelp { display: none; } #pHelp dl { margin: 0; } #pHelp dt { font-weight: 700; } #pHelp dd { margin: 1px 0 11px; font-size: 15px; line-height: 1.35; }
+
+@media (orientation: landscape) {
+  .phone.touch.flying #touch { grid: "thr act yaw stk" auto / var(--thr, 60px) 148px minmax(0, 1fr) 144px; } #pYaw { max-width: 300px; width: 100%; justify-self: center; }
+  #pRead { position: absolute; left: 50%; transform: translateX(-50%); width: 320px; } #pGo { top: 50%; }
+  #pSheet { right: auto; top: 0; width: min(430px, 66vw); max-height: none; padding-left: calc(var(--sl) + 16px); border-radius: 0 22px 22px 0; transform: translateX(-102%); } #pSheet header { margin-left: calc(-16px - var(--sl)); padding-left: calc(16px + var(--sl)); }
+  .phone #panel { width: min(430px, 66vw); padding-left: 18px; }
+  .phone.flying:has(#score:not([hidden])) #pBar { display: none; }
+  .phone #score { top: calc(var(--st) + 8px); max-height: calc(100% - 16px); overflow-y: auto; padding: 12px 18px 14px; } .phone #scoreN { font-size: 56px; } .phone #scoreT { margin: 4px 0 8px; } .phone #score ul { gap: 5px; margin-bottom: 10px; } .phone #score li i { margin: 2px 0 1px; }
+  .phone.flying #attrib { left: 50%; right: auto; transform: translateX(-50%); width: min(440px, 56vw); } .phone:not(.flying) #attrib { left: auto; width: min(330px, 42vw); top: calc(var(--st) + 60px); bottom: auto; }
+}
+
+/* ---- the start menu: titles stay clear of the bar at the top and of the map credit ---- */
+.phone #menu section { padding: calc(var(--st) + 74px) calc(var(--sr) + 18px) calc(var(--sb) + 42px) calc(var(--sl) + 18px); } .phone #menu .bar { padding: 0 calc(var(--sr) + 10px) 0 calc(var(--sl) + 10px); top: var(--st); }
+.phone #menu .pick { gap: 0 24px; margin-top: 4px; } .phone #menu .pick a { min-height: 44px; }
+@media (orientation: landscape) {
+  .phone #menu h1 { font-size: 40px; } .phone #menu h2 { font-size: 32px; } .phone #menu p { font-size: 16px; line-height: 1.3; } .phone #menu section { gap: 10px; padding-top: calc(var(--st) + 64px); padding-bottom: calc(var(--sb) + 20px); } .phone #menu #mFly { align-items: flex-start; } .phone #mFly > :not(.pick) { max-width: 54%; } .phone #mFly .line { gap: 10px; } .phone .go { min-height: 50px; width: auto; padding: 8px 40px; font-size: 19px; }
+  .phone #mTasks, .phone .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .phone #mTasks a { grid-template-columns: 88px 1fr; min-height: 74px; } .phone #mTasks b { font-size: 18px; padding-top: 8px; } .phone #mTasks span { font-size: 14px; padding-top: 1px; } .phone #mTasks em { font-size: 13px; padding: 2px 14px 7px; } .phone .tiles button { min-height: 58px; } .phone .air button { flex: 1 1 30%; min-height: 48px; } .phone #mTask .line p { display: none; }
+  .phone #menu #line { grid-auto-columns: 224px; } .phone #menu #line img { height: 96px; aspect-ratio: auto; } .phone #line b { font-size: 18px; padding: 8px 12px 0; } .phone #line span { padding: 0 12px; font-size: 14px; } .phone #line dl { margin: 6px 12px 8px; }
+  .phone:not(.flying) #out::after { background: linear-gradient(90deg, #141c11d0 20%, transparent 70%); inset: 0; }
+}
+@media (orientation: portrait) and (max-height: 640px) { .phone #menu h1 { font-size: 13.5vw; } .phone #menu #mFly { gap: 12px; padding-bottom: calc(var(--sb) + 50px); } .phone #menu .pick a { min-height: 40px; font-size: 16px; } .phone .go { min-height: 54px; } }
