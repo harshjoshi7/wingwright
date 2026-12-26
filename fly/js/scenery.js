@@ -27,7 +27,7 @@ export class Scenery {
   async load() {
     const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
-    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
+    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
   put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
@@ -60,7 +60,7 @@ export class Scenery {
   buildings(v) {
     const n = Math.min(v.length / 7, this.q.buildings), P = new Float32Array(4 * n), D = new Float32Array(4 * n), W = new Float32Array(3 * n), R = new Float32Array(3 * n), pal = this.colours(), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
-      const { E, N, w, d, turn, h, kind, pitched } = small(v, 7 * i, this.look.pitched), r = hash(E, N), r2 = hash(N, E);
+      const { E, N, mE, mN, w, d, turn, h, kind, pitched } = small(v, 7 * i, this.look.pitched), r = hash(mE, mN), r2 = hash(mN, mE);
       P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + (pitched ? 0.5 : 0)], 4 * i);
       const house = kind < 2; c.copy((house ? pal.walls : pal.big)[Math.floor(r * 5)]).multiplyScalar(0.88 + 0.2 * r2); W.set([c.r, c.g, c.b], 3 * i);
       c.copy((house && D[4 * i + 3] % 1 ? pal.roofs : pal.flat)[Math.floor(r2 * 4)]).multiplyScalar(0.85 + 0.3 * r); R.set([c.r, c.g, c.b], 3 * i);
@@ -80,23 +80,30 @@ export class Scenery {
     }
     this.stamp++;
   }
-  outlines(v) {                                                                                    // large buildings with their true outline
-    const pos = [], nor = [], col = [], wall = [], idx = [], pal = this.colours();
-    for (let o = 0; o < v.length;) {
-      const n = v[o], h = v[o + 1] / 10, kind = Math.max(1, v[o + 2]), pts = []; o += 3; let cN = 0, cE = 0;
+  outlines(v) {                                                                                    // buildings with their true outline, in squares of 1.5 km like the others
+    const squares = new Map(), pal = this.colours(), paint = this.wallMaterial(false); paint[0].side = THREE.DoubleSide; let left = this.q.corners ?? Infinity;
+    for (let o = 0; o < v.length && left > 0;) {
+      const n = v[o], h = v[o + 1] / 10, type = v[o + 2], kind = Math.max(1, type), pts = []; o += 3; left -= n; let cN = 0, cE = 0;
       for (let k = 0; k < n; k++, o += 2) { pts.push(new THREE.Vector2(v[o] / 2, v[o + 1] / 2)); cE += v[o] / 2 / n; cN += v[o + 1] / 2 / n; }
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();                                        // east, north: counter-clockwise
-      const y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = pal.flat[Math.floor(hash(cN, cE) * 4)]; let along = 0;
+      const key = `${Math.floor(cE / 1500)},${Math.floor(cN / 1500)}`; let q = squares.get(key); if (!q) squares.set(key, q = { pos: [], nor: [], col: [], wall: [], idx: [] }); const { pos, nor, col, wall, idx } = q;
+      let reach = Infinity, round = true; for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n], c = pts[(k + 2) % n]; reach = Math.min(reach, ((b.x - a.x) * (cN - a.y) - (b.y - a.y) * (cE - a.x)) / Math.max(a.distanceTo(b), 0.1)); if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) < -0.3 * b.distanceTo(c)) round = false; }
+      const sloped = type < 1 && round && reach > 2 && reach < 9 && hash(cN, cE) < this.look.pitched, rise = sloped ? Math.min(4, reach * 0.55) : 0, top = h - rise * 0.6, y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = (sloped ? pal.roofs : pal.flat)[Math.floor(hash(cN, r) * 4)]; let along = 0;
       for (let k = 0; k < n; k++) {
         const a = pts[k], b = pts[(k + 1) % n], l = a.distanceTo(b), base = pos.length / 3, nx = (b.y - a.y) / l, nN = -(b.x - a.x) / l; if (l < 0.1) continue;
-        for (const [p, u, yy] of [[a, along, -8], [b, along + l, -8], [b, along + l, h], [a, along, h]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); }
+        for (const [p, u, yy] of [[a, along, -8], [b, along + l, -8], [b, along + l, top], [a, along, top]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); }
         idx.push(base, base + 1, base + 2, base, base + 2, base + 3); along += l;
       }
-      const base = pos.length / 3; for (const p of pts) { pos.push(p.x, y + h, -p.y); nor.push(0, 1, 0); col.push(f.r, f.g, f.b); wall.push(p.x, p.y, -1, r); }
+      if (rise) {                                                                                 // a roof that slopes up from every wall to a small flat top
+        for (let k = 0; k < n; k++) {
+          const a = pts[k], b = pts[(k + 1) % n], A = new THREE.Vector3(a.x, y + top, -a.y), B = new THREE.Vector3(b.x, y + top, -b.y), up = p => new THREE.Vector3(cE + (p.x - cE) * 0.3, y + top + rise, -(cN + (p.y - cN) * 0.3)), D = up(a), C = up(b), m = B.clone().sub(A).cross(D.clone().sub(A)).normalize(), base = pos.length / 3; if (!(m.y > 0)) continue;
+          for (const p of [A, B, C, D]) { pos.push(p.x, p.y, p.z); nor.push(m.x, m.y, m.z); col.push(f.r, f.g, f.b); wall.push(p.x, p.z, -1, r); } idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        }
+      }
+      const base = pos.length / 3, in3 = rise ? 0.3 : 1; for (const p of pts) { pos.push(cE + (p.x - cE) * in3, y + top + rise, -(cN + (p.y - cN) * in3)); nor.push(0, 1, 0); col.push(f.r, f.g, f.b); wall.push(p.x, p.y, -1, r); }
       for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) idx.push(...t.map(k => base + k));
     }
-    const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", pos, 3], ["normal", nor, 3], ["col", col, 3], ["wall", wall, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(idx);
-    const paint = this.wallMaterial(false); paint[0].side = THREE.DoubleSide; this.add(g, ...paint);
+    for (const q of squares.values()) { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", q.pos, 3], ["normal", q.nor, 3], ["col", q.col, 3], ["wall", q.wall, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(q.idx); g.computeBoundingSphere(); this.add(g, ...paint); }
   }
   // ---------------------------------------------------------------- trees around the camera, grown cell by cell
   forest() {

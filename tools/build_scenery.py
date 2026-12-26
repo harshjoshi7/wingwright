@@ -250,6 +250,81 @@ def draw(p, maps, parts, feats, found, mid, wc, half):
     return np.clip(img, 0, 255), conc, roof, cv2.max(cv2.max(cv2.max(pave, conc), road), cv2.max(roof, rail)), wet, wat, cls, field
 
 
+def houses(p, B, parts):
+    """Every building near the airport once, none inside another: [rank, area, height, kind, outline, distance]."""
+    import shapely
+    run = np.array([math.sin(p.course), math.cos(p.course)]); side = np.array([run[1], -run[0]]); found = []
+    for g, H, f, c, s in zip(*(B[k] for k in ("geometry", "height", "num_floors", "class", "subtype"))):
+        for q in parts(g):
+            if q.geom_type != "Polygon": continue
+            e = p.local(q.exterior.coords); ctr = (e.min(0) + e.max(0)) / 2; dist = math.hypot(*ctr); x, y = e.T; area = abs(np.dot(x[:-1], y[1:]) - np.dot(x[1:], y[:-1])) / 2
+            if dist > 9000 or area < 18: continue
+            # with a height from the map, its number of floors, or its kind and size
+            t = (H or (f * 3.1 + 1 if f else 14 if c in ("apartments", "hotel", "office", "hospital") else 16 if c in ("church", "cathedral") else 3.2 if c in ("shed", "garage", "garages", "roof", "allotment_house", "hut", "carport", "service")
+                 else 10 if s in ("industrial", "commercial", "transportation") or area > 1800 else 5.5 if area < 70 else 7.5 if area < 260 else 10.5))
+            kind = 3 if t > 28 else 2 if s in ("industrial", "commercial", "transportation") or area > 1500 else 1 if c in ("apartments", "office", "hotel") or t > 11 else 0
+            found.append((math.hypot(ctr @ side, max(0, abs(ctr @ run) - 1500) * .55) / 1000 - math.log2(max(area, 20) / 60) * 1.1 - (t > 25) * 3, area, t, kind, e, dist))
+    # the map also holds buildings drawn twice and parts of buildings: a smaller one that lies mostly inside a larger one stays only if it is a tower that rises out of it
+    shapes = np.array([shapely.make_valid(shapely.Polygon(f[4])) for f in found], object); tree = shapely.STRtree(shapes); size = shapely.area(shapes); out = set()
+    a, b = tree.query(shapes, predicate="intersects"); k = (size[a] < size[b]) | ((size[a] == size[b]) & (a < b)); a, b = a[k], b[k]
+    share = shapely.area(shapely.intersection(shapes[a], shapes[b])) / np.maximum(size[a], 1)
+    for i, j, s in zip(a, b, share):
+        if s > .3 and not (s > .95 and found[i][2] > found[j][2] + 4): out.add(i)
+    return [f for i, f in enumerate(found) if i not in out]
+
+
+def wings(e):
+    """The outline as one to four upright boxes [middle, size, turn], or None if boxes do not fit it: found on a grid laid along its walls."""
+    (cx, cy), (w, d), ang = cv2.minAreaRect(e.astype("f4")); a = math.radians(ang); c, s = math.cos(a), math.sin(a); M = np.array([[c, s], [-s, c]])
+    q = (e - (cx, cy)) @ M.T; step = max(.25, max(w, d) / 160); n, m = int(d / step) + 1, int(w / step) + 1; full = np.zeros((n, m), "u1")
+    cv2.fillPoly(full, [np.round((q + (w / 2, d / 2)) / step * 16).astype("i4")], 1, cv2.LINE_8, 4); left, area, out = full.copy(), full.sum(), []
+    if area / full.size > .93: return [(cx, cy, w, d, a)]
+    while len(out) < 4 and left.sum() > .05 * area:
+        best, h = (0,), np.zeros(m, int)                       # the largest box that still fits into what is left
+        for r in range(n):
+            h = np.where(left[r], h + 1, 0); stack = []
+            for k in range(m + 1):
+                v, at = h[k] if k < m else 0, k
+                while stack and stack[-1][1] >= v:
+                    at, u = stack.pop()
+                    if u * (k - at) > best[0]: best = (u * (k - at), r - u + 1, r + 1, at, k)
+                stack.append((at, v))
+        if best[0] * step * step < max(8, .09 * area * step * step) or min(best[2] - best[1], best[4] - best[3]) * step < 2.2: break
+        _, r0, r1, k0, k1 = best; left[r0:r1, k0:k1] = 0; x, y = ((k0 + k1) * step - w) / 2, ((r0 + r1) * step - d) / 2; out.append((cx + c * x - s * y, cy + s * x + c * y, (k1 - k0) * step, (r1 - r0) * step, a))
+    return out if out and left.sum() < .16 * area else None
+
+
+def shapes(p, found):
+    """buildings.bin: boxes for what is made of right angles, true outlines for the rest. A box never reaches into the neighbour."""
+    import shapely
+    found = sorted(found, key=lambda t: t[0])[:34000]; plan = np.array([shapely.make_valid(shapely.Polygon(f[4])) for f in found], object); tree = shapely.STRtree(plan); boxes, polys = [], []
+    for i, (_, area, t, kind, e, dist) in enumerate(found):
+        if len(boxes) >= 7 * 40000: break
+        fit = wings(e) if area < 1500 or len(e) < 6 else None
+        for k in ((1, .95, .9, .84) if area < 450 else (1,)):      # a house may be drawn a little smaller to keep clear of its neighbour
+            if not fit: break
+            u = shapely.union_all([shapely.Polygon([(x + math.cos(a) * j * w * k / 2 - math.sin(a) * i2 * d * k / 2, y + math.sin(a) * j * w * k / 2 + math.cos(a) * i2 * d * k / 2) for j, i2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))]) for x, y, w, d, a in fit])
+            over = u.difference(plan[i])
+            if not any(q != i and over.intersection(plan[q]).area > max(1.5, .02 * min(area, plan[q].area)) for q in tree.query(u)):
+                x0, y0, w0, d0, a0 = fit[0]; pitched = min(w0, d0) < 16 and max(w0, d0) < 45 and kind == 0
+                for n, (x, y, w, d, a) in enumerate(fit):
+                    if n and pitched:                              # a wing's roof runs on into the main one
+                        c, s = math.cos(a), math.sin(a); dx, dy = x0 - x, y0 - y; u0, v0 = c * dx + s * dy, c * dy - s * dx
+                        if w >= d and abs(abs(u0) - (w + w0) / 2) < .6: r = w0 / 2 if w0 < d0 else 0; x += math.copysign(r / 2, u0) * c; y += math.copysign(r / 2, u0) * s; w += r
+                        elif d > w and abs(abs(v0) - (d + d0) / 2) < .6: r = d0 / 2 if d0 < w0 else 0; x -= math.copysign(r / 2, v0) * s; y += math.copysign(r / 2, v0) * c; d += r
+                    boxes += [round(x * 2), round(y * 2), round(w * k * 10), round(d * k * 10), round(math.remainder(a, math.pi) * 1e4), round(t * 10), kind + 4 * (n > 0)]    # 4: belongs to the box before it
+                break
+        else: fit = None
+        if fit: continue
+        for tight in (.6, .3, 0):
+            z = cv2.approxPolyDP(e[:-1].astype("f4")[:, None], tight, True)[:, 0] if tight else e[:-1]
+            z = np.round(z * 2).astype(int); z = z[np.any(z != np.roll(z, 1, 0), 1)]
+            if len(z) >= 3 and shapely.Polygon(z).is_valid: break
+        else: continue
+        polys += [len(z), int(t * 10), kind] + z.ravel().tolist()
+    return boxes, polys
+
+
 def bake(p, out):
     import shapely
     maps = {t: p.keep(t, lambda: overture(p, t)) for t in THEMES}
@@ -259,26 +334,9 @@ def bake(p, out):
     os.makedirs(out, exist_ok=True)
     def parts(g): g = shapely.from_wkb(g); return list(g.geoms) if hasattr(g, "geoms") else [g]
     def feats(t): d = maps[t]; return zip(d["geometry"], d["subtype"], d["class"])
-    # buildings, with a height from the map, its number of floors, or its kind and size
-    B = maps["building"]; found = []; big_ones = []; run = np.array([math.sin(p.course), math.cos(p.course)]); side = np.array([run[1], -run[0]])
-    for g, H, f, c, s in zip(*(B[k] for k in ("geometry", "height", "num_floors", "class", "subtype"))):
-        for q in parts(g):
-            if q.geom_type != "Polygon": continue
-            e = p.local(q.exterior.coords); ctr = (e.min(0) + e.max(0)) / 2; dist = math.hypot(*ctr); x, y = e.T; area = abs(np.dot(x[:-1], y[1:]) - np.dot(x[1:], y[:-1])) / 2
-            if dist > 9000 or area < 18: continue
-            t = (H or (f * 3.1 + 1 if f else 14 if c in ("apartments", "hotel", "office", "hospital") else 16 if c in ("church", "cathedral") else 3.2 if c in ("shed", "garage", "garages", "roof", "allotment_house", "hut", "carport", "service")
-                 else 10 if s in ("industrial", "commercial", "transportation") or area > 1800 else 5.5 if area < 70 else 7.5 if area < 260 else 10.5))
-            kind = 3 if t > 28 else 2 if s in ("industrial", "commercial", "transportation") or area > 1500 else 1 if c in ("apartments", "office", "hotel") or t > 11 else 0
-            found.append((math.hypot(ctr @ side, max(0, abs(ctr @ run) - 1500) * .55) / 1000 - math.log2(max(area, 20) / 60) * 1.1 - (t > 25) * 3, area, t, kind, e, dist))
-            if area > 700 and dist < 3500: big_ones.append(e)
+    found = houses(p, maps["building"], parts); big_ones = [e for _, area, _, _, e, dist in found if area > 700 and dist < 3500]
     (field_img, conc, roof, *_), (near_img, _, near_roof, hard, wet_near, wat, cls, grounds) = (draw(p, maps, parts, feats, found, mid, wc, half) for half in (FIELD, NEAR))
-    found.sort(key=lambda t: t[0]); boxes, polys = [], []
-    for _, area, t, kind, e, dist in found[:34000]:           # first what stands near the approaches or is large; the rest stays in the picture only
-        (cx, cy), (w, d), ang = cv2.minAreaRect(e.astype("f4")); fill = area / max(w * d, 1)
-        if area > 450 and fill < .8 and len(e) < 120 and dist < 7000:
-            z = cv2.approxPolyDP(e[:-1].astype("f4")[:, None], 1., True)[:, 0]
-            if len(z) >= 3: polys += [len(z), int(t * 10), kind] + np.round(z * 2).astype(int).ravel().tolist(); continue
-        k = math.sqrt(max(fill, .5)) if fill < .8 else 1; boxes += [round(cx * 2), round(cy * 2), round(w * k * 10), round(d * k * 10), round(math.radians(ang) * 1e4), round(t * 10), kind]
+    boxes, polys = shapes(p, found)                           # first what stands near the approaches or is large; the rest stays in the picture only
     stands = []                                               # an airliner at each gate: nose to the building, clear of the others
     for g in [p.local(np.array(shapely.from_wkb(g).coords))[0] for g, s, c in feats("infra") if c == "airport_gate"]:
         best = None

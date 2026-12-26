@@ -48,17 +48,18 @@ export class Obstacles {
   }
 }
 
-/** Reads scenery/<airport>/buildings.bin (unzipped) into obstacles. most: how many small buildings are drawn. look: share of pitched roofs. */
-export function readBuildings(obstacles, buffer, most, pitched) {
+/** Reads scenery/<airport>/buildings.bin (unzipped) into obstacles. most: how many small buildings are drawn, corners: how many corners of true outlines. look: share of pitched roofs. */
+export function readBuildings(obstacles, buffer, most, pitched, corners = Infinity) {
   const [boxes, polys, stands] = new Int32Array(buffer, 0, 3), v = new Int16Array(buffer, 12);
   for (let i = 0; i < Math.min(boxes, most); i++) { const b = small(v, 7 * i, pitched); obstacles.box(b.E, b.N, b.w, b.d, b.turn, ...roof(b.d, b.h, b.pitched)); }
-  for (let o = 7 * boxes, end = o + polys; o < end;) { const n = v[o], h = v[o + 1] / 10, pts = []; o += 3; for (let k = 0; k < n; k++, o += 2) pts.push([v[o] / 2, v[o + 1] / 2]); obstacles.outline(pts, h); }
+  for (let o = 7 * boxes, end = o + polys, left = corners; o < end && left > 0;) { const n = v[o], h = v[o + 1] / 10, pts = []; o += 3; left -= n; for (let k = 0; k < n; k++, o += 2) pts.push([v[o] / 2, v[o + 1] / 2]); obstacles.outline(pts, h); }
   for (let i = 0, o = 7 * boxes + polys; i < stands; i++, o += 3) obstacles.airliner(v[o] / 2, v[o + 1] / 2, v[o + 2] / 1e4);
 }
 export const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-/** One small building of the file. The ridge runs along the longer side. */
+/** One small building of the file, or one wing of it: a wing (4 added to its kind) follows its main part and has the same height, colours and sort of roof. The ridge runs along the longer side. */
 export function small(v, o, pitched) {
-  const E = v[o] / 2, N = v[o + 1] / 2, kind = v[o + 6]; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4;
+  let m = o; while (v[m + 6] > 3) m -= 7;
+  const E = v[o] / 2, N = v[o + 1] / 2, mE = v[m] / 2, mN = v[m + 1] / 2, kind = v[m + 6]; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4;
   if (d > w) { [w, d] = [d, w]; turn += Math.PI / 2; }
-  return { E, N, w, d, turn, h: v[o + 5] / 10, kind, pitched: kind === 0 && d < 16 && hash(N, E) < pitched };
+  return { E, N, mE, mN, w, d, turn, h: v[o + 5] / 10, kind, pitched: kind === 0 && Math.min(v[m + 2], v[m + 3]) < 160 && Math.max(v[m + 2], v[m + 3]) < 450 && d < 16 && hash(mN, mE) < pitched };
 }
