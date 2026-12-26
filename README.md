@@ -4,6 +4,8 @@ Design a light aircraft in the browser, analyse it, then fly it. Shape it in the
 
 **[Open Wingwright](https://wingwrightaero.vercel.app/)** · **[Go straight to the simulator](https://wingwrightaero.vercel.app/fly/)** · **[Pick a ready aircraft](https://wingwrightaero.vercel.app/fly/#choose)**
 
+The current version is 1.2.0. The [releases](https://github.com/harshjoshi7/wingwright/releases) list what each version added, from the first modification bench to the flight simulator.
+
 ![The start screen in the hangar: take a job, design freely or fly now](docs/start.jpg)
 
 The start screen offers three ways in. **Take a job** gives you a customer and a target, **Design freely** opens the hangar, and **Fly now** goes to the simulator without designing anything. The bar at the top switches between the hangar, the test lab, the engineering bench and the simulator at any time. The eye button hides every panel, and the button next to it fills the screen.

@@ -43,7 +43,7 @@ function watch() {
   const link = WebGL2RenderingContext.prototype.linkProgram;
   WebGL2RenderingContext.prototype.linkProgram = function (pr) { link.call(this, pr); if (!this.getProgramParameter(pr, this.LINK_STATUS)) this.getAttachedShaders(pr).forEach((s) => { const l = this.getShaderInfoLog(s); if (l) window.wwErrors.push(l.slice(0, 300)); }); };
   const get = HTMLCanvasElement.prototype.getContext;
-  HTMLCanvasElement.prototype.getContext = function (k, o) { return get.call(this, k, /webgl/.test(k) ? { ...o, preserveDrawingBuffer: true } : o); };
+  HTMLCanvasElement.prototype.getContext = function (k, o) { const gl = /webgl/.test(k), c = get.call(this, k, gl ? { ...o, preserveDrawingBuffer: true } : o); if (gl && c) this.ww3d = true; return c; };
   window.wwMagenta = (sel) => { const c = document.querySelector(sel), s = document.createElement('canvas'); s.width = c.width; s.height = c.height; const g = s.getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, s.width, s.height).data; let n = 0, seen = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 70 && d[i + 2] > 200) n++; if (d[i] + d[i + 1] + d[i + 2] > 30) seen++; } return { n, seen: seen / (d.length / 4) }; };
 }
 
@@ -75,7 +75,7 @@ async function task(browser, base, t) {
     await p.waitForFunction((fly) => (fly ? window.__sim && __sim.land && __sim.land.there && __sim.land.uniforms.uMid.value.image.width > 1 : window.WWHangar && document.body.classList.contains('loaded')), !!t.page, { timeout: 90000 });
     await t.run(p, async (what) => {
       await p.waitForTimeout(2500);
-      let r; for (let i = 0; i < 15 && !(r && r.length && r.every((x) => x.n > 0 || x.seen > 0.3)); i++) { if (i) await p.waitForTimeout(1000); r = await p.evaluate(() => { const c = [...document.querySelectorAll('canvas')].filter((x) => x.offsetWidth > 200 && x.getContext('webgl2')); c.forEach((x, i) => { x.dataset.ww = i; }); return c.map((x, i) => window.wwMagenta(`[data-ww="${i}"]`)); }); }      // a slow computer needs longer for the first picture
+      let r; for (let i = 0; i < 15 && !(r && r.length && r.every((x) => x.n > 0 || x.seen > 0.3)); i++) { if (i) await p.waitForTimeout(1000); r = await p.evaluate(() => { const c = [...document.querySelectorAll('canvas')].filter((x) => x.offsetWidth > 200 && x.ww3d); c.forEach((x, i) => { x.dataset.ww = i; }); return c.map((x, i) => window.wwMagenta(`[data-ww="${i}"]`)); }); }      // a slow computer needs longer for the first picture
       say(r.length > 0 && r.every((x) => x.n === 0 && x.seen > 0.3), `${t.name}, ${what}: ${r.map((x) => `${x.n} magenta pixels, ${Math.round(100 * x.seen)} % of the picture drawn`).join('; ')}`);
       if (process.env.PICTURES) await p.screenshot({ path: path.join(process.env.PICTURES, `${t.name}-${what}.png`.replace(/[ ,]+/g, '-')) });
     });
