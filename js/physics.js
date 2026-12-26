@@ -226,9 +226,14 @@
     return (1 + 0.6 / xcm * tc + 100 * Math.pow(tc, 4)) * (1.34 * Math.pow(Math.max(M, 1e-3), 0.18));
   }
   function fuselageWetted(L, D) {
-    const f = L / D;
-    return Math.PI * D * L * Math.pow(1 - 2 / f, 2 / 3) * (1 + 1 / (f * f)); // Torenbeek
+    const f = L / D, slender = f > 2 ? f * Math.pow(1 - 2 / f, 2 / 3) * (1 + 1 / (f * f)) : 0;                    // Torenbeek
+    // Torenbeek's fit falls to nothing at f = 2. An ellipsoid of the same length and width has more skin below f = 6.
+    const g = Math.max(f, 1.0001), e = Math.sqrt(1 - 1 / (g * g));
+    return Math.PI * D * D * Math.max(slender, 0.5 * (1 + g / e * Math.asin(e)));
   }
+
+  /** Least trimmed lift carried on with. A CG far behind a short tail arm needs so much tail load that no lift is left. */
+  const CL_FLOOR = 0.1;
 
   /** Component drag buildup, returns { cd0, parts:[{name, DA}] } where DA = D/q in m^2. */
   function parasiteDrag(ac, geom, atm, V) {
@@ -447,9 +452,14 @@
   }
   /** Estimated wing mass change from the preset's own wing (ac.wingRef), 0 when switched off. The entered
    *  empty mass already contains the original wing, so only the difference is added. ac.stK: mass of the
-   *  structure chosen in the test lab over that of the preset's structure, from the finite-element model. */
+   *  structure chosen in the test lab over that of the preset's structure, from the finite-element model.
+   *  The original wing is no more than WING_MOST of the entered empty mass (14 to 35 % in the presets). For a lighter
+   *  aircraft the estimate shrinks in proportion, so that a smaller wing never takes off more than was there. */
+  const WING_MOST = 0.45;
   function wingMassDelta(ac) {
-    return ac.wingWeight && ac.wingRef ? wingMass(ac) * (ac.stK || 1) - wingMass(ac.wingRef) : 0;
+    if (!ac.wingWeight || !ac.wingRef) return 0;
+    const ref = wingMass(ac.wingRef);
+    return (wingMass(ac) * (ac.stK || 1) - ref) * Math.min(1, WING_MOST * ac.massEmpty / ref);
   }
 
   // -------------------------------------------------------- weight and balance
@@ -558,7 +568,7 @@
     prop.AF = propActivityFactor(ac.propC75);
     return {
       ac, geom, af, llt, stall, CLmaxClean, CLmaxFlap, sFus, K_VISC, prop, trim,
-      CLmaxTrim: trim.airplaneCL(CLmaxClean), CLmaxFlapTrim: trim.airplaneCL(CLmaxFlap),
+      CLmaxTrim: Math.max(CL_FLOOR, trim.airplaneCL(CLmaxClean)), CLmaxFlapTrim: Math.max(CL_FLOOR, trim.airplaneCL(CLmaxFlap)),
       stab: { ARh, aT, aW, downwash, etaT, VH, npShift, xAc, xNp, SM, xLeMac,
               npPctMac: 100 * (xNp - xLeMac) / geom.mac,
               smAftLimit: (xNp - xLeMac) / geom.mac - ac.cgAft / 100,
@@ -1252,6 +1262,9 @@
     try { if (!cruise.stalled) dyn = dynamicModes(model, ac.altitude, ac.cruiseTAS); } catch (e) { dyn = null; }
     const Ixx = model.mass * Math.pow(ac.span * ac.rgx / 2, 2), ctl = controlPower(model, envSL, { Ixx });
     const warnings = [];
+    if (model.CLmaxTrim <= CL_FLOOR) warnings.push({ level: 'bad', text: 'The tail cannot balance the wing with this CG and tail arm: hardly any lift is left. Move the CG forward or the tail aft.' });
+    const slim = ac.fusLength / ac.fusWidth;
+    if (slim < 4) warnings.push({ level: 'warn', text: `Fuselage only ${slim.toFixed(1)} times as long as it is wide: the drag estimate is rough below 4.` });
     if (model.stab.SM < 0) warnings.push({ level: 'bad', text: 'Statically unstable: CG is aft of the neutral point.' });
     else if (model.stab.SM < 0.05) warnings.push({ level: 'warn', text: 'Static margin below 5 % MAC: very light pitch stability.' });
     else if (model.stab.SM > 0.35) warnings.push({ level: 'warn', text: 'Static margin above 35 % MAC: very nose-heavy, large trim loads.' });

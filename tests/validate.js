@@ -126,6 +126,8 @@ for (const Re of [1e6, 1e7, 1e8]) {
   check('Skin friction', `Cf turbulent Re = ${Re.toExponential(0)} vs Karman-Schoenherr`, W.cfTurbulent(Re, 0), schoenherr(Re), 0.03);
 }
 check('Skin friction', 'Torenbeek fuselage wetted area tends to pi D L for slender body', W.fuselageWetted(100, 1) / (Math.PI * 100), 1, 0.015);
+check('Skin friction', 'fuselage as long as it is wide: the skin of a sphere', W.fuselageWetted(2, 2) / (Math.PI * 4), 1, 1e-3);
+truthy('Skin friction', 'a wider fuselage of the same length never has less skin', Array.from({ length: 21 }, (_, i) => W.fuselageWetted(4, 0.5 + 0.1 * i)).every((v, i, a) => !i || v > a[i - 1]));
 
 // ---------------------------------------- 5. Performance numerics vs closed form
 // Anderson, Introduction to Flight, "CP-1" light aircraft: b = 35.8 ft, S = 174 ft^2,
@@ -571,6 +573,19 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   const pr = W.payloadRange(wide), p = pr.mtowLine[0];
   check(G, 'payload-range: empty + wing change + payload + fuel = MTOW', b.massEmpty + dm + p.payload + p.fuel, b.mtow, 1e-12);
   check(G, 'payload-range: current loading matches the analysis range (nm)', pr.current.range, on.range.rangeCruise / 1852, 1e-9);
+})();
+// ------------------------------------------------- 12. No design may give numbers that are none
+(function () {
+  const G = 'Extreme designs', fine = (r) => [r.model.mass, r.model.wb.to.pct, r.cruise.CD, r.cruise.LD, r.envSL.vs, r.envSL.rocMax].every(Number.isFinite) && r.ceil.absolute >= r.ceil.service;   // above 12,000 m a ceiling reads Infinity
+  for (const w of [2, 2.01, 2.2, 2.5]) {
+    const r = W.analyse(Object.assign({}, PRESETS.trainer4, { fusLength: 4, fusWidth: w }));
+    truthy(G, `fuselage 4 m long and ${w} m wide: numbers everywhere and a ceiling below the stock one`, fine(r) && r.ceil.service < W.analyse(PRESETS.trainer4).ceil.service, `${r.ceil.service.toFixed(0)} m`);
+  }
+  const g = PRESETS.motorglider, tiny = Object.assign({}, g, { wingWeight: 1, span: 5, area: 5, massFront: 0, massBag: 0, massFuel: 0, massReserve: 0, massEmpty: 150 }), t = W.analyse(tiny);
+  truthy(G, 'smallest wing on the smallest empty mass: more than half of it is left', fine(t) && t.model.mass > 75 && t.model.mass < 150, `${t.model.mass.toFixed(1)} kg`);
+  truthy(G, 'an unchanged wing adds nothing to a light aircraft either', W.buildModel(Object.assign({}, g, { wingWeight: 1, massEmpty: 150 })).wb.wingDelta === 0);
+  const far = W.analyse(Object.assign({}, PRESETS.trainer4, { hArm: 1.5, xEmpty: 8 }));
+  truthy(G, 'CG far behind a short tail arm: numbers, and a warning', fine(far) && far.warnings.some((w) => /tail cannot balance/.test(w.text)));
 })();
 console.log(out.join('\n'));
 console.log(`\n${pass} passed, ${fail} failed`);

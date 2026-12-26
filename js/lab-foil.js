@@ -3,7 +3,7 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261226h';
+import * as Ink from './contour.js?v=20261226i';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {
@@ -78,11 +78,11 @@ export function createFoil(ctx) {
   }
   /**
    * Colours: the ends follow the section and the angle; pressures keep the steps they would have at sea level at this speed,
-   * so that thinner air shows as fewer lines and paler colours. A sharp suction peak runs past the end of the scale.
+   * so that thinner air shows as fewer lines and paler colours, but never go below a vacuum. A sharp suction peak runs past the end of the scale.
    */
   function scaleNow() {
     const S = F.SHOW[what], q = what === 'pressure' ? airAt(0) : A, c0 = Math.min(-0.4, ...sol.cp), lo = c0 > -1.5 ? c0 : -1.5 + 0.35 * (c0 + 1.5), a = S.get(F.state(q, lo, 1)), b = S.get(F.state(q, 1, 1)), free = S.free(q);
-    const d = [Math.min(a, b) - free, Math.max(a, b) - free], here = S.free(A); if (what === 'speed' || what === 'mach') d[0] = -free; return Ink.scaleOf(F, here + d[0], here, here + d[1], 24);
+    const d = [Math.min(a, b) - free, Math.max(a, b) - free], here = S.free(A); if (what === 'speed' || what === 'mach') d[0] = -free; if (what === 'pressure') d[0] = Math.max(d[0], -0.95 * here); return Ink.scaleOf(F, here + d[0], here, here + d[1], 24);
   }
   const pic = document.createElement('canvas'), pg = pic.getContext('2d'), close = document.createElement('canvas'), cg = close.getContext('2d');
   function paintField(c) {

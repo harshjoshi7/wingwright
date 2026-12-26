@@ -4,7 +4,7 @@
  * loads as arrows, each test up to the break, sizing, and layouts compared by weight.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226h';
+import * as Ink from './contour.js?v=20261226i';
 
 const KT = 0.514444, G0 = 9.80665, rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), METAL = [0.75, 0.77, 0.72], STOUT = rgb(0xd9b44a), SHEET = [0.62, 0.65, 0.58], HOLD = rgb(0x1b211a);
 const RAMP = Array.from({ length: 10 }, (_, i) => Ink.heat((i + 0.5) / 10).map((v) => v / 255));

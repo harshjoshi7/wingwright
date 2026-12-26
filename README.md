@@ -116,6 +116,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper Esri photos are laid on top.
 - **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
 - **Start where you like:** on the runway, on a three-mile final, or at the design's cruise height and speed. The glider starts after the tow, 600 m above the runway.
+- **Automatic landing:** the autopilot flies the approach, touches down and brakes to a stop. It adds speed for gusts. Each aircraft has a wind limit, 23 kt or 12 kt from the side for the Cessna 172P. In more wind, in rough air or where the runway is too short, the start page says why it is not on offer.
 - **Wing strength:** the wing breaks at the load the test lab calculated. **Try to break the wing** in the settings starts you high enough to do it.
 - **Engine switch:** press I, or the button, to stop and start the engine. Two seconds after a landing has come to a stop the parking brake goes on, then the engine shuts down and the propeller runs out. Open the throttle and it starts again.
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
@@ -249,7 +250,7 @@ The phugoid is less damped in OpenFLIGHT mainly because its thrust is constant, 
 
 ## Validation
 
-Run `node tests/validate.js` (Node 18 or later). The current result is **252 passed, 0 failed**. `node tests/flysim.js` checks the record sent to the flight simulator (24 passed): trim, drag, thrust, signs and link.
+Run `node tests/validate.js` (Node 18 or later). The current result is **261 passed, 0 failed**. `node tests/flysim.js` checks the record sent to the flight simulator (24 passed): trim, drag, thrust, signs and link.
 
 | Group | What is checked | Result |
 |---|---|---|
@@ -353,6 +354,7 @@ node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_crash.mjs
 node flight-model/tests/js/check_engine.mjs
 node flight-model/tests/js/check_challenges.mjs
+node flight-model/tests/js/check_autoland.mjs
 node flight-model/tests/js/check_flying.mjs
 node flight-model/tests/js/check_flying.mjs --ready
 ```

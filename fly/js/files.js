@@ -32,7 +32,10 @@ files.start = (() => {
   if (h.startsWith("#design=")) return { place: "LOWI" };
   if (h.startsWith("#challenge=") && Object.hasOwn(tasks, id)) { const [plane, place] = tasks[id].split(" "); return { plane, place, challenge: id }; }
   let plane = h.startsWith("#aircraft=") ? h.slice(10) : null; try { plane ??= localStorage.getItem("sixdof-aircraft"); } catch { /* private window */ }
-  return { plane: plane === "navion" ? null : plane || "c172p", place: "LOWI" };
+  // Another aircraft loads the page again: airport, weather and time stay as they were chosen in this tab (kept by main.js).
+  let kept = null; try { kept = JSON.parse(sessionStorage.getItem("sixdof-where")); } catch { /* private window, or not readable */ }
+  if (!/^[A-Z]{4}$/.test(kept?.place)) kept = null;
+  return { plane: plane === "navion" ? null : plane || "c172p", place: kept?.place ?? "LOWI", kept };
 })();
 {
   const name = files.start.plane;

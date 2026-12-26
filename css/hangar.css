@@ -95,6 +95,7 @@ body.hangar { height: 100dvh; overflow: hidden; background: var(--sky); font-fam
   .tag-card .fold { top: 4px; right: 6px; } .rb-top strong { font-size: 38px; min-width: 3.4em; } .rb-top { gap: 10px; } .rb-top span { font-size: 15px; min-width: 0; } .running .runbar { padding: 12px 14px; } .result { left: 16px; top: 14px; padding: 18px 20px; } .result h2 { font-size: 32px; }
   .board { align-items: flex-start; } .board-in { padding: 18px 0; } #cards { grid-auto-columns: 74vw; } .job { min-height: 380px; }
 }
+@media (max-width: 340px) { .topbar { padding: 0 8px; gap: 6px; } .modes :is(button, a) { padding: 0 9px; } }
 @media (max-width: 520px) { .tools .btn .wide { display: none; } .modes button[data-mode=bench] { font-size: 0; } .modes button[data-mode=bench]::after { content: "Bench"; font-size: 14px; } }
 
 /* fold a card to its heading and main figure; hide every panel */

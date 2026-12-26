@@ -183,11 +183,12 @@ function applyWind() {
   const turbW20 = S.turb * 45 * KT;
   if (!S.wf || S.wf.turbW20 !== turbW20) S.wf = new WindField({ W20: S.wind, turbW20, seed: windSeed });
   else S.wf.W20 = S.wind;
+  autoNote();
 }
-$("time").oninput = applySky; $("clouds").oninput = applyClouds;
+$("time").oninput = e => { if (e.isTrusted) menu.own = true; applySky(); }; $("clouds").oninput = applyClouds;
 ["wspd", "wdir", "turb"].forEach(id => $(id).addEventListener("input", e => { if (e.isTrusted) { freeFlight(); S.off = null; pressed(airs, null); } applyWind(); }));
 // ready-made weather: cloud, wind speed, turbulence, and the wind's angle to the runway, kept when the runway changes
-const airs = [...document.querySelectorAll("[data-air]")];
+const airs = [...document.querySelectorAll("[data-air]")], AIR = ["clouds", "wspd", "turb", "wdir"];
 function weather(set) {
   const v = set.split(",").map(Number); S.off = v[3];
   ["clouds", "wspd", "turb"].forEach((id, i) => { $(id).value = v[i]; }); turnWind(); applyClouds(); applyWind();
@@ -323,9 +324,21 @@ $("apAPR").onclick = () => {
   }
   if (!S.apOn && !apEngage()) return;
   S.fdOn = true;
-  const Vapp = design ? 1.3 * S.vStall() : 70 * KT; S.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: crs }, tas(Vapp, m.h)); S.ap.V_ias = Vapp;
+  const Vapp = S.approachSpeed(); S.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: crs }, tas(Vapp, m.h)); S.ap.V_ias = Vapp;
   S.ap.psi_sel = crs; apSelFields(); apButtons();
+  const bar = S.autolandBar(); if (bar) flash("Take over before touchdown", `${barText(bar)}. Until then the autopilot flies the approach`, 6, "#a35200");
 };
+/** Why the autopilot does not land this aircraft here in this weather. */
+function barText(bar) {
+  const [all, side] = S.autolandWind().map(v => Math.floor(v / KT + 0.01));
+  return { runway: "This runway is too short for the autopilot to stop on", turbulence: "Too rough for the autopilot to land", wind: `Too windy: the autopilot lands this aircraft in up to ${all} kt`, crosswind: `Too much crosswind: the autopilot lands this aircraft in up to ${side} kt from the side` }[bar];
+}
+/** The menu offers the automatic landing only where the autopilot can do it. */
+function autoNote() {
+  if (!S.strip || !S.wf || glider) return;
+  const b = document.querySelector("#mStart [data-start=auto]"), bar = S.autolandBar(); b.dataset.said ??= b.lastElementChild.textContent; b.dataset.bar = bar ?? "";
+  b.setAttribute("aria-disabled", !!bar); b.lastElementChild.textContent = bar ? `${barText(bar)}. ${bar === "runway" ? "Choose another airport" : "Choose a calmer sky"}` : b.dataset.said;
+}
 $("selHdg").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selHdg"); if (v !== null) { S.ap.setHdg((v % 360) * D2R); apButtons(); } } };
 $("selAlt").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selAlt"); if (v !== null) { S.ap.setAlt(apM(), v * 0.3048); apButtons(); } } };
 $("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd"); if (v !== null) { apSpeed(v * KT); apButtons(); } } };
@@ -523,7 +536,7 @@ function fly(start) {
   if (start === "task") start = task.tow ? "runway" : "air"; else if (task) freeFlight();
   menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") $("apAPR").click(); document.activeElement?.blur();
 }
-document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => fly(b.dataset.start); });
+document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => (b.dataset.start === "auto" && b.dataset.bar ? pages.scrollTo({ top: $(b.dataset.bar === "runway" ? "mPlace" : "mSky").offsetTop, behavior: still ? "auto" : "smooth" }) : fly(b.dataset.start)); });
 $("btnMenu").onclick = openMenu; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
 pages.addEventListener("keydown", e => e.stopPropagation());                                  // keys in the menu do not move the aircraft
 let grab = null;
@@ -719,7 +732,16 @@ phone.start(); layout();
 $("board").addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
 weather(challenge ? challenge.air : design && !ready ? "0.2,0,0,0" : "0.35,6,0.3333,10");             // a new design makes its first flight in calm air
 if (challenge) { $("airport").value = AIRPORTS.findIndex(a => a.icao === challenge.place); menu.own = true; S.end = challenge.end ?? 0; }
-setAirport(+$("airport").value); if (challenge) clock(challenge.time);
+const kept = challenge || design && !ready ? null : files.start.kept, keptAt = kept ? AIRPORTS.findIndex(a => a.icao === kept.place) : -1;             // chosen before this aircraft
+if (keptAt >= 0) {
+  $("airport").value = keptAt; S.end = kept.end === 1 ? 1 : 0;
+  if (kept.air) weather(kept.air); else { AIR.forEach((id, i) => { if (Number.isFinite(kept.set?.[i])) $(id).value = kept.set[i]; }); S.off = null; pressed(airs, null); }
+}
+setAirport(+$("airport").value); if (challenge) clock(challenge.time); else if (keptAt >= 0 && Number.isFinite(kept.time)) { menu.own = true; clock(kept.time); }
+addEventListener("pagehide", () => {
+  if (task || design && !ready) return;
+  try { sessionStorage.setItem("sixdof-where", JSON.stringify({ place: S.place.icao, end: S.end, air: airs.find(b => b.getAttribute("aria-pressed") === "true")?.dataset.air ?? null, set: AIR.map(id => +$(id).value), time: menu.own ? +$("time").value : null })); } catch { /* private window */ }
+});
 setCam("chase");
 if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
 if (designError) flash("Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200");

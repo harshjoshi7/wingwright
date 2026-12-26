@@ -59,7 +59,7 @@ export class Flight {
     const th = this.strip.threshold(this.end), [x, , z] = GEAR.points[1].r, up = this.rest;
     this.x = [th.N, th.E, -(th.h + z * Math.cos(up) - x * Math.sin(up) - 0.07), 0, 0, 0, 0, 0, 0, ...quatFromEuler(0, up, th.hdg)];
     inp.throttle = 0; inp.trim = this.trimTakeoff(th.h); this.flapLever = this.design?.takeoffFlap || 0; this.flap = FLAPS[this.flapLever];
-    this.restart(inp);
+    this.restart(inp, true);
   }
   /** 3 nautical miles out on a 3 degree glide path, flaps down, trimmed for level flight in the wind there. */
   startOnApproach(inp) {
@@ -67,6 +67,22 @@ export class Flight {
     this.flapLever = AC.flaps ? 2 : 0; this.flap = FLAPS[this.flapLever];
     const V = this.design ? tas(1.365 * this.vStall(), h) : 75 * KT, w = this.wf.mean(h - aim.h);
     this.startLevel(inp, aim.N - d * Math.cos(hdg), aim.E - d * Math.sin(hdg), h, V, w);
+  }
+  /** Speed on the dial for the autopilot's approach [m/s]: 1.3 times the stall speed, and up to 15 kt more where the wind and
+      its gusts would take more than a third of that margin, as pilots add it by hand. */
+  approachSpeed() {
+    const vs = this.vStall(), gust = Math.hypot(this.wf.W20[0], this.wf.W20[1]) / 3 + 0.4 * this.wf.turbW20;
+    return (this.design ? 1.3 * vs : 70 * KT) + Math.max(0, Math.min(15 * KT, gust - 0.1 * vs));
+  }
+  /** The most wind the autopilot lands in, from what it managed in simulated landings of every aircraft: [any direction, from
+      the side] at 20 ft [m/s], in up to moderate turbulence. A light, slow aircraft takes less. */
+  autolandWind() { const vs = this.vStall(1); return [Math.min(25 * KT, 0.5 * vs), Math.min(12 * KT, 0.35 * vs)]; }
+  /** What keeps the autopilot from landing here in this weather: "runway", "turbulence", "wind", "crosswind" or null. */
+  autolandBar() {
+    const aim = this.strip.aimPoint(this.end), V = tas(this.design ? 1.3 * this.vStall(1) : 70 * KT, aim.h);
+    if ((this.end === 0 ? aim.s : this.strip.L - aim.s) + 4.8 * V + V * V / (this.design?.jet ? 6.2 : 3.4) > this.strip.L) return "runway";       // to the aiming point, float, braking
+    const [n, e] = this.wf.W20, hdg = this.course(), [all, side] = this.autolandWind(), over = (v, most) => v > most + 0.25;
+    return this.wf.turbW20 > 31 * KT ? "turbulence" : over(Math.hypot(n, e), all) ? "wind" : over(Math.abs(e * Math.cos(hdg) - n * Math.sin(hdg)), side) ? "crosswind" : null;
   }
   /** Over the airport at the height and speed the design is made for, trimmed; false when it cannot hold that speed there. */
   startAtCruise(inp) {
@@ -98,12 +114,13 @@ export class Flight {
     const most = thrust(1, V, isa(h).rho); inp.trim = tr.de; inp.throttle = most > tr.thrust ? tr.thrust / most : 1;             // faster than it flies level: full power
     this.restart(inp);
   }
-  restart(inp) {
+  /** standing: on its wheels. Otherwise it starts in flight, however slowly a slow aircraft moves over the ground in a headwind. */
+  restart(inp, standing = false) {
     inp.stick = [0, 0]; inp.pedal = 0;
     this.gust0(); this.lastAgl = NaN; this.assist.reset(); this.deRest = inp.trim;
     this.newAutopilot(); this.apOn = this.fdOn = false;
     this.t = 0; this.crashed = false; this.gearUp = false; this.td = null; this.contacts = [];
-    this.airborneFor = Math.hypot(this.x[3], this.x[4], this.x[5]) > 20 ? 10 : 0;
+    this.airborneFor = standing ? 0 : 10;
     this.running = true; this.turning = 1; this.landed = false; this.standing = 0;                      // engine on, at its idle speed; no landing yet
     this.stopFor = 0; this.autolandDone = false; this.autolandResult = null; this.reversedFor = 0; this.reversedFlow = false;
     this.park = false; this.env.anchors = null; this.env.wind = null;
@@ -151,7 +168,7 @@ export class Flight {
       if (this.ap.V_ias) this.ap.V_sel = tas(this.ap.V_ias, m.h);      // the selected speed is the one on the dial
       const cmd = this.ap.update(m, DT, wheels.some(n => n !== "nose"));
       const own = this.rest && this.ap.lat === "ROLLOUT";               // on a tail wheel the steering help takes over after touchdown
-      if (this.apOn) { if (!own) u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, this.design?.jet ? 2 * cmd.brake : cmd.brake); if (cmd.brake > 0 && this.design?.jet) this.airbrakeOut = true; if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
+      if (this.apOn) { if (!own) u = { de: cmd.de, da: cmd.da, dr: cmd.dr }; brake = Math.max(brake, this.design?.jet ? Math.min(1, 3 * cmd.brake) : cmd.brake); if (cmd.brake > 0 && this.design?.jet) this.airbrakeOut = true; if (this.ap.thr !== "MAN") inp.throttle = cmd.throttle; }
     }
     if (this.rest) {                         // main wheels ahead of the centre of gravity: brake no harder than half of what would put it on its nose
       const [bx, , bz] = GEAR.points[1].r, s = Math.sin(m.theta), k = Math.cos(m.theta); brake = Math.min(brake, Math.max(0, 0.5 * (bx * k + bz * s) / (bz * k - bx * s) - GEAR.mu_roll) / GEAR.mu_brake);

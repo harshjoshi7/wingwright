@@ -18,16 +18,17 @@
     const s = W.isa(h), M = V / s.a, k = 1 + 0.2 * M * M;
     return { h, V, T: s.T, p: s.p, rho: s.rho, a: s.a, mu: s.mu, M, q: 0.5 * s.rho * V * V, T0: s.T * k, p0: s.p * Math.pow(k, 3.5) };
   }
-  /** Pressure coefficient at Mach M from the incompressible one. */
-  function karmanTsien(cp, M) { const b = Math.sqrt(Math.max(0.05, 1 - M * M)); return cp / (b + M * M / (1 + b) * cp / 2); }
+  /** Pressure coefficient at Mach M from the incompressible one. The rule breaks down in extreme suction, where its divisor
+   *  passes zero: held above zero there, it stays suction, and state() stops it at the lowest pressure. */
+  function karmanTsien(cp, M) { const b = Math.sqrt(Math.max(0.05, 1 - M * M)); return cp / Math.max(0.05, b + M * M / (1 + b) * cp / 2); }
 
   /**
    * State of the air where the incompressible pressure coefficient is cp. slow = speed over that of the frictionless flow
    * at the same place (below 1 in a boundary layer or a wake). out: { cp, p, T, V, M }.
    */
   function state(A, cp, slow, out) {
-    const o = out || {}, c = karmanTsien(cp, A.M), p = Math.max(0.05 * A.p, Math.min(A.p0, A.p + A.q * c)), Te = A.T0 * Math.pow(p / A.p0, (G - 1) / G), V2 = Math.max(0, 2 * CP * (A.T0 - Te)), f = slow == null ? 1 : slow;
-    o.cp = c; o.p = p; o.V = Math.sqrt(V2) * Math.abs(f); o.T = Te + (f === 1 ? 0 : RECOVERY * V2 * (1 - f * f) / (2 * CP)); o.M = o.V / Math.sqrt(G * R * o.T); return o;
+    const o = out || {}, c = karmanTsien(cp, A.M), low = 0.05 * A.p, p = Math.max(low, Math.min(A.p0, A.p + A.q * c)), Te = A.T0 * Math.pow(p / A.p0, (G - 1) / G), V2 = Math.max(0, 2 * CP * (A.T0 - Te)), f = slow == null ? 1 : slow;
+    o.cp = p === low ? (low - A.p) / A.q : c; o.p = p; o.V = Math.sqrt(V2) * Math.abs(f); o.T = Te + (f === 1 ? 0 : RECOVERY * V2 * (1 - f * f) / (2 * CP)); o.M = o.V / Math.sqrt(G * R * o.T); return o;
   }
 
   /**

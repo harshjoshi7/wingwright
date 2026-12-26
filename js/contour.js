@@ -16,17 +16,18 @@ export function heat(t) { const s = Math.max(0, Math.min(1, t)) * 4, i = Math.mi
 /** Scale from nothing to hi with about n steps. pin: { v, text } marks a value on the key. */
 export function rise(F, hi, n, pin) { const s = F.step(0, Math.max(hi, 1e-6), n || 12), top = Math.max(1, Math.ceil(hi / s - 1e-6)) * s; return { lo: 0, hi: top, free: 0, step: s, ink: heat, pin: pin && pin.v < top ? pin : { v: -1 }, t: (v) => v / top, band(v) { return this.t((Math.floor(v / s) + 0.5) * s); } }; }
 
-/** Scale for values from lo to hi around the outside air: rounded ends, steps, and t(v) from -1 to 1. */
+/** Scale for values from lo to hi around the outside air: rounded ends, steps, and t(v) from -1 to 1. The steps count from the outside air, so that they stay few even where lo and hi lie close together far from it. */
 export function scaleOf(F, lo, free, hi, n) {
-  const s = F.step(lo, Math.max(hi, lo + 1e-6), n || 14), a = Math.min(free - s, Math.floor(lo / s) * s), b = Math.max(free + s, Math.ceil(hi / s) * s);
+  const s = F.step(Math.min(lo, free), Math.max(hi, free, lo + 1e-6), n || 14), a = Math.min(free - s, Math.floor(lo / s) * s), b = Math.max(free + s, Math.ceil(hi / s) * s);
   return { lo: a, hi: b, free, step: s, t: (v) => (v < free ? (v - free) / (free - a) : (v - free) / (b - free)), band(v) { const w = (Math.floor(v / s) + 0.5) * s; return this.t(w); } };
 }
 
 /** The key: a banded bar with values and what the middle means. nf: number format. */
 export function key(sc, show, nf) {
   const stops = [], n = Math.round((sc.hi - sc.lo) / sc.step), css = (c) => `rgb(${c.map(Math.round).join(',')})`; for (let i = 0; i < n; i++) { const c = css((sc.ink || tone)(sc.t(sc.lo + (i + 0.5) * sc.step))); stops.push(`${c} ${(100 * i / n).toFixed(2)}% ${(100 * (i + 1) / n).toFixed(2)}%`); }
-  const d = sc.step < 0.1 ? 2 : sc.step < 1 ? 1 : 0, at = (v) => 100 * (v - sc.lo) / (sc.hi - sc.lo), from = sc.pin ? sc.pin.v : sc.free, mid = at(from), one = (v, x, cls) => `<span class="${cls || ''}" style="left:${x.toFixed(1)}%">${nf(v, cls ? d : show.d)}${show.unit ? ` ${show.unit}` : ''}</span>`;
-  return `<div class="ck-head"><b>${show.name}${show.unit ? `, ${show.unit}` : ''}</b></div><div class="ck-bar" style="background:linear-gradient(90deg,${stops.join(',')})">${mid < 0 ? '' : `<i style="left:${mid.toFixed(1)}%"></i>`}</div><div class="ck-num">${one(sc.lo, 0, 'first')}${mid > 14 && mid < 86 ? one(from, mid) : ''}${one(sc.hi, 100, 'last')}</div><div class="ck-num ck-word"><span class="first" style="left:0">${show.low}</span>${mid > 22 && mid < 78 ? `<span style="left:${mid.toFixed(1)}%">${sc.pin ? sc.pin.text : show.mid || 'outside air'}</span>` : ''}<span class="last" style="left:100%">${show.high}</span></div>`;
+  const d = sc.step < 0.1 ? 2 : sc.step < 1 ? 1 : 0, at = (v) => 100 * (v - sc.lo) / (sc.hi - sc.lo), from = sc.pin ? sc.pin.v : sc.free, mid = at(from), say = (v, k) => `${nf(v, k)}${show.unit ? ` ${show.unit}` : ''}`, one = (v, x, cls) => `<span class="${cls || ''}" style="left:${x.toFixed(1)}%">${say(v, cls ? d : show.d)}</span>`;
+  const room = (v) => Math.max(14, 1.9 * (say(v, d).length + say(from, show.d).length / 2 + 1));   // per cent of the bar that an end value and half the middle one need
+  return `<div class="ck-head"><b>${show.name}${show.unit ? `, ${show.unit}` : ''}</b></div><div class="ck-bar" style="background:linear-gradient(90deg,${stops.join(',')})">${mid < 0 ? '' : `<i style="left:${mid.toFixed(1)}%"></i>`}</div><div class="ck-num">${one(sc.lo, 0, 'first')}${mid > room(sc.lo) && mid < 100 - room(sc.hi) ? one(from, mid) : ''}${one(sc.hi, 100, 'last')}</div><div class="ck-num ck-word"><span class="first" style="left:0">${show.low}</span>${mid > 22 && mid < 78 ? `<span style="left:${mid.toFixed(1)}%">${sc.pin ? sc.pin.text : show.mid || 'outside air'}</span>` : ''}<span class="last" style="left:100%">${show.high}</span></div>`;
 }
 
 /** Contour lines of a grid (nx by ny values, NaN = nothing there) at every step of the scale: calls line(x1, y1, x2, y2) in grid units. */

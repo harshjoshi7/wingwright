@@ -27,5 +27,7 @@ const k = AF.naca('2412'), fl = F2.create(AF, k, { n: 46 });
 });
 // same section, same true airspeed, twice as high: pressure differences fall with the density
 { const at = (h) => { const A = F.air(W, h, 60), s = F.state(A, -1, 1); return [(A.p - s.p) / A.rho, A.T - s.T]; }, a = at(0), b = at(6000); ok('Suction per air density is the same at 6,000 m', b[0] / a[0], 1, 0.01); ok('Cooling is the same at 6,000 m', b[1] / a[1], 1, 0.01); }
+// extreme suction, where the compressibility rule breaks down: still suction, never the stagnation pressure
+{ const A = F.air(W, 8000, 113.2), p = [-2, -5, -8, -12, -20, -40].map((cp) => F.state(A, cp, 1)); yes('Extreme suction: pressure only falls', p.every((s, i) => s.p < A.p && (!i || s.p <= p[i - 1].p + 1e-9))); yes('Extreme suction: the coefficient fits the pressure', p.every((s) => Math.abs(A.p + A.q * s.cp - s.p) < 1)); }
 yes('Round steps', F.step(0, 100, 10) === 10 && F.step(700, 780, 14) === 10 && F.step(0, 0.23, 10) === 0.025);
 console.log(`\n${n - bad} of ${n} passed`); process.exit(bad ? 1 : 0);

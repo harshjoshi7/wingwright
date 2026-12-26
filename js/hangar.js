@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261226h';
-import { createSmoke } from './smoke.js?v=20261226h';
-import { createFraming } from './framing.js?v=20261226h';
+import { createWorld } from './world.js?v=20261226i';
+import { createSmoke } from './smoke.js?v=20261226i';
+import { createFraming } from './framing.js?v=20261226i';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -30,6 +30,8 @@ function start() {
     }
     store.set('ww-job', job ? job.id : null); drawTag(true); drawDials(); refresh(); lookAt('iso'); closeBoard();
   }
+  /** Changed since the job began. Free build then carries on with that design, and otherwise starts from the ready aircraft. */
+  const touched = () => App.FIELDS.some((f) => App.current[f.k] !== App.baseline[f.k]);
   function openFree(key) {
     job = null; stopSmoke(); stopControls(); store.set('ww-job', null);
     if (key) { const s = Object.assign({}, P[key]); delete s.name; delete s.note; App.load(key, s); }
@@ -123,7 +125,7 @@ function start() {
   function openHome() { if (runNow) return; if (lab || body.classList.contains('bench')) mode('hangar'); stopSmoke(); stopControls(); bare(false); closeBoard(); homeOn = true; $('home').hidden = false; body.classList.add('home-open'); lookAt('home'); }
   function closeHome() { if (!homeOn) return; homeOn = false; $('home').hidden = true; body.classList.remove('home-open'); once.set(); lookAt('iso'); }
   const once = { get: () => { try { return sessionStorage.getItem('ww-home'); } catch (e) { return null; } }, set: () => { try { sessionStorage.setItem('ww-home', '1'); } catch (e) { /* private window */ } } };
-  $('btn-home').addEventListener('click', () => (homeOn ? closeHome() : openHome())); $('door-free').addEventListener('click', closeHome); $('door-job').addEventListener('click', () => { closeHome(); openBoard(); });
+  $('btn-home').addEventListener('click', () => (homeOn ? closeHome() : openHome())); $('door-free').addEventListener('click', () => { closeHome(); if (job) openFree(touched() ? null : App.presetKey); }); $('door-job').addEventListener('click', () => { closeHome(); openBoard(); });
   $('door-fly').addEventListener('click', once.set); $('nav-fly').addEventListener('click', once.set);
   // ------------------------------------------- folded cards, hidden panels, full screen
   function fold(on) { body.classList.toggle('folded', on); store.set('ww-fold', on); document.querySelectorAll('[data-fold]').forEach((b) => { b.setAttribute('aria-expanded', !on); b.setAttribute('aria-label', on ? 'Unfold this card' : 'Fold this card'); }); eye.again(); }
