@@ -44,7 +44,7 @@ export class Shade {
 
 /** Lets the aircraft's materials, which three.js lights, ask for the shadow as well. */
 export function shaded(root) {
-  const sunlit = THREE.ShaderChunk.lights_fragment_begin.replace("getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight );\n#ifdef SHADE\ndirectLight.color *= lightAt(vWorld, .05);\n#endif");
+  const sunlit = THREE.ShaderChunk.lights_fragment_begin.replace("getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight );\n#ifdef SHADE\ndirectLight.color *= lightAt(vWorld + inverseTransformDirection(nonPerturbedNormal, viewMatrix) * .07, .06);\n#endif");
   root.traverse(o => [o.material].flat().forEach(m => {
     if (!m?.isMeshStandardMaterial || m.userData.shaded) return; m.userData.shaded = true; const before = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = function (sh, r) {

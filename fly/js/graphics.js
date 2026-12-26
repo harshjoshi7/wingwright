@@ -56,7 +56,7 @@ export class Graphics {
   size(window = false) {
     if (this.phone) { if (window || this.renderer.getPixelRatio() !== this.ratio) { this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(this.w, this.h); } return; }
     if (window) { this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); this.renderer.setSize(this.w, this.h); }
-    const w = Math.max(1, Math.round(this.w * this.ratio)), h = Math.max(1, Math.round(this.h * this.ratio)); if (this.target?.width === w && this.target.height === h) return;
+    const w = Math.max(1, Math.floor(this.w * this.ratio)), h = Math.max(1, Math.floor(this.h * this.ratio)); if (this.target?.width === w && this.target.height === h) return;
     if (!this.target) {
       const depthTexture = new THREE.DepthTexture(w, h, this.reversed ? THREE.FloatType : THREE.UnsignedIntType), most = this.gl.getParameter(this.gl.MAX_SAMPLES);
       this.target = new THREE.WebGLRenderTarget(w, h, { samples: Math.min(most, this.L.samples), depthTexture, resolveDepthBuffer: this.corners && this.L.corners > 0 });
@@ -67,7 +67,7 @@ export class Graphics {
   }
   passes() {
     const near = `uniform sampler2D uDepth; uniform vec2 uK; float away(vec2 uv) { float z = texture2D(uDepth, uv).r; ${this.reversed ? "return uK.x / (z + uK.y);" : "return exp2(z * uK.x) - 1.;"} }`;
-    this.uniforms = { uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.3 } };
+    this.uniforms = { uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 } };
     // How much of the open sky the things close by hide from each point, from the distances in the picture. Out: light left, distance.
     this.nooks = pass(`${near} uniform vec2 uPx; uniform vec4 uLens; uniform float uMany;
       vec3 at(vec2 uv) { float d = away(uv); return vec3((uv * 2. - 1. + uLens.zw) / uLens.xy, -1.) * d; }
@@ -100,7 +100,7 @@ export class Graphics {
     if (this.phone) R.render(scene, camera);
     else {
       const u = this.uniforms, t = this.target, { near: n, far: f, projectionMatrix: { elements: m } } = camera, nooks = this.corners && this.L.corners > 0; R.setRenderTarget(t); R.render(scene, camera);
-      u.uPic.value = t.texture; u.uDepth.value = t.depthTexture; u.uPx.value.set(1 / t.width, 1 / t.height); u.uLens.value.set(m[0], m[5], m[8], m[9]); u.uK.value.set(...(this.reversed ? [n * f / (f - n), n / (f - n)] : [Math.log2(f + 1), 0])); u.uOn.value = nooks ? 1 : 0; u.uMany.value = this.L.corners; u.uSharp.value = this.ratio < devicePixelRatio * 0.97 ? 0.45 : 0.25;
+      u.uPic.value = t.texture; u.uDepth.value = t.depthTexture; u.uPx.value.set(1 / t.width, 1 / t.height); u.uLens.value.set(m[0], m[5], m[8], m[9]); u.uK.value.set(...(this.reversed ? [n * f / (f - n), n / (f - n)] : [Math.log2(f + 1), 0])); u.uOn.value = nooks ? 1 : 0; u.uMany.value = this.L.corners; u.uSharp.value = 0.2;
       if (nooks) { this.sheet.material = this.nooks; R.setRenderTarget(this.nook); R.render(this.wall, this.eye); u.uNook.value = this.nook.texture; }
       this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = null;
     }
