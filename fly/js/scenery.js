@@ -118,7 +118,7 @@ export class Scenery {
       const m = surface({ head: `${head} varying vec3 vRight, vCell; varying vec4 vAt;`, main: `${size}
           vec3 mid = iPos.xyz + vec3(0., k * .5 - .3, 0.), v = normalize(uEye - mid); float l = length(v.xz), high = clamp(asin(clamp(v.y, 0., 1.)) / 1.5708, 0., 1.) * 7., i = min(floor(high), 6.), flip = fract(t * 5.3) < .5 ? -1. : 1.;
           vec3 right = l > .002 ? vec3(v.z, 0., -v.x) / l : vec3(1., 0., 0.); pos = mid + (right * position.x * (.86 + .3 * fract(t * 2.9)) + cross(v, right) * position.y) * k * 1.12;
-          nor = v; vC = iSee.yzw * 1.7; vRight = right * flip; vCell = vec3(i, ${2 * kind}. + step(.5, fract(t * 3.7)), high - i); vAt = vec4(.5 + position.x * flip * .98, .5 - position.y * .98, k, flip);` },
+          nor = v; vC = iSee.yzw * vec3(1.78, 2., 1.62); vRight = right * flip; vCell = vec3(i, ${2 * kind}. + step(.5, fract(t * 3.7)), high - i); vAt = vec4(.5 + position.x * flip * .98, .5 - position.y * .98, k, flip);` },
         { head: "varying vec3 vRight, vCell; varying vec4 vAt; uniform sampler2D uTree;", main: `
           vec4 a = texture2D(uTree, (vCell.xy + vAt.xy) / vec2(8., 4.)), b = texture2D(uTree, (vCell.xy + vec2(1., 0.) + vAt.xy) / vec2(8., 4.)); a = mix(a, b, vCell.z); float edge = max(fwidth(a.a), .02); if (a.a < .2) discard;
           cover = clamp((a.a - .5) / edge + .5, 0., 1.); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); c0 *= a.r; spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null } });
