@@ -155,12 +155,13 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   sheet.addEventListener("dblclick", e => zoom(2, ...spot(e)));
 
   // ---------------------------------------------------------------- places on the screen
+  const state = () => `${document.body.className} ${$("panel").className}`;
   function place() {
-    dpr = hud.dpr || 1; const W = innerWidth, H = innerHeight, r = id => $(id).getBoundingClientRect(), keys = r("keys"), acts = r("acts"), touch = document.body.classList.contains("touch"), dials = r("dials"), board = dials.height ? dials.top : r("board").top + 10;
-    look = document.body.className; hud.part = null;
+    dpr = hud.dpr || 1; const W = innerWidth, H = innerHeight, r = id => $(id).getBoundingClientRect(), keys = r("keys"), acts = r("acts"), touch = document.body.classList.contains("touch"), dials = r("dials"), deck = r("board"), board = dials.height ? dials.top : deck.top + 10, panel = r("panel"), end = panel.width && panel.left < W - 9 && !touch ? panel.left : W;      // end: where the open settings begin
+    look = state(); hud.part = null;
     if (phone.on) { size = Math.min(104, Math.round(Math.min(W, H) * 0.27)); const c = r("attrib"); mini.style.cssText = !menu.on && c.width && c.right > W - size - 20 ? `top: ${Math.round(c.bottom + 8)}px` : ""; }      // below the map credit while that is there
     else {      // under the keys on the left, down to the dials, or to the edge of the window where the dials leave that corner free
-      const x = Math.max(12, keys.width ? keys.left : 0), y = (keys.width ? keys.bottom : 38) + 10, beside = touch ? 0 : (W - (dials.width || Math.min(W, 860))) / 2 - x, room = f => Math.floor(Math.min(f - y - 56, 230));
+      const x = Math.max(12, keys.width ? keys.left : 0), y = (keys.width ? keys.bottom : 38) + 10, beside = touch ? 0 : (dials.width ? dials.left : deck.left + deck.width / 2 - 430) - x, room = f => Math.floor(Math.min(f - y - 56, 230));
       const over = room(board), low = beside > 156 ? Math.min(beside - 8, room(H - 12)) : 0; size = Math.max(over, low); const wide = low > over ? beside : Math.max(size, Math.min(keys.width, 240)), fits = size >= 96, gap = acts.left - keys.right, right = !fits && keys.width && gap > 420;      // a low window: to the right of the keys instead
       if (!fits) size = Math.max(96, Math.min(140, Math.round(gap * 0.24))); mini.classList.toggle("none", !fits && !right);
       mini.style.left = `${Math.round(right ? keys.right + 12 + Math.max(0, 152 - size) / 2 : x + (wide - size) / 2)}px`; mini.style.top = `${Math.round(right ? keys.top : y)}px`; if (right) hud.part = [keys.right + 176, acts.left - 12];
@@ -168,10 +169,11 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     mini.style.setProperty("--d", `${size}px`); const px = Math.round(size * dpr); if (face.width !== px) face.width = face.height = px;
     // the messages keep to what is left of the picture beside the small map
     const m = mini.getBoundingClientRect(); if (m.width && (phone.on || !keys.width)) { const left = m.left < W / 2, gap = left ? m.right + 12 : W - m.left + 8; hud.part = W > 1.4 * H || W > 1000 ? [gap, W - gap] : left ? [gap, W - 12] : [8, W - gap]; }
+    else if (end < W && keys.width && !hud.part) hud.part = [keys.right + 12, end - 12];
     if (!open) return;
     if (touch) big.style.cssText = "";
     else {      // between the keys and above the dials, so that the instruments stay in sight
-      const a = (keys.width || mini.offsetWidth && !mini.classList.contains("none") ? Math.max(keys.right, mini.getBoundingClientRect().right) : 0) + 12, b = (acts.width ? W - acts.left : 0) + 12, w = Math.min(1100, W - a - b), h = Math.min(860, (board > H * 0.55 ? board : H) - 12 - 34);
+      const a = (keys.width || mini.offsetWidth && !mini.classList.contains("none") ? Math.max(keys.right, mini.getBoundingClientRect().right) : 0) + 12, b = W - Math.min(end, acts.width ? acts.left : W) + 12, w = Math.min(1100, W - a - b), h = Math.min(860, (board > H * 0.55 ? board : H) - 12 - 34);
       Object.assign(big.style, w < 420 || h < 320 ? { left: "12px", top: "34px", width: `${W - 24}px`, height: `${H - 46}px` } : { left: `${Math.round(a + (W - a - b - w) / 2)}px`, top: "34px", width: `${Math.round(w)}px`, height: `${Math.round(h)}px` });
     }
     drawn = 0;
@@ -196,7 +198,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     restart() { track = []; told = 0; step = 0; range = 0; if (open) show(false); },
     /** Once per frame. */
     update() {
-      if (look !== document.body.className) place(); copies(); if (menu.on || S.crashed) { if (open) show(false); if (menu.on) { to = null; return; } }
+      if (look !== state()) place(); copies(); if (menu.on || S.crashed) { if (open) show(false); if (menu.on) { to = null; return; } }
       to = where(); const last = track.at(-1), far = last ? Math.hypot(to.N - last[0], to.E - last[1]) : 0, now = performance.now(), go = to.course - to.psi, off = wrap(go) / D;
       if (far > 2000) track = []; if (!last || far > 60) { track.push([to.N, to.E]); if (track.length > 3000) track = track.filter((t, i) => i % 2 === 0 || i > 1500); }
       const out = Math.max(Math.abs(to.N), Math.abs(to.E)); if (out < 45000) told = 0;

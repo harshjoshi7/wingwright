@@ -67,17 +67,18 @@ async function large(browser, base) {
 }
 
 // on every screen: nothing else under the small map, and the large one inside the window with all its buttons in reach
-async function fits(browser, base, name, options, large2) {
+async function fits(browser, base, name, options) {
   const { p, errors, close } = await open(browser, base, options);
   const hit = () => p.evaluate(() => {
     const box = (e) => e.getBoundingClientRect(), m = document.getElementById('mini'), parts = [m.querySelector('canvas'), m.querySelector('span')].map(box), out = [];
     if (!m.offsetWidth) return ['the small map is missing'];
-    for (const e of document.querySelectorAll('#keys button, #acts button, #strip button, #counters > div, #touch button, #tThrottle, #tStick, #tRudder, #pBar button, #pRead, #pInfo, #attrib')) { const r = box(e), s = getComputedStyle(e); if (!r.width || s.visibility === 'hidden') continue; for (const q of parts) if (r.left < q.right - 1 && r.right > q.left + 1 && r.top < q.bottom - 1 && r.bottom > q.top + 1) out.push(e.id || e.textContent.trim().slice(0, 20)); }
+    for (const e of document.querySelectorAll('#keys button, #acts button, #strip button, #counters > div, #touch button, #tThrottle, #tStick, #tRudder, #pBar button, #pRead, #pInfo, #attrib, #panel')) { const r = box(e), s = getComputedStyle(e); if (!r.width || s.visibility === 'hidden') continue; for (const q of parts) if (r.left < q.right - 1 && r.right > q.left + 1 && r.top < q.bottom - 1 && r.bottom > q.top + 1) out.push(e.id || e.textContent.trim().slice(0, 20)); }
     const d = document.getElementById('dials'), r = box(d); if (r.width) { const n = innerWidth && r.width > r.height * 2.4 ? 6 : 3, w = r.width / n, c = document.createElement('i'); c.remove(); const size = r.height / (6 / n) - 30; for (let i = 0; i < n; i++) { const x = r.left + w * (i + 0.5); for (const q of parts) if (x - size / 2 < q.right && x + size / 2 > q.left && r.top < q.bottom && r.bottom > q.top) out.push(`dial ${i + 1}`); } }
     for (const q of parts) if (q.left < 0 || q.top < 0 || q.right > innerWidth || q.bottom > innerHeight) out.push('the edge of the window');
     return out;
   });
   const a = await hit(); say(!a.length, `${name}: the small map covers nothing${a.length ? ', but ' + a.join(', ') : ''}`);
+  if (!options.hasTouch) { await p.evaluate(() => document.getElementById('btnMore').click()); await frames(p, 6); const c = await hit(); say(!c.length, `${name}, settings open: the small map covers nothing${c.length ? ', but ' + c.join(', ') : ''}`); }
   await p.evaluate(() => document.getElementById('mini').click()); await frames(p);
   const b = await p.evaluate(() => { const out = [], m = document.getElementById('map').getBoundingClientRect(); if (m.left < 0 || m.top < 0 || m.right > innerWidth + 1 || m.bottom > innerHeight + 1) out.push('it leaves the window'); for (const e of document.querySelectorAll('#map button, #map h2, #map p')) { const r = e.getBoundingClientRect(); if (r.left < m.left || r.right > m.right + 1 || r.bottom > m.bottom + 1 || e.scrollWidth > e.clientWidth + 1) out.push(`${e.textContent || e.title || e.tagName} does not fit`); if (e.tagName === 'BUTTON') { const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!e.contains(t)) out.push(`${e.textContent} is covered`); } } if (document.querySelector('#mapBox').clientHeight < 150) out.push('too low'); return out; });
   say(!b.length, `${name}: the large map fits${b.length ? ', but ' + b.join(', ') : ''}`); say(!errors.length, `${name}: ${errors.length} errors ${errors[0] || ''}`); await close();
