@@ -4,7 +4,8 @@
  * factor, the pull to destruction, sizing, layouts compared by weight, vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226k';
+import * as Ink from './contour.js?v=20261226l';
+import { setSlider } from './slider.js?v=20261226l';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -258,7 +259,7 @@ export function createWing(ctx) {
   const fl = () => { const d = res && res.dyn; return d ? Math.min(d.vf || Infinity, d.vd || Infinity) : Infinity; };
   function label(i) { const s = res.dyn.modes[i].shape, h = Math.max(...s.map((q) => Math.abs(q.h))), t = Math.max(...s.map((q) => Math.abs(q.twist))) * 0.5 * st.M.g.chord(st.M.g.half); return `${i + 1}. ${t > h ? 'Twisting' : 'Bending'}`; }
   function dials(only) {
-    const ac = App.current, set = (id, v, t) => { const i = $(id); if (!i) return; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = t; i.setAttribute('aria-valuetext', t); }; set('wing-n', n, `${nf(n, 1)} g`); if (only) return;
+    const ac = App.current, set = (id, v, t) => setSlider($(id), v, t); set('wing-n', n, `${nf(n, 1)} g`); if (only) return;
     const get = value, M = st.M, one = M.spars.length === 1, name = (id, t) => { const i = $(id); if (i) i.closest('li').querySelector('label').textContent = t; }; set('wing-stSkin', get('stSkin'), `${nf(get('stSkin'), 1)} mm`); set('wing-stWeb', get('stWeb'), `${nf(get('stWeb'), 1)} mm`); set('wing-stCap', Math.log(get('stCap')), `${nf(get('stCap'))} mm²`); set('wing-stStrA', Math.log(get('stStrA')), `${nf(get('stStrA'))} mm²`); set('wing-stStrut', get('stStrut'), `${nf(get('stStrut'))} mm²`);
     set('wing-stSpars', M.spars.length, `${M.spars.length}`); set('wing-stRibs', M.ribs.length, `${M.ribs.length}, ${nf(100 * (M.g.half - M.g.y0) / (M.ribs.length - 1))} cm apart`); set('wing-stStr', get('stStr'), one ? 'in the nose' : `${nf(get('stStr'))} a skin`); set('wing-stFront', get('stFront'), `${nf(100 * get('stFront'))} % chord`); set('wing-stRear', get('stRear'), `${nf(100 * get('stRear'))} % chord`);
     name('wing-stFront', one ? 'Spar' : 'Front spar'); name('wing-stRear', one ? 'False spar' : 'Rear spar'); if ($('wing-stStr')) $('wing-stStr').disabled = one; $('wing-mat').value = get('stMat');

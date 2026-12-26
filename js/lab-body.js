@@ -4,7 +4,8 @@
  * loads as arrows, each test up to the break, sizing, and layouts compared by weight.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226k';
+import * as Ink from './contour.js?v=20261226l';
+import { setSlider } from './slider.js?v=20261226l';
 
 const KT = 0.514444, G0 = 9.80665, rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), METAL = [0.75, 0.77, 0.72], STOUT = rgb(0xd9b44a), SHEET = [0.62, 0.65, 0.58], HOLD = rgb(0x1b211a);
 const RAMP = Array.from({ length: 10 }, (_, i) => Ink.heat((i + 0.5) / 10).map((v) => v / 255));
@@ -251,7 +252,7 @@ export function createBody(ctx) {
     if (!going) peaks(); dials(brief);
   }
   function dials(only) {
-    const set = (id, v, t, top) => { const i = $(id); if (!i) return; if (top) i.max = top; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = t; i.setAttribute('aria-valuetext', t); }, i = $('body-x'); if (i) { const e = end(); i.disabled = none(); i.closest('li').querySelector('label').textContent = { pull: 'Load', drop: 'Sink rate', pump: 'Pressure' }[test]; if (e) set('body-x', measure[test](load()), named(load()), (measure[test](e.x)).toFixed(2)); else { i.value = 0; $('body-x-o').textContent = 'none'; } } if (only) return;
+    const set = (id, v, t, top) => setSlider($(id), v, t, top), i = $('body-x'); if (i) { const e = end(); i.disabled = none(); i.closest('li').querySelector('label').textContent = { pull: 'Load', drop: 'Sink rate', pump: 'Pressure' }[test]; if (e) { const top = +measure[test](e.x).toFixed(2); set('body-x', Math.min(top, measure[test](load())), named(load()), top); } else { i.value = 0; $('body-x-o').textContent = 'none'; } } if (only) return;
     const g = B.g, mm = (k, d) => set(`body-${k}`, value(k), `${nf(value(k), d || 0)} mm`); set('body-bdStr', value('bdStr'), value('bdStr') ? nf(value('bdStr')) : 'none'); const free = Math.max(...g.bay); set('body-bdFrames', g.frames.length, `${g.frames.length}, max. ${nf(100 * free)} cm`); set('body-bdGear', value('bdGear'), `${nf(100 * value('bdGear'))} cm`); set('body-bdPress', value('bdPress'), value('bdPress') ? `${nf(value('bdPress'))} kPa` : 'none');
     mm('bdSkin', 1); mm('bdFrame'); set('body-bdStrA', Math.log(Math.max(10, value('bdStrA'))), value('bdStr') ? `${nf(value('bdStrA'))} mm²` : 'none'); if ($('body-bdStrA')) $('body-bdStrA').disabled = !value('bdStr'); set('body-bdCap', Math.log(value('bdCap')), `${nf(value('bdCap'))} mm² caps`); $('body-mat').value = value('bdMat');
   }

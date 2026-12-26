@@ -6,7 +6,8 @@
  * pulled along the span from tip to tip: around the wing section there, or around the fuselage in the middle.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226k';
+import * as Ink from './contour.js?v=20261226l';
+import { setSlider } from './slider.js?v=20261226l';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
@@ -237,7 +238,7 @@ export function createAir(ctx) {
       (st > 0.02 ? `<p class="t-fault">${nf(100 * st)} % of the wing has stalled, ${Math.max(...first) > 0.75 ? 'out to the ailerons. Roll control suffers.' : 'the inner part first. The ailerons still work.'}</p>` : '') + (far ? '<p class="t-fault">The elevator cannot reach this angle.</p>' : '') +
       `<div class="t-score"><span>Lift / drag</span><strong>${nf(r.CL / r.CD, 1)}</strong></div>` + (hold && !s.beta && !s.da && res.cruise ? `<p class="t-second">The bench gets ${nf(res.cruise.LD, 1)} from handbook formulas</p>` : '') +
       ctx.rows([['Lift coefficient', nf(r.CL, 2)], ['Drag coefficient', nf(r.CD, 4)], ['Drag due to lift', nf(r.CDi, 4)], ['Elevator', `${nf(Math.abs(de), 1)}°`, de > 0.05 ? 'down' : de < -0.05 ? 'up' : ''], ['Span efficiency', nf(e, 2)]].concat(turn ? [['Rolls at', turn]] : s.beta || s.da ? [['Rolling moment', nf(r.Cl, 4)]] : []));
-    const set = (id, v, t) => { const i = $(id); if (!i) return; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = t; i.setAttribute('aria-valuetext', t); };
+    const set = (id, v, t) => setSlider($(id), v, t);
     const way = (v) => (v > 0 ? ' right' : v < 0 ? ' left' : ''); set('air-a', s.alpha, `${nf(s.alpha, 1)}°`); set('air-b', s.beta, `${nf(Math.abs(s.beta))}°${s.beta ? ' from the' + way(s.beta) : ''}`); set('air-d', s.da, `${nf(Math.abs(s.da))}°${way(s.da)}`); set('air-w', ac.washoutDeg, `${nf(ac.washoutDeg, 1)}°`); set('air-t', ac.taper, nf(ac.taper, 2)); set('air-h', ac.altitude, `${nf(ac.altitude / FT)} ft`); set('air-c', -cut, shown ? where() : 'hidden');
   }
   function span() {

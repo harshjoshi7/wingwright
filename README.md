@@ -370,6 +370,8 @@ Three more checks need [Playwright](https://playwright.dev/) with Chromium:
 - `node tests/browser/first_drag.js` opens every screen as after a fresh load and turns the aircraft with the mouse.
 - `node tests/browser/same_aircraft.js` sends seven very different designs from the hangar to the simulator and compares the two drawings point by point.
 - `node tests/browser/shaders.js` looks for drawing steps whose result the WebGL standard leaves open, such as a power of a negative number. Graphics chips answer those differently, so the scenery could be right on one device and black on another.
+- `node tests/browser/inputs.js` opens broken design files, runs trade studies with ends outside the limits, and compares every slider in the hangar and the Test lab with the number beside it for extreme designs.
+- `node tests/browser/slow_network.js` flies while the scenery files arrive late or are missing.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
 

@@ -21,8 +21,8 @@ const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Ar
 export class Scenery {
   constructor(scene, land, strip, icao, quality) {
     this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.cells = new Map(); this.at = null;
-    this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map ? this.cell(i, j) : null);
-    this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => console.warn("buildings", e));
+    this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map && this.seen() ? this.cell(i, j) : null);
+    this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }
   async load() {
     const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
@@ -106,6 +106,8 @@ export class Scenery {
       { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m); return { g, p, s };
     });
   }
+  /** The trees take their colour from the ground pictures, which can arrive after the map of the trees. */
+  seen() { return !!this.paint || ["uNear", "uMid"].every(k => this.land.uniforms[k].value.image instanceof ImageBitmap); }
   colour(N, E) {                                                                                    // the ground picture at a point, linear light
     if (!this.paint) { this.paint = ["uNear", "uMid"].map(k => { const c = new OffscreenCanvas(1024, 1024), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(this.land.uniforms[k].value.image, 0, 0, 1024, 1024); return g.getImageData(0, 0, 1024, 1024).data; }); }
     const near = Math.max(Math.abs(N), Math.abs(E)) < NEAR, h = near ? NEAR : MID, o = 4 * (Math.floor((h - N) / (2 * h) * 1024) * 1024 + Math.floor((E + h) / (2 * h) * 1024)), d = this.paint[near ? 0 : 1]; return [0, 1, 2].map(k => (d[o + k] / 255) ** 2.2);
@@ -122,7 +124,7 @@ export class Scenery {
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); if (!this.crowns) return;
+    this.blow(wind, dt); if (!this.crowns || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = 0; }); this.at = null; return; }
     const k = Math.ceil(R / 256), order = this.ring ??= (() => { const l = []; for (let a = -k; a <= k; a++) for (let b = -k; b <= k; b++) if (Math.hypot(a, b) * 256 < R + 180) l.push([a, b]); return l.sort((x, y) => Math.hypot(...x) - Math.hypot(...y)); })();

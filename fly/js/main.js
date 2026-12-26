@@ -9,7 +9,7 @@ import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
 import { HANGAR } from "./ready.js";
-import { CHALLENGES, MEDALS, medal } from "./challenges.js";
+import { CHALLENGES, MEDALS, medal, landingScore } from "./challenges.js";
 import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
 import { Hud } from "./hud.js";
@@ -434,16 +434,14 @@ function touchdown({ sink: fpm, along, cross, onRunway }) {
 
 // ------------------------------------------------------------------ landing score, shown when the aircraft has stopped
 const store = { get: k => { try { return +localStorage.getItem(k) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: the score is not kept */ } } };
-const bestKey = icao => `sixdof-landing-${icao}`, full = (v, good, bad) => Math.max(0, Math.min(1, (bad - v) / (bad - good)));
+const bestKey = icao => `sixdof-landing-${icao}`;
 function scoreLanding() {
   const l = S.landing; S.landing = null; if (menu.on) return;
-  const parts = [["Close to the aiming point", 40 * full(Math.abs(l.along), 30, 450), `${Math.round(Math.abs(l.along))} m ${l.along >= 0 ? "past it" : "short of it"}`],
-    ["Soft touch", 40 * full(l.sink, 120, 600), `${l.sink} ft/min`], ["Straight roll-out", 20 * full(l.wide, 1, S.strip.W / 2), `up to ${l.wide.toFixed(1)} m off centre`]];
-  const total = Math.round(parts.reduce((a, p) => a + p[1], 0)), key = task ? `sixdof-challenge-${task.id}` : bestKey(S.place.icao), before = store.get(key), won = task && !l.auto ? medal(total) : 0;
+  const { parts, total } = landingScore(l, S.strip.W / 2), key = task ? `sixdof-challenge-${task.id}` : bestKey(S.place.icao), before = store.get(key), won = task && !l.auto ? medal(total) : 0;
   if (!l.auto && total > before) store.set(key, total);
   $("scoreM").hidden = !won; $("scoreM").className = `coin c${won}`; $("scoreM").title = won ? MEDALS[won - 1][0] : "";
   $("scoreN").textContent = total; $("scoreT").textContent = l.auto ? "The autopilot landed. Can you beat it?" : task ? taskLine(total, won, before) : total > before ? before ? `Your best at ${S.place.name.split(",")[0]}, up from ${before}` : `Your first landing at ${S.place.name.split(",")[0]}` : `Your best here is ${before}`;
-  $("scoreP").innerHTML = parts.map((p, i) => `<li><span>${p[0]}</span><b>${Math.round(p[1])} of ${[40, 40, 20][i]}</b><i><u style="width:${p[1] / [40, 40, 20][i] * 100}%"></u></i><small>${p[2]}</small></li>`).join("");
+  $("scoreP").innerHTML = parts.map(p => `<li><span>${p.name}</span><b>${p.points} of ${p.most}</b><i><u style="width:${p.points / p.most * 100}%"></u></i><small>${p.fact}</small></li>`).join("");
   scoreButtons(); $("score").hidden = false; S.message = null; placeNote();
 }
 const taskLine = (total, won, before) => `${won ? `${MEDALS[won - 1][0]}. ` : ""}${won < 3 ? `${MEDALS[won][0]} needs ${MEDALS[won][1]} points` : "Nothing left to win here"}${before && total <= before ? `. Your best is ${before}` : ""}`;

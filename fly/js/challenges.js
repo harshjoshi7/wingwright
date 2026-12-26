@@ -17,3 +17,15 @@ export const CHALLENGES = [
 /** Points needed, out of the 100 of the landing score. */
 export const MEDALS = [["Bronze", 45], ["Silver", 65], ["Gold", 85]];
 export const medal = points => MEDALS.reduce((m, [, need], i) => points >= need ? i + 1 : m, 0);
+
+const part = (v, good, bad, most) => Math.round(most * Math.max(0, Math.min(1, (bad - v) / (bad - good))));
+/** The landing score. l: m past the aiming point, touchdown in ft/min, widest m off the centre line; half: half the runway width in m.
+ *  Each part is a whole number of points, so the total is always the sum of what the card shows. */
+export function landingScore(l, half) {
+  const parts = [
+    { name: "Close to the aiming point", most: 40, points: part(Math.abs(l.along), 30, 450, 40), fact: `${Math.round(Math.abs(l.along))} m ${l.along >= 0 ? "past it" : "short of it"}` },
+    { name: "Soft touch", most: 40, points: part(l.sink, 120, 600, 40), fact: `${l.sink} ft/min` },
+    { name: "Straight roll-out", most: 20, points: part(l.wide, 1, half, 20), fact: `up to ${l.wide.toFixed(1)} m off centre` },
+  ];
+  return { parts, total: parts.reduce((a, p) => a + p.points, 0) };
+}

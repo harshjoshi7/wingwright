@@ -3,9 +3,10 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261226k';
-import { createSmoke } from './smoke.js?v=20261226k';
-import { createFraming } from './framing.js?v=20261226k';
+import { createWorld } from './world.js?v=20261226l';
+import { createSmoke } from './smoke.js?v=20261226l';
+import { createFraming } from './framing.js?v=20261226l';
+import { setSlider } from './slider.js?v=20261226l';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -154,7 +155,7 @@ function start() {
     $('dials').innerHTML = list.map((k) => { const q = DIAL[k], [a, b] = range(k); return `<li><label for="d-${k}">${q.l}</label><output id="o-${k}"></output><input type="range" id="d-${k}" data-k="${k}" min="${a}" max="${b}" step="${q.step || (b - a) / 200}"></li>`; }).join('');
     syncDials();
   }
-  function syncDials() { document.querySelectorAll('#dials input').forEach((i) => { const k = i.dataset.k, q = DIAL[k]; if (document.activeElement !== i || !i.matches(':active')) i.value = App.current[k]; $('o-' + k).textContent = `${nf(App.current[k] / q.s, q.d)} ${q.u}`; i.setAttribute('aria-valuetext', $('o-' + k).textContent); }); }
+  function syncDials() { document.querySelectorAll('#dials input').forEach((i) => { const k = i.dataset.k, q = DIAL[k]; setSlider(i, App.current[k], `${nf(App.current[k] / q.s, q.d)} ${q.u}`); }); }
   function setDial(k, v, live) {
     const c = { [k]: v };
     if (k === 'massFuel') c.fuelCap = Math.max(begin.fuelCap, v);

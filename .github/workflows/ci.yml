@@ -54,6 +54,10 @@ jobs:
         run: node tests/browser/same_aircraft.js
       - name: No drawing step depends on the graphics chip
         run: node tests/browser/shaders.js
+      - name: Files, studies and sliders say what the design really has
+        run: node tests/browser/inputs.js
+      - name: The simulator keeps going when scenery files come late or not at all
+        run: node tests/browser/slow_network.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45

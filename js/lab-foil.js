@@ -3,7 +3,8 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261226k';
+import * as Ink from './contour.js?v=20261226l';
+import { setSlider } from './slider.js?v=20261226l';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {
@@ -192,7 +193,7 @@ export function createFoil(ctx) {
         ['Highest lift', nf(polar.clmax, 2), `at ${nf(polar.aStall, 0)}°`, dif(polar.clmax, r.clmax, 2)], ['Thickness, camber', `${nf(100 * m.t, 1)}, ${nf(100 * m.c, 1)}`, '%']].concat(view === 'field' ? [] : [['Reynolds number', nf(Re(A) / 1e6, 1), 'million']])) +
       (op.conf < 0.5 ? '<p class="t-fault">The method is less sure at this angle and shape. Treat the numbers as a rough guide.</p>' : '');
     const mt = $('foil-mount'); if (mt) mt.disabled = eq && rough === refRough();
-    const set = (id, v, s) => { const i = $(id); if (!i) return; if (document.activeElement !== i || !i.matches(':active')) i.value = v; $(id + '-o').textContent = s; i.setAttribute('aria-valuetext', s); };
+    const set = (id, v, s) => setSlider($(id), v, s);
     set('foil-a', alpha, `${nf(alpha, 1)}°`); set('foil-v', kt, `${nf(kt)} kt`); set('foil-h', A.h, `${nf(A.h / FT)} ft`); set('foil-t', 100 * m.t, `${nf(100 * m.t, 1)} %`); set('foil-c', 100 * m.c, `${nf(100 * m.c, 1)} %`);
     cv.setAttribute('aria-label', `${name} at ${nf(alpha, 1)} degrees and ${nf(A.h / FT)} feet: lift coefficient ${nf(op.cl, 2)}, drag coefficient ${nf(op.cd, 4)}`);
   }

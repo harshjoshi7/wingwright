@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226k';
+import { createScene } from './scene3d.js?v=20261226l';
 
 (function () {
   'use strict';
@@ -890,23 +890,27 @@ import { createScene } from './scene3d.js?v=20261226k';
       prog.textContent = `Computing 0 / ${jobs.length}…`; setTimeout(step, 0);
     }
     const linspace = (a, b, n) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+    /** The two ends of a study: { ends, note }, or { fault } when there is nothing to vary. Boxes keep what was typed until the ends are good. */
     function readRange(lo, hi, f) {
-      let a = parseFloat(lo.value), b = parseFloat(hi.value);
-      if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return null;
-      a = Math.max(f.min, Math.min(f.max, a)); b = Math.max(f.min, Math.min(f.max, b));
-      lo.value = a; hi.value = b; return [a, b];
+      const a = parseFloat(lo.value), b = parseFloat(hi.value), into = (v) => Math.max(f.min, Math.min(f.max, v)), ends = [into(a), into(b)], all = `${f.min} to ${f.max}${f.unit ? ' ' + f.unit : ''}`;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return { fault: `Enter two numbers for ${plain(f.label)}.` };
+      if (a === b) return { fault: `Enter two different values for ${plain(f.label)}.` };
+      if (ends[0] === ends[1]) return { fault: `${plain(f.label)} goes from ${all}. Both of your values end up at ${ends[0]}, so there is nothing to compare.` };
+      lo.value = ends[0]; hi.value = ends[1]; return { ends, note: ends[0] !== a || ends[1] !== b ? ` · ${plain(f.label)} only goes from ${all}` : '' };
     }
+    /** Says why a study did not run, and that the charts on the page are older. */
+    const refuse = (prog, why, old) => { prog.textContent = why + (old ? ' The charts still show the study before.' : ''); };
 
     // ------- sweep
     function runSweep() {
-      const f = fieldOf($('sw-in').value), rg = readRange($('sw-lo'), $('sw-hi'), f);
-      if (!rg) { $('sw-prog').textContent = 'Enter two different values for the range.'; return; }
+      const f = fieldOf($('sw-in').value), rg = readRange($('sw-lo'), $('sw-hi'), f), old = !!$('sw-figs').firstChild;
+      if (rg.fault) { refuse($('sw-prog'), rg.fault, old); return; }
       const outs = ['sw-o1', 'sw-o2', 'sw-o3', 'sw-o4'].map((id) => $(id).value).filter((v) => v !== '').map((v) => OUTS.find((o) => o.i === +v));
-      if (!outs.length) { $('sw-prog').textContent = 'Choose at least one output.'; return; }
-      const xs = linspace(rg[0], rg[1], +$('sw-n').value), sc = f.scale || 1;
+      if (!outs.length) { refuse($('sw-prog'), 'Choose at least one output.', old); return; }
+      const xs = linspace(rg.ends[0], rg.ends[1], +$('sw-n').value), sc = f.scale || 1;
       $('sw-run').disabled = true;
       runJobs(xs.map((x) => () => evalDesign({ [f.k]: x * sc })), $('sw-prog'), (res) => {
-        $('sw-run').disabled = false;
+        $('sw-run').disabled = false; $('sw-prog').textContent += rg.note;
         const xNow = display(f, current[f.k]);
         $('sw-figs').innerHTML = outs.map((o, j) => `<figure><figcaption>${C.html(outLabel(o))}</figcaption><svg id="sw-ch${j}" class="chart"></svg></figure>`).join('');
         outs.forEach((o, j) => {
@@ -927,15 +931,16 @@ import { createScene } from './scene3d.js?v=20261226k';
     // ------- carpet
     function runCarpet() {
       const fa = fieldOf($('cp-a').value), fb = fieldOf($('cp-b').value);
-      if (fa === fb) { $('cp-prog').textContent = 'Choose two different inputs.'; return; }
+      const old = !!$('ch-carpet').firstChild;
+      if (fa === fb) { refuse($('cp-prog'), 'Choose two different inputs.', old); return; }
       const ra = readRange($('cp-alo'), $('cp-ahi'), fa), rb = readRange($('cp-blo'), $('cp-bhi'), fb);
-      if (!ra || !rb) { $('cp-prog').textContent = 'Enter two different values for each range.'; return; }
-      const n = +$('cp-n').value, A = linspace(ra[0], ra[1], n), B = linspace(rb[0], rb[1], n);
+      if (ra.fault || rb.fault) { refuse($('cp-prog'), ra.fault || rb.fault, old); return; }
+      const n = +$('cp-n').value, A = linspace(ra.ends[0], ra.ends[1], n), B = linspace(rb.ends[0], rb.ends[1], n);
       const ox = OUTS.find((o) => o.i === +$('cp-x').value), oy = OUTS.find((o) => o.i === +$('cp-y').value);
       const jobs = []; A.forEach((a) => B.forEach((b) => jobs.push(() => evalDesign({ [fa.k]: a * (fa.scale || 1), [fb.k]: b * (fb.scale || 1) }))));
       $('cp-run').disabled = true;
       runJobs(jobs, $('cp-prog'), (res) => {
-        $('cp-run').disabled = false;
+        $('cp-run').disabled = false; $('cp-prog').textContent += ra.note + rb.note;
         const P = (i, j) => { const e = res[i * n + j]; return [outVal(ox, e), outVal(oy, e)]; };
         const fmt = (v, f) => +v.toFixed(Math.max(0, -Math.floor(Math.log10(f.step || 0.01))));
         const series = [], marks = [];
@@ -1169,7 +1174,7 @@ import { createScene } from './scene3d.js?v=20261226k';
     const $ = (id) => document.getElementById(id);
     const ALL = FIELDS.concat(LAB_FIELDS), fieldByK = Object.fromEntries(ALL.map((f) => [f.k, f]));
     let lastRes = null;
-    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 3200); }
+    function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), Math.max(3200, 60 * msg.length)); } // long enough to read it
     function valid(k, v) {
       const f = fieldByK[k]; if (!f) return false;
       if (f.text) return typeof v === 'string' && (f.ok ? f.ok(v) : W.parseNaca(v) !== null);
@@ -1204,7 +1209,7 @@ import { createScene } from './scene3d.js?v=20261226k';
     }
     function fromHash(h) {
       const q = new URLSearchParams((h || '').replace(/^#/, '')), p = q.get('p');
-      if (!p || !PRESETS[p]) return null;
+      if (!p || !Object.hasOwn(PRESETS, p)) return null;
       const b = {}, c = {};
       q.forEach((v, k) => { if (k === 'p') return; if (k.startsWith('b.')) b[k.slice(2)] = v; else c[k] = v; });
       const B = sanitize(b, PRESETS[p]), Cc = sanitize(c, B.out);
@@ -1251,11 +1256,14 @@ import { createScene } from './scene3d.js?v=20261226k';
       const rd = new FileReader();
       rd.onload = () => {
         let doc; try { doc = JSON.parse(rd.result); } catch (e) { toast('Could not read the file: it is not valid JSON.'); return; }
-        if (!doc || doc.format !== 'wingwright-design' || !PRESETS[doc.preset]) { toast('This file is not a Wingwright design, or its aircraft preset is unknown.'); return; }
-        const B = sanitize(doc.baseline, PRESETS[doc.preset]), Cc = sanitize(doc.design, B.out);
+        const list = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : null), given = list(doc) && list(doc.design);
+        if (!list(doc) || doc.format !== 'wingwright-design' || !Object.hasOwn(PRESETS, String(doc.preset))) { toast('This file is not a Wingwright design, or its aircraft preset is unknown. Your aircraft is unchanged.'); return; }
+        const B = sanitize(list(doc.baseline), PRESETS[doc.preset]), Cc = sanitize(given, B.out), own = given ? ALL.filter((f) => Object.hasOwn(given, f.k)) : [];
+        // the aircraft on screen only gives way to a file that really holds one
+        if (!own.some((f) => !Cc.skipped.includes(f.k))) { toast('This file holds no design values. Your aircraft is unchanged.'); return; }
         apply({ p: doc.preset, b: B.out, c: Cc.out });
-        const sk = B.skipped.concat(Cc.skipped);
-        toast(sk.length ? `Design opened. ${sk.length} value(s) out of range or unknown were left at the preset: ${sk.slice(0, 4).join(', ')}${sk.length > 4 ? '…' : ''}` : 'Design opened.');
+        const sk = B.skipped.concat(Cc.skipped), gaps = FIELDS.filter((f) => !own.includes(f)).length;
+        toast('Design opened.' + (sk.length ? ` ${sk.length} value(s) out of range or unknown were left at the preset: ${sk.slice(0, 4).join(', ')}${sk.length > 4 ? '…' : ''}.` : '') + (gaps ? ` ${gaps} value(s) are missing in the file and were filled in.` : ''));
       };
       rd.readAsText(file);
     }
@@ -1389,7 +1397,7 @@ import { createScene } from './scene3d.js?v=20261226k';
 
     // start from a shared link, if the page was opened with one
     function boot() {
-      const h = fromHash(location.hash); if (!h) return;
+      const h = fromHash(location.hash); if (!h) { if (/^#p=./.test(location.hash)) setTimeout(() => toast('This link names an aircraft that is not here, so nothing was opened from it.'), 300); return; }
       presetKey = h.st.p; baseline = h.st.b; current = h.st.c; baseResult = null;
       if (h.skipped.length) setTimeout(() => toast(`Link opened. ${h.skipped.length} value(s) out of range or unknown were ignored.`), 300);
     }
