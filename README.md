@@ -123,7 +123,10 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **Engine switch:** press I, or the button, to stop and start the engine. Two seconds after a landing has come to a stop the parking brake goes on, then the engine shuts down and the propeller runs out. Open the throttle and it starts again.
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
 - **On a phone:** the throttle is under the left thumb and the stick under the right, upright or sideways. Flaps, gear, brakes and view are next to them; everything else is behind the menu button at the top left, which pauses the flight.
+- **Map:** the small round map is always on the screen, with your heading at the top. Its range grows with the distance, so the runway stays on it. Press M or click it for the large map: the whole scenery, 66 nautical miles across, with towns, distances from the runway and the way you have flown. The flight waits while it is open. A flag marks the runway in the view, and a message gives the heading back before the scenery ends.
 - **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
+
+![The large map over the Inn valley: the way flown in amber, the line back to the runway in pink](docs/map.jpg)
 
 ### Six landings to win
 

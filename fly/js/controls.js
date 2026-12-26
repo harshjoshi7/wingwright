@@ -25,9 +25,9 @@ export class PilotInput {
     el.addEventListener("mousemove", e => { this.mouse = [e.clientX / el.clientWidth * 2 - 1, e.clientY / el.clientHeight * 2 - 1]; });
   }
   onPress(code, shift = false) {
-    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyU: "cruise", KeyG: "gear", KeyH: "help", KeyM: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyN: "sound", KeyI: "engine", KeyX: "airbrake", KeyF: shift ? "flapsUp" : "flapsDown", KeyK: "keys" };
+    const map = { KeyC: "camera", KeyP: "pause", KeyR: "reset", KeyY: "approach", KeyU: "cruise", KeyG: "gear", KeyH: "help", KeyM: "map", KeyJ: "mouse", KeyV: "hud", KeyZ: "autopilot", KeyT: "assist", KeyN: "sound", KeyI: "engine", KeyX: "airbrake", KeyF: shift ? "flapsUp" : "flapsDown", KeyK: "keys" };
     if (map[code]) this.events.push(map[code]);
-    if (code === "KeyM") this.mouseYoke = !this.mouseYoke;
+    if (code === "KeyJ") this.mouseYoke = !this.mouseYoke;
   }
   /** reach: share of full travel a held key moves [roll, pitch, yaw]; quick: the assisted law smooths, so keys may act at once. */
   update(dt, reach = [1, 1, 1], quick = false) {

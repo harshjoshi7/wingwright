@@ -9,7 +9,7 @@ import { AIR, LOOK, inAir } from "./sky.js";
 
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
-const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
+export const FIELD = 2048, FAR = 61440; const N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
 // Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; look: colours and empty places, for photos.js.
 const ESRI = { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", from: ROOT_Z, to: 17, credit: "Close-up photos © Esri, Maxar, Earthstar Geographics" };
 const PHOTOS = {

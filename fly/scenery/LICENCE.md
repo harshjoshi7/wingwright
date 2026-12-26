@@ -10,6 +10,7 @@ Everything in this folder is made by [`tools/build_scenery.py`](../../tools/buil
 | `detail.webp` | Drawn by [`tools/ground_detail.py`](../../tools/ground_detail.py): patterns of grass, soil and asphalt, no photos | MIT, like the rest of the repository |
 | `trees.webp` | Drawn by [`tools/trees.py`](../../tools/trees.py): spruces and broadleaf trees seen from eight heights, no photos | MIT, like the rest of the repository |
 | `height.bin` | [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) | [Attribution list](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) of the elevation sources |
+| Town names on the map (`../js/places.js`) | GeoNames, by way of the npm package all-the-cities 3.1.0 | © [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 `buildings.bin` is a database derived from ODbL data, so it is offered under the ODbL as well.
 

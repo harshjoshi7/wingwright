@@ -58,6 +58,8 @@ jobs:
         run: node tests/browser/inputs.js
       - name: The simulator keeps going when scenery files come late or not at all
         run: node tests/browser/slow_network.js
+      - name: The map shows the way to the runway from everywhere
+        run: node tests/browser/map.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45

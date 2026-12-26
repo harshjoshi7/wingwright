@@ -22,6 +22,7 @@ import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
 import { Wreck } from "./wreck.js";
 import { phoneScreen } from "./phone.js";
+import { flightMap } from "./map.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
 
@@ -86,6 +87,7 @@ function layout() {
   hud.side = $("keys").offsetWidth ? $("keys").offsetWidth + 24 : 0; hud.resize();
   (gfx ?? renderer).resize?.(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
   camera.setViewOffset(view.w, view.h, aside, lift, view.w, view.h);                     // the middle of the view sits above the instruments
+  map.place();
 }
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
@@ -101,6 +103,7 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, 
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
 const phone = phoneScreen({ S, input, hud, menu, layout });
+const map = flightMap({ S, hud, menu, phone, camera, flash, again: () => resetOnApproach(), small: quality.small });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 let task = challenge;                                               // the challenge being flown; free flight ends it
 const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E)); wreck.clear();
@@ -144,7 +147,7 @@ function afterReset(msg, sub) {
   if (wreck.on) { wreck.clear(); plane.visible = true; document.body.classList.remove("wrecked"); layout(); document.body.classList.toggle("cabin", inCabin()); }
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); engineButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
-  if (flightTest) flightTest.restart();
+  if (flightTest) flightTest.restart(); map.restart();
   flash(msg, sub, 6, "#1f2a1b");
   placeCameraBehind();
 }
@@ -593,6 +596,7 @@ function frame(now) {
     if (ev === "cruise") resetAtCruise();
     if (ev === "gear") gear();
     if (ev === "airbrake") airbrake();
+    if (ev === "map") map.toggle();
     if (ev === "help") $("help").classList.toggle("open");
     if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
     if (ev === "keys") showKeys(document.body.classList.contains("nokeys"));
@@ -650,7 +654,8 @@ function frame(now) {
     const cN = -camera.position.z, cE = camera.position.x;
     S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)), camera);
     const ts = S.land.stats; $("tiles").textContent = S.land.problem ?? (S.land.hMid ? `${ts.loaded} ground tiles${ts.photos ? `, ${ts.photos} with satellite photos` : ""}` : "Loading the scenery");
-    $("tiles").classList.toggle("warn", !!S.land.problem); $("esri").hidden = !ts.photos; if (ts.photos && $("esri").dataset.of !== S.place.icao) { $("esri").dataset.of = S.place.icao; $("esri").innerHTML = `. ${S.land.source.credit}`; }
+    $("tiles").classList.toggle("warn", !!S.land.problem);
+    const near = $("esri"), of = ts.photos ? S.place.icao : ""; if ((near.dataset.of ?? "") !== of) { near.dataset.of = of; near.hidden = !of; if (of) near.innerHTML = `. ${S.land.source.credit}`; layout(); }      // the credit gets longer: make room
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
@@ -682,7 +687,7 @@ function frame(now) {
     warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   if (phone.on && S.paused) shown.message = shown.submessage = null;                                  // a button in the middle says it there
-  hud.draw(shown); phone.show(shown);
+  map.update(); hud.draw(shown); phone.show(shown);
   sound.update({ throttle: S.power, turning: S.turning, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
   if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round(S.clearance(kg) / 0.3048)} ft`],
     ["Power", S.running ? `${Math.round(input.throttle * 100)} %` : "Engine off"], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
@@ -756,4 +761,4 @@ function curtain() {
 }
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks
+window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map;   // for automated checks
