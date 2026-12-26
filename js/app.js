@@ -1285,7 +1285,7 @@ import { createScene } from './scene3d.js?v=20261226i';
       let rec;
       try { rec = window.WWFlySim.record(W, current, r, { name: PRESETS[presetKey].name.replace(/ \(.*\)$/, '') + (modded ? ', modified' : ''), link: toHash(), analysis: analysed() }); $('btn-fly').href = window.WWFlySim.link(rec); }
       catch (err) { e.preventDefault(); toast('Could not prepare the design for flight: ' + err.message); return; }
-      try { if (accepts) accepts(rec); } catch (err) { e.preventDefault(); toast('This design is too far from a real aircraft to fly: ' + err.message + '. Check the flags under Checks.'); }
+      try { if (accepts) accepts(rec); } catch { e.preventDefault(); toast('The simulator cannot fly this design: its numbers are too far from a real aircraft. The engineering bench lists what to change under Checks.'); }
     });
     async function copyLink() {
       try { await navigator.clipboard.writeText(location.href); toast('Link copied. It opens this exact design.'); }
