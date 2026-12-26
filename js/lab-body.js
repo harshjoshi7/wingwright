@@ -4,8 +4,8 @@
  * loads as arrows, each test up to the break, sizing, and layouts compared by weight.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226l';
-import { setSlider } from './slider.js?v=20261226l';
+import * as Ink from './contour.js?v=20261226m';
+import { setSlider } from './slider.js?v=20261226m';
 
 const KT = 0.514444, G0 = 9.80665, rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), METAL = [0.75, 0.77, 0.72], STOUT = rgb(0xd9b44a), SHEET = [0.62, 0.65, 0.58], HOLD = rgb(0x1b211a);
 const RAMP = Array.from({ length: 10 }, (_, i) => Ink.heat((i + 0.5) / 10).map((v) => v / 255));
@@ -151,7 +151,8 @@ export function createBody(ctx) {
   }
   function arrows() {
     while (forces.children.length) forces.remove(forces.children[0]); const list = broken || sol.idle ? [] : gathered(), top = Math.max(1, ...list.map((q) => Math.abs(q.F))), ref = Math.max(top, end() ? 0 : 1); let seen = new Set();
-    list.forEach((q) => { const L = Math.max(0.12, 0.9 * Math.abs(q.F) / ref); q.at.forEach(([ax, z], i) => { const o = new THREE.Group(), m = q.F > 0 ? up : down, s = new THREE.Mesh(shaft, m), h = new THREE.Mesh(head, m); s.scale.y = Math.max(0.02, L - 0.14); h.position.y = s.scale.y; o.add(s, h); const above = q.over && q.F < 0; o.position.set(ax, q.y + (above ? L + 0.02 : 0), z); if (q.F < 0) o.rotation.x = Math.PI; forces.add(o); if (i === q.at.length - 1 && q.name && Math.abs(q.sum) > 0.004 * B.W) { seen.add(q.name); let t = tags.get(q.name); if (!t) { t = document.createElement('div'); t.className = 'body-force'; tags.set(q.name, t); $('lab').append(t); } t.innerHTML = `${q.name} <b>${nf(Math.abs(q.sum) / 1e3, 1)} kN</b>`; t.p = [ax, q.F > 0 ? q.y + L + 0.12 : above ? q.y + L + 0.14 : q.y - L - 0.12, z]; } }); });
+    const floor = ctx.view.craft.Lo.groundY + 0.05;   // a load that pulls down ends above the floor
+    list.forEach((q) => { const L = Math.max(0.12, 0.9 * Math.abs(q.F) / ref), y0 = q.F < 0 ? Math.max(q.y, floor + L) : q.y; q.at.forEach(([ax, z], i) => { const o = new THREE.Group(), m = q.F > 0 ? up : down, s = new THREE.Mesh(shaft, m), h = new THREE.Mesh(head, m); s.scale.y = Math.max(0.02, L - 0.14); h.position.y = s.scale.y; o.add(s, h); const above = q.over && q.F < 0; o.position.set(ax, above ? q.y + L + 0.02 : y0, z); if (q.F < 0) o.rotation.x = Math.PI; forces.add(o); if (i === q.at.length - 1 && q.name && Math.abs(q.sum) > 0.004 * B.W) { seen.add(q.name); let t = tags.get(q.name); if (!t) { t = document.createElement('div'); t.className = 'body-force'; tags.set(q.name, t); $('lab').append(t); } t.innerHTML = `${q.name} <b>${nf(Math.abs(q.sum) / 1e3, 1)} kN</b>`; t.p = [ax, q.F > 0 ? q.y + L + 0.12 : above ? q.y + L + 0.14 : y0 - L - 0.12, z]; } }); });
     tags.forEach((t, k) => { t.hidden = small.matches || !seen.has(k); });
   }
 

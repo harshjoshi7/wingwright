@@ -105,6 +105,7 @@ function buildHangar() {
 
 // --------------------------------------------------------------- open air
 const LOOK = {
+  country: { top: 0x2f78bd, low: 0xc6dcea, land: 0x7f9a4a, hill: 0x6f8c5c, sun: 0xfff1d6, fog: [3200, 15500] },   // farmland seen from high up
   farm: { top: 0x3f86c6, low: 0xd8e9ee, land: 0x7f9a4a, land2: 0xa7b364, strip: 0x93b05a, hill: 0x6d8b5a, tree: 0x3f5e34, sun: 0xfff1d6, paved: false },
   river: { top: 0x5c93bd, low: 0xe3e9e2, land: 0x6f8f5e, land2: 0x8da577, strip: 0xb9b3a3, hill: 0x5e7a6b, tree: 0x2f4d3c, sun: 0xfff4e2, paved: false },
   alps: { top: 0x2f6db3, low: 0xcfe3f0, land: 0xe9eff3, land2: 0xd5e0e8, strip: 0x5b6066, hill: 0xf4f8fb, tree: 0x34523f, sun: 0xfffaf0, paved: true },
@@ -115,7 +116,7 @@ function dome(look) {
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: new THREE.Color(look.top) }, low: { value: new THREE.Color(look.low) } },
     vertexShader: 'varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: 'uniform vec3 top, low; varying vec3 v; void main(){ float h = smoothstep(-.04, .62, normalize(v).y); gl_FragColor = vec4(mix(low, top, h), 1.); #include <colorspace_fragment>\n }'.replace('#include', '\n#include') });
-  return new THREE.Mesh(new THREE.SphereGeometry(6000, 32, 16), m);
+  const o = new THREE.Mesh(new THREE.SphereGeometry(6000, 32, 16), m); o.renderOrder = -1; return o;   // first, so that land farther away than the dome still covers it
 }
 function ground(look, seed) {
   const R = rand(seed), t = canvasTexture(512, 512, (c, w, h) => {
@@ -179,12 +180,67 @@ function buildField(kind, strip) {
   return g;
 }
 
+/** A fair-weather cloud: billows from noise in five sizes, thin at the rim, white where the sun falls and grey below. */
+function cumulus(seed) {
+  const R = rand(seed), G = 64, grid = Float32Array.from({ length: G * G }, R), S = 200;
+  const noise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), at = (p, q) => grid[(p & 63) + (q & 63) * G]; return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b; };
+  const billow = (x, y) => { let v = 0, k = 0.5, f = 1; for (let o = 0; o < 5; o++) { v += k * noise(x * f + 9 * o, y * f + 5 * o); k *= 0.5; f *= 2.1; } return v / 0.97; };
+  const lobes = Array.from({ length: 6 }, (_, i) => [0.24 + 0.52 * i / 5 + 0.05 * (R() - 0.5), 0.56 - 0.16 * R(), 0.13 + 0.09 * R()]);      // heaps side by side on one flat base
+  return canvasTexture(S, S, (c) => {
+    const im = c.createImageData(S, S), d = im.data, body = (x, y) => Math.max(...lobes.map(([a, b, r]) => 1 - Math.hypot((x - a) / r, (y - b) / (y > b ? r * 0.8 : r * 1.25)) * 0.62)) + 1.05 * (billow(x * 7 + seed, y * 7) - 0.5);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const x = i / S, y = j / S, q = body(x, y), k = 4 * (j * S + i), rim = Math.min(1, 9 * Math.min(x, 1 - x, y, 1 - y)); if (q <= 0.28) { d[k] = d[k + 1] = d[k + 2] = 255; continue; }
+      const thick = Math.min(1, (q - 0.28) / 0.5), lit = Math.max(0, Math.min(1, 0.62 + 1.5 * (q - body(x - 0.02, y - 0.03)) * -1 + 0.55 * (0.58 - y))), w = 196 + 59 * lit;
+      d[k] = w; d[k + 1] = Math.min(255, w + 3); d[k + 2] = Math.min(255, w + 9); d[k + 3] = 255 * rim * thick * thick * (3 - 2 * thick);
+    }
+    c.putImageData(im, 0, 0);
+  });
+}
+/** Farmland from above, one square of TILE metres that repeats: fields between hedges, woods, lanes and farms. */
+const TILE = 2400, WIDE = 36000;
+function farmland() {
+  const R = rand(97), S = 2048, px = S / TILE, n = 2 * Math.PI / S, pick = (a) => a[Math.floor(R() * a.length)];
+  const warp = (x, y) => [x + 26 * Math.sin(2 * n * y + 1) + 12 * Math.sin(5 * n * y + x * n), y + 24 * Math.sin(2 * n * x + 2) + 13 * Math.sin(4 * n * x + 3 * n * y)];   // no straight grid
+  const CROP = ['#7d9549', '#879f50', '#6f8b45', '#768f4b', '#94a65b', '#8b9c55', '#a9ad68', '#bcae6e', '#c2b277', '#998a63', '#62803f', '#6a8a48'], cells = [];
+  (function split(a, b, c, d, deep) {
+    const w = c - a, h = d - b; if (deep > 1 && w * h < (0.7 + 2.2 * R()) * 40000 * px * px) { cells.push({ a, b, c, d, wood: R() < 0.11, crop: pick(CROP), along: w > h }); return; }
+    const k = 0.36 + 0.28 * R(); if (w * (0.8 + 0.4 * R()) > h) { split(a, b, a + w * k, d, deep + 1); split(a + w * k, b, c, d, deep + 1); } else { split(a, b, c, b + h * k, deep + 1); split(a, b + h * k, c, d, deep + 1); }
+  })(0, 0, S, S, 0);
+  return canvasTexture(S, S, (c) => {
+    const near = (x, y, r, f) => { for (const i of [-S, 0, S]) for (const j of [-S, 0, S]) if (x + i > -r && x + i < S + r && y + j > -r && y + j < S + r) f(x + i, y + j); };   // whatever crosses an edge comes in again on the other side
+    const side = (p, q) => Array.from({ length: 9 }, (_, i) => warp(p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8));
+    const edge = (o) => [...side([o.a, o.b], [o.c, o.b]), ...side([o.c, o.b], [o.c, o.d]), ...side([o.c, o.d], [o.a, o.d]), ...side([o.a, o.d], [o.a, o.b])];
+    const path = (pts, i, j) => { c.beginPath(); pts.forEach(([x, y], k) => (k ? c.lineTo(x + i, y + j) : c.moveTo(x + i, y + j))); };
+    const tree = (x, y, r) => near(x, y, 12, (X, Y) => { c.fillStyle = 'rgba(28,38,20,.42)'; c.beginPath(); c.arc(X + r * 0.8, Y - r * 0.7, r, 0, 7); c.fill(); c.fillStyle = pick(['#4b6536', '#54703b', '#435b31', '#5b7540']); c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); c.fillStyle = 'rgba(190,205,130,.2)'; c.beginPath(); c.arc(X - r * 0.3, Y + r * 0.3, r * 0.5, 0, 7); c.fill(); });
+    for (const o of cells) {
+      const pts = edge(o), mx = (o.a + o.c) / 2, my = (o.b + o.d) / 2, big = Math.max(o.c - o.a, o.d - o.b), marks = [...Array(7)].map(() => [o.a + R() * (o.c - o.a), o.b + R() * (o.d - o.b), big * (0.15 + 0.3 * R()), R() < 0.5 ? '40,55,20' : '235,230,170']);
+      near(mx, my, big, (X, Y) => {
+        const i = X - mx, j = Y - my; c.save(); path(pts, i, j); c.closePath(); c.clip(); c.fillStyle = o.wood ? '#42592f' : o.crop; c.fillRect(o.a + i - 60, o.b + j - 60, o.c - o.a + 120, o.d - o.b + 120);
+        if (!o.wood) {
+          marks.forEach(([x, y, r, k]) => { const q = c.createRadialGradient(x + i, y + j, 0, x + i, y + j, r); q.addColorStop(0, `rgba(${k},.13)`); q.addColorStop(1, `rgba(${k},0)`); c.fillStyle = q; c.fillRect(x + i - r, y + j - r, 2 * r, 2 * r); });
+          c.lineWidth = 1.2; c.strokeStyle = 'rgba(50,55,25,.16)'; for (let k = 7; k < (o.along ? o.d - o.b : o.c - o.a) + 40; k += 11) { path(o.along ? side([o.a - 30, o.b + k - 20], [o.c + 30, o.b + k - 20]) : side([o.a + k - 20, o.b - 30], [o.a + k - 20, o.d + 30]), i, j); c.stroke(); }
+        }
+        c.restore(); path(pts, i, j); c.closePath(); c.lineWidth = 2.6; c.strokeStyle = 'rgba(66,86,44,.85)'; c.stroke();
+      });
+    }
+    // two lanes that run right across, farms beside them, then the trees on top
+    const lane = [[0, 0, S, 0], [0, 0, 0, S]]; lane.forEach(([a, b, x, y]) => { const pts = Array.from({ length: 65 }, (_, i) => warp(a + x * i / 64, b + y * i / 64)); for (const i of [-S, 0, S]) for (const j of [-S, 0, S]) { path(pts, i, j); c.lineWidth = 5; c.strokeStyle = '#bdb69f'; c.stroke(); c.lineWidth = 1; c.strokeStyle = 'rgba(90,100,60,.5)'; c.stroke(); } });
+    for (let k = 0; k < 9; k++) { const across = k % 2, t = R() * S, [x, y] = across ? warp(26, t) : warp(t, 26), n = 3 + Math.floor(R() * 4); for (let i = 0; i < n; i++) { const u = x + (R() - 0.3) * 60, v = y + (R() - 0.3) * 60, w = 9 + R() * 10, h = 7 + R() * 5, turn = pick([0, 1.57]) + 0.2, roof = pick(['#a4614a', '#96584a', '#8d8f8c', '#b4b2aa']); near(u, v, 20, (X, Y) => { c.save(); c.translate(X + 3, Y - 3); c.rotate(turn); c.fillStyle = 'rgba(28,34,20,.45)'; c.fillRect(-w / 2, -h / 2, w, h); c.restore(); c.save(); c.translate(X, Y); c.rotate(turn); c.fillStyle = roof; c.fillRect(-w / 2, -h / 2, w, h); c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(-w / 2, 0, w, h / 2); c.restore(); }); } for (let i = 0; i < 9; i++) tree(x + (R() - 0.5) * 90, y + (R() - 0.5) * 90, 3 + R() * 2.5); }
+    for (const o of cells) {
+      if (o.wood) for (let y = o.b; y < o.d; y += 6.5) for (let x = o.a; x < o.c; x += 6.5) { const [X, Y] = warp(x + R() * 5, y + R() * 5); tree(X, Y, 3.4 + R() * 2); }
+      else if (R() < 0.75) { const pts = edge(o).slice(0, R() < 0.5 ? 18 : 9); for (let i = 1; i < pts.length; i++) for (let k = 0; k < 5; k++) if (R() < 0.42) { const f = (k + R()) / 5; tree(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f, 2 + R() * 2.2); } }
+    }
+  }, WIDE / TILE, WIDE / TILE);
+}
+
+const HIGH = 900, CLOUD = 0.9;   // m above the land in level flight; how thick the clouds are
 /** High air: land or sea far below and clouds that drift past. */
 function buildSky(kind) {
   const look = LOOK[kind], g = new THREE.Group(), R = rand(31), below = new THREE.Group();
-  const gr = ground(look, 11); if (kind === 'ocean') { gr.material.roughness = 0.35; gr.material.map.repeat.set(60, 60); } below.add(gr); if (kind !== 'ocean') below.add(hills(look, kind, 9)); g.add(below);
-  const puff = canvasTexture(256, 256, (c) => { for (let i = 0; i < 26; i++) { const x = 74 + R() * 108, y = 100 + R() * 56, r = 24 + R() * 46, q = c.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(255,255,255,.34)'); q.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = q; c.fillRect(0, 0, 256, 256); } });
-  const clouds = []; for (let i = 0; i < 46; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false, fog: false })); const w = 90 + R() * 220; s.scale.set(w, w * 0.55, 1); s.position.set((R() - 0.5) * 1500, -40 - R() * 130, -1500 + R() * 1900); g.add(s); clouds.push(s); }
+  const far = kind === 'country', gr = far ? new THREE.Mesh(new THREE.PlaneGeometry(WIDE, WIDE), new THREE.MeshStandardMaterial({ map: farmland(), roughness: 1 })) : ground(look, 11); if (far) gr.rotation.x = -Math.PI / 2;
+  if (kind === 'ocean') { gr.material.roughness = 0.35; gr.material.map.repeat.set(60, 60); } below.add(gr); if (kind !== 'ocean') { const h = hills(look, kind, 9); if (far) h.scale.set(3.6, 2, 3.6); below.add(h); } g.add(below);
+  const puffs = [3, 17, 40].map(cumulus);
+  const clouds = []; for (let i = 0; i < 46; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffs[i % 3], transparent: true, opacity: CLOUD, depthWrite: false, toneMapped: false, fog: false })); const w = 90 + R() * 220; s.scale.set(w, w * 0.55, 1); s.position.set((R() - 0.5) * 1500, -40 - R() * 130, -1500 + R() * 1900); g.add(s); clouds.push(s); }
   g.userData = { below, clouds, tex: gr.material.map };
   return g;
 }
@@ -207,16 +263,23 @@ export function createWorld(view) {
     clear(); now = group; now.position.y = floorY; scene.add(now); scene.environment = reflections(kind === 'hangar' ? 'hangar' : kind);
     lights.forEach((l) => { l.intensity = kind === 'hangar' ? 0.25 : 0.5; });
     if (kind === 'hangar') { sky = dome(LOOK.farm); scene.add(sky); scene.background = null; scene.fog = new THREE.Fog(LOOK.farm.low, 500, 5200); scene.environmentIntensity = 0.62; sun.intensity = 3.1; sun.color.set(0xfff4df); sun.position.set(-7, 15, -11); renderer.toneMappingExposure = 1.0; }
-    else { const k = LOOK[kind]; sky = dome(k); scene.add(sky); scene.background = new THREE.Color(k.low); scene.fog = kind === 'alps' ? new THREE.Fog(k.low, 1800, 9500) : new THREE.Fog(k.low, 700, 5200); scene.environmentIntensity = 0.7; sun.intensity = 3; sun.color.set(k.sun); renderer.toneMappingExposure = 0.95; }
+    else { const k = LOOK[kind]; sky = dome(k); scene.add(sky); scene.background = new THREE.Color(k.low); scene.fog = new THREE.Fog(k.low, ...(k.fog || (kind === 'alps' ? [1800, 9500] : [700, 5200]))); scene.environmentIntensity = 0.7; sun.intensity = 3; sun.color.set(k.sun); renderer.toneMappingExposure = 0.95; }
     sun.target.position.set(0, 0, 3);
   }
   return {
     TREE,
+    /** How far the land has slid past, in repeats of its picture. */
+    get at() { return now && now.userData.tex ? now.userData.tex.offset.clone() : null; },
     /** Is a camera at x, y, z in the hangar, clear of walls, roof and floor? With door it may also stand outside, looking in. */
     inside: (x, y, z, floor, door) => Math.abs(x) <= HW - 1 && z <= Z1 - 1.5 && z >= (door ? -30 : Z0 + 0.8) && y - floor >= 0.35 && y - floor <= roofY(x) - 0.9,
     hangar(floorY) { cache.hangar = cache.hangar || buildHangar(); place('hangar', cache.hangar, floorY); },
     field(kind, strip, floorY) { const id = kind + strip; cache[id] = cache[id] || buildField(kind, strip); place(kind, cache[id], floorY); return now; },
-    sky(kind) { const id = 'sky' + kind; cache[id] = cache[id] || buildSky(kind); place(kind, cache[id], 0); return now; },
+    sky(kind) { const id = 'sky' + kind; cache[id] = cache[id] || buildSky(kind); place(kind, cache[id], 0); now.userData.clouds.forEach((c) => { c.material.opacity = CLOUD; }); return now; },
+    /** The high air over farmland flows by dx, dz metres past an aircraft that stays where it is. Clouds keep below it and fade where they leave and enter. */
+    flow(dx, dz) {
+      const u = now.userData, wrap = (v, R) => v - 2 * R * Math.round(v / (2 * R)), T = TILE; u.below.position.y = -HIGH; u.tex.offset.x = (u.tex.offset.x - dx / T) % 1; u.tex.offset.y = (u.tex.offset.y + dz / T) % 1;
+      u.clouds.forEach((c) => { const p = c.position; p.set(wrap(p.x + dx, 750), Math.min(p.y, -25 - 0.28 * c.scale.x), wrap(p.z + dz, 950)); c.material.opacity = CLOUD * (1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(p.x) / 750, Math.abs(p.z) / 950), 0.75, 1)); });
+    },
     /** Keep the sun's shadow and the sky centred on a moving aircraft. */
     follow(p) { if (now === cache.hangar) now.userData.front.visible = view.camera.position.z > Z0 + 0.5; const o = now === cache.hangar ? new THREE.Vector3(-7, 15, -14) : new THREE.Vector3(-14, 17, 6); sun.target.position.copy(p); sun.position.copy(p).add(o); if (sky) sky.position.set(p.x, 0, p.z); },
     /** Lights down in the hangar so that the smoke shows. */

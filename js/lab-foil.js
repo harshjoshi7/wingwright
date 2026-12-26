@@ -3,8 +3,8 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261226l';
-import { setSlider } from './slider.js?v=20261226l';
+import * as Ink from './contour.js?v=20261226m';
+import { setSlider } from './slider.js?v=20261226m';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {

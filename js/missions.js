@@ -92,7 +92,7 @@
       needs: [{ label: 'Speed', unit: 'mph', min: 100, d: 0, f: (r) => r.model.ac.cruiseTAS * 3600 / MI }],
       dials: ['cruiseTAS', 'altitude', 'propPitch', 'massFuel', 'washoutDeg'],
       hint: 'Higher up, the same true airspeed costs less drag. A coarser propeller helps in the cruise.',
-      run: { kind: 'cruise', scene: 'farm', goal: 200 * MI, label: '200 miles' },
+      run: { kind: 'cruise', scene: 'country', goal: 200 * MI, label: '200 miles' },
       note: 'After the 2011 CAFE Green Flight Challenge, which asked for 200 miles in under two hours on less than a gallon per person. The winners were electric.',
     },
     {

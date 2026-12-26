@@ -3,10 +3,10 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261226l';
-import { createSmoke } from './smoke.js?v=20261226l';
-import { createFraming } from './framing.js?v=20261226l';
-import { setSlider } from './slider.js?v=20261226l';
+import { createWorld } from './world.js?v=20261226m';
+import { createSmoke } from './smoke.js?v=20261226m';
+import { createFraming } from './framing.js?v=20261226m';
+import { setSlider } from './slider.js?v=20261226m';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -293,7 +293,7 @@ function start() {
     R.low = !bush && !clear; R.end = () => ({ ok: clear, over });
   }
   function skyPlan(R) {
-    const s = R.spec, r = R.r; world.sky(s.scene); view.setPropRate(0.9);
+    const s = R.spec, r = R.r; world.sky(s.scene); view.setPropRate(0.9); view.camera.near = 1; view.camera.far = 30000;
     if (s.kind === 'climb') {
       const top = Math.min(r.ceil.service, 12000) / FT, from = s.from; R.dur = 9; R.kindNote = 'The climb, shortened to nine seconds';
       R.track = { max: Math.max(top, job.score.medals[2]) * 1.04, min: from, marks: [[s.peak, 'Mount Elbert'], ...job.score.medals.map((m, i) => [m, '', i + 1])] };
@@ -378,7 +378,7 @@ function start() {
   }
   /** The aircraft parked in the hangar, with the camera's limits. */
   function room() {
-    view.setStage(false); view.controls.minDistance = 4; view.controls.maxDistance = 34; view.controls.enablePan = false; view.controls.maxPolarAngle = Math.PI * 0.5;
+    view.setStage(false); view.controls.minDistance = 4; view.controls.enablePan = false;
     if (shownWorld !== 'hangar') { world.hangar(view.craft.Lo.groundY); shownWorld = 'hangar'; }
   }
   let benchDrawn = false;
@@ -388,9 +388,18 @@ function start() {
     view.setOption('markers', $('opt-markers').checked); view.setOption('ghost', $('opt-ghost').checked); const on = document.querySelector('[data-lift].on'); view.setOption('liftMode', on ? on.dataset.lift : 'cruise');
     App.render(); if (!benchDrawn) { benchDrawn = true; App.drawValidation(); } scrollTo(0, 0); view.setView('iso', true);
   }
-  view.setView = (name, cut) => eye.frame({ from: LOOKS[name] || LOOKS.iso, pad: 30, door: door() }, cut);
-  // a stability mode plays in the air, where it belongs
-  const pose = view.setPose; view.setPose = (p) => { const to = p ? 'air' : 'hangar'; if (body.classList.contains('bench') && shownWorld !== to) { shownWorld = to; if (p) world.sky('farm'); else world.hangar(view.craft.Lo.groundY); } pose(p); };
+  let look = 'iso'; view.setView = (name, cut) => { look = LOOKS[name] ? name : 'iso'; const air = shownWorld === 'air'; eye.frame({ from: LOOKS[look], pad: 30, door: door(), open: air, moved: air ? carried : null }, cut); };
+  // a stability mode plays in the air, where it belongs: the land lies far below, clouds drift past, and the camera keeps the whole motion in the picture
+  let motion = null, posed = null, flown = 0; const pose = view.setPose, turn = new THREE.Matrix4(), tilt = new THREE.Euler(0, 0, 0, 'YXZ');
+  /** The outline of the aircraft at every moment of the motion. */
+  const carried = (pts) => (motion ? motion.poses : [{}]).flatMap((q) => { turn.makeRotationFromEuler(tilt.set(q.theta || 0, -(q.psi || 0), -(q.phi || 0))); return pts.map((p) => { const v = p.clone().sub(view.cg).applyMatrix4(turn).add(view.cg); v.x += q.right || 0; v.y += q.up || 0; v.z -= q.fwd || 0; return v; }); });
+  view.setMotion = (m) => { motion = m; if (shownWorld === 'air') eye.again(); };
+  view.setPose = (p) => {
+    const to = p ? 'air' : 'hangar', moved = body.classList.contains('bench') && shownWorld !== to; pose(p); posed = p;
+    if (moved) { shownWorld = to; if (p) { world.sky('country'); flown = p.t; } else { motion = null; world.hangar(view.craft.Lo.groundY); view.setPropRate(0); view.setView(look, true); } }
+  };
+  /** The air of the time that has passed in the motion, at most two and a half times as fast as in life; a still picture stands still. */
+  function drift(dt) { const s = Math.max(0, posed.t - flown), way = Math.min(s, 2.5 * dt) * motion.V; flown = posed.t; view.setPropRate(s ? 0.9 : 1e-9); world.flow(-Math.sin(posed.psi) * way, Math.cos(posed.psi) * way); world.follow(view.rig.position); }
   // the test lab (lab.js) is drawn over the hangar and shares its camera and light
   const tellLab = (on) => { lab = on; body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
   function mode(m) { if (runNow) return; closeHome(); bare(false); stopControls(); const anim = $('mode-sel'); if (anim.value) { anim.value = ''; anim.dispatchEvent(new Event('change')); } if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') bench(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
@@ -399,7 +408,7 @@ function start() {
   let last = 0, gy = 0, framed = App.presetKey;
   view.onFrame((now) => {
     if (runNow) { runNow.dt = Math.min(0.05, (now - last) / 1000); runFrame(now); }
-    else if (shownWorld === 'air') eye.tick(now, true, true);
+    else if (shownWorld === 'air') { drift(Math.min(0.1, (now - last) / 1000)); eye.tick(now, true, true); }
     else {
       if (App.presetKey !== framed) { framed = App.presetKey; eye.again(); }
       eye.tick(now, door()); if (homeOn) eye.drift(now); const f = view.craft && view.craft.Lo.groundY;

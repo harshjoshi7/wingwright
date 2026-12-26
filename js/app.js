@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226l';
+import { createScene } from './scene3d.js?v=20261226m';
 
 (function () {
   'use strict';
@@ -728,7 +728,9 @@ import { createScene } from './scene3d.js?v=20261226l';
       vals: [['φ', (x) => x.phi * R2D, '°', 2], ['ψ', (x) => x.psi * R2D, '°', 1], ['β', (x) => x.beta * R2D, '°', 2], ['y', (x) => x.y, 'm', 0]],
       plot: [['φ', (x) => x.phi], ['ψ', (x) => x.psi]] },
   };
-  const POS_SCALE = 0.1; // displacements drawn at 1/10 so the aircraft stays in view
+  // The picture is taken from an aircraft that flies alongside at the trimmed speed. What is left of the motion is drawn to the
+  // first of these scales that keeps the aircraft near the middle; one that flies off for good is followed instead.
+  const DRAWN = [1, 1 / 2, 1 / 5, 1 / 10, 1 / 20], ROOM = { along: 0.4, across: 0.3 };   // of the length, and of the span
   const SPEEDS = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 50];
   function modeWindow(m) {
     const s = m.re, osc = m.im > 0, P = osc ? 2 * Math.PI / m.im : 0;
@@ -736,11 +738,18 @@ import { createScene } from './scene3d.js?v=20261226l';
     if (s > 0) return osc ? Math.max(P, Math.min(3 * P, Math.log(4) / s)) : Math.log(4) / s;
     return osc ? 3 * P : 30;
   }
+  /** The motion over the time T. One that does not swing starts from heading, track and height zero, and its track follows the heading. */
+  function motionOf(d, key, M, T) {
+    const at = W.modeHistory(d, key, M.amp(d.V), M.ref); if (d[key].im > 0) return at;
+    const N = 400, a = at(0), side = [0], off = (t) => { const x = at(t); return M.lon ? 0 : Math.sin(x.psi - a.psi + x.beta); };
+    for (let i = 1; i <= N; i++) side.push(side[i - 1] + d.V * T / N * (off(T * (i - 1) / N) + off(T * i / N)) / 2);
+    return (t) => { const x = at(t), k = Math.min(N - 1e-9, Math.max(0, t / T * N)), i = Math.floor(k); return M.lon ? Object.assign(x, { h: x.h - a.h, x: x.x - a.x }) : Object.assign(x, { psi: x.psi - a.psi, y: side[i] + (side[i + 1] - side[i]) * (k - i) }); };
+  }
   const player = (function () {
     const sel = document.getElementById('mode-sel'), btnPlay = document.getElementById('mode-play'), btnRe = document.getElementById('mode-restart');
     const panel = document.getElementById('modepanel'), cvs = document.getElementById('mp-trace'), ctx = cvs.getContext('2d');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let key = '', res = null, H = null, T = 1, speed = 1, t = 0, playing = !reduce, last = 0, hold = 0, trace = null, raf = 0;
+    let key = '', res = null, H = null, T = 1, speed = 1, t = 0, playing = !reduce, last = 0, hold = 0, trace = null, raf = 0, drawn = 1;
     function setPlaying(p) {
       playing = p; btnPlay.classList.toggle('paused', !p); btnPlay.setAttribute('aria-label', p ? 'Pause' : 'Play');
       if (p) loop();
@@ -749,12 +758,13 @@ import { createScene } from './scene3d.js?v=20261226l';
       const M = MODES[key], d = res && res.dyn;
       if (!M || !d) { H = null; return; }
       const m = d[key];
-      H = W.modeHistory(d, key, M.amp(d.V), M.ref);
-      T = modeWindow(m);
+      T = modeWindow(m); H = motionOf(d, key, M, T);
       const want = T / 8; speed = SPEEDS.reduce((b, v) => (Math.abs(Math.log(v / want)) < Math.abs(Math.log(b / want)) ? v : b), 1);
       // trace samples, each variable scaled to its own peak
       const N = 240, xs = Array.from({ length: N + 1 }, (_, i) => T * i / N), st = xs.map(H);
       trace = M.plot.map(([lbl, f]) => { const ys = st.map(f), pk = Math.max(...ys.map(Math.abs)) || 1; return { lbl, ys: ys.map((y) => y / pk), pk }; });
+      const a = current, far = Math.max(...st.map((x) => (M.lon ? Math.hypot(x.h, x.x) : Math.abs(x.y)))); drawn = DRAWN.find((k) => far * k <= (M.lon ? ROOM.along * a.fusLength : ROOM.across * a.span)) || 0;
+      scene && scene.setMotion({ V: d.V, poses: xs.filter((_, i) => i % 8 === 0).map(poseAt) });
       const stab = m.re < 0 ? 'stable' : m.re > 0 ? 'unstable' : 'neutral';
       const eig = m.im > 0 ? `λ = ${m.re.toFixed(3)} ± ${m.im.toFixed(3)}i · T ${m.period.toFixed(m.period < 10 ? 2 : 1)} s · ζ ${m.zeta.toFixed(3)}`
         : `λ = ${m.re.toFixed(m.re > -0.1 ? 4 : 2)} · ${m.re < 0 ? 'τ ' + m.tau.toFixed(m.tau < 1 ? 3 : 1) + ' s' : 'doubles in ' + secs(m.tDouble)}`;
@@ -762,6 +772,7 @@ import { createScene } from './scene3d.js?v=20261226l';
       document.getElementById('mp-eig').textContent = eig + ' · ' + stab;
       document.getElementById('mp-keys').innerHTML = trace.map((tr, i) => `<span class="k${i}">${tr.lbl}</span>`).join('') + '<span class="kn">each trace scaled to its own peak</span>';
     }
+    function poseAt(t) { const x = H(t), k = drawn; return MODES[key].lon ? { t, theta: x.theta, phi: 0, psi: 0, fwd: x.x * k, right: 0, up: x.h * k } : { t, theta: 0, phi: x.phi, psi: x.psi, fwd: 0, right: x.y * k, up: 0 }; }
     function draw() {
       const w = cvs.width, h = cvs.height, pad = 4;
       ctx.clearRect(0, 0, w, h);
@@ -779,10 +790,9 @@ import { createScene } from './scene3d.js?v=20261226l';
     function show() {
       if (!H) return;
       const M = MODES[key], x = H(t);
-      scene && scene.setPose(M.lon ? { theta: x.theta, phi: 0, psi: 0, fwd: x.x * POS_SCALE, right: 0, up: x.h * POS_SCALE }
-        : { theta: 0, phi: x.phi, psi: x.psi, fwd: 0, right: x.y * POS_SCALE, up: 0 });
+      scene && scene.setPose(poseAt(t));
       document.getElementById('mp-vals').innerHTML = '<tr>' + M.vals.map(([l, f, u, dg]) => `<th>${l}</th><td>${f(x).toFixed(dg)}<span>${u}</span></td>`).join('') + '</tr>';
-      document.getElementById('mp-note').textContent = `t = ${t.toFixed(t < 10 ? 2 : 1)} s of ${T.toFixed(T < 10 ? 2 : 0)} s · playback ×${speed} · start ${M.refTxt} · controls fixed, linear · displacements drawn at 1/10`;
+      document.getElementById('mp-note').textContent = `t = ${t.toFixed(t < 10 ? 2 : 1)} s of ${T.toFixed(T < 10 ? 2 : 0)} s · playback ×${speed} · start ${M.refTxt} · controls fixed, linear · ${drawn === 1 ? 'displacements drawn to scale' : drawn ? `displacements drawn at 1/${Math.round(1 / drawn)}` : 'the view follows the aircraft'}`;
       draw();
     }
     function loop() {
@@ -797,7 +807,7 @@ import { createScene } from './scene3d.js?v=20261226l';
     }
     function select(k) {
       key = k; t = 0; hold = 0;
-      panel.hidden = !k; btnPlay.disabled = btnRe.disabled = !k;
+      panel.hidden = !k; btnPlay.disabled = btnRe.disabled = !k; ['opt-ghost', 'opt-markers'].forEach((id) => { document.getElementById(id).disabled = !!k; });   // both belong to the parked aircraft
       if (!k) { cancelAnimationFrame(raf); H = null; scene && scene.setPose(null); return; }
       build(); show();
       const v = MODES[k].view; scene && scene.setView(v);
@@ -816,6 +826,8 @@ import { createScene } from './scene3d.js?v=20261226l';
         if (key) { build(); t = Math.min(t, T); show(); }
       },
       stop() { if (key) { sel.value = ''; select(''); } },
+      /** Stand still at a share of the motion, 0 to 1. For the tests. */
+      seek(f) { setPlaying(false); hold = 0; t = f * T; show(); return H && H(t); },
     };
   })();
 
@@ -1422,7 +1434,7 @@ import { createScene } from './scene3d.js?v=20261226l';
       liveEdit = !!live; if (!live) syncInputs(); render(); liveEdit = false;
     },
     render() { syncInputs(); render(); },
-    drawValidation,
+    drawValidation, seek: player.seek,
     fromLink: /^#p=/.test(location.hash),
   };
   share.boot();

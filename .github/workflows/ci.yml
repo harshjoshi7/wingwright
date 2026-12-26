@@ -60,6 +60,8 @@ jobs:
         run: node tests/browser/slow_network.js
       - name: The map shows the way to the runway from everywhere
         run: node tests/browser/map.js
+      - name: A stability mode flies in the air and stays in the picture, and nothing sinks into the hangar floor
+        run: node tests/browser/in_the_air.js
       - name: The view turns and Esc opens the menu everywhere, wrecks come to rest
         run: node tests/browser/view_and_menu.js
   flight-model:

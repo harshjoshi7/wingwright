@@ -10,15 +10,15 @@ const UP = new THREE.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t, ease
 
 export function createFraming(view, world, stageEl, calm) {
   const cam = view.camera, ctl = view.controls, shift = { x: 0, y: 0 };
-  let move = null, last = null, own = false, hullOf = null, hull = [];
+  let move = null, last = null, own = false, hullOf = null, hull = [], hullN = 0;
 
-  /** The outermost points of the aircraft in 26 directions, parked. */
-  function outline() {
-    if (hullOf === view.craft) return hull;
-    const dirs = []; for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) dirs.push([x, y, z]);
+  /** The outermost points of the aircraft, parked, in 26 directions; in 98 with n = 2, for an aircraft that turns. */
+  function outline(n = 1) {
+    if (hullOf === view.craft && hullN === n) return hull;
+    const dirs = []; for (let x = -n; x <= n; x++) for (let y = -n; y <= n; y++) for (let z = -n; z <= n; z++) if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) === n) dirs.push([x, y, z]);
     const best = dirs.map(() => -Infinity), at = dirs.map(() => null), p = new THREE.Vector3(), rig = view.rig, m = new THREE.Matrix4(); view.craft.grp.updateWorldMatrix(true, true); m.copy(rig.matrixWorld).invert().premultiply(new THREE.Matrix4().setPosition(view.cg));
     view.craft.grp.traverse((o) => { const g = o.isMesh && o.geometry.attributes.position; if (!g) return; const k = m.clone().multiply(o.matrixWorld); for (let i = 0; i < g.count; i += g.count > 4000 ? 3 : 1) { p.fromBufferAttribute(g, i).applyMatrix4(k); dirs.forEach((d, j) => { const v = p.x * d[0] + p.y * d[1] + p.z * d[2]; if (v > best[j]) { best[j] = v; at[j] = p.clone(); } }); } });
-    hullOf = view.craft; hull = at.filter(Boolean); return hull;
+    hullOf = view.craft; hullN = n; hull = at.filter(Boolean); return hull;
   }
 
   /** The largest part of the stage that no panel covers, in pixels. */
@@ -35,15 +35,15 @@ export function createFraming(view, world, stageEl, calm) {
   }
 
   /**
-   * o: { from: direction from the aircraft to the camera, part: keeps the points worth showing, also: more points to show, pad: pixels, door: may stand
-   * outside the open door }. Returns the camera's place, lens and the shift of the picture.
+   * o: { from: direction from the aircraft to the camera, part: keeps the points worth showing, also: more points to show, moved: the outline carried
+   * through a motion, open: no walls to respect, pad: pixels, door: may stand outside the open door }. Returns the camera's place, lens and the shift of the picture.
    */
   function solve(o) {
-    const f = free(), pad = Math.min(o.pad == null ? 24 : o.pad, 0.1 * f.w, 0.1 * f.h), w = Math.max(80, f.w - 2 * pad), h = Math.max(80, f.h - 2 * pad), pts = (o.part ? outline().map(o.part) : outline()).concat(o.also || []), box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3());
+    const f = free(), pad = Math.min(o.pad == null ? 24 : o.pad, 0.1 * f.w, 0.1 * f.h), w = Math.max(80, f.w - 2 * pad), h = Math.max(80, f.h - 2 * pad), pts = o.moved ? o.moved(outline(2)) : (o.part ? outline().map(o.part) : outline()).concat(o.also || []), box = new THREE.Box3().setFromPoints(pts), c = box.getCenter(new THREE.Vector3());
     const back = new THREE.Vector3(...o.from).normalize(), right = new THREE.Vector3(0, 1, 0).cross(back).normalize(), up = back.clone().cross(right), rel = pts.map((p) => { const d = p.clone().sub(c); return [d.dot(right), d.dot(up), d.dot(back)]; });
     const size = (t, k) => { let a = Infinity, b = -Infinity, u = Infinity, v = -Infinity; rel.forEach(([x, y, z]) => { const q = k / Math.max(0.5, t - z), X = x * q, Y = y * q; a = Math.min(a, X); b = Math.max(b, X); u = Math.min(u, Y); v = Math.max(v, Y); }); return { w: b - a, h: v - u, x: (a + b) / 2, y: (u + v) / 2 }; };
-    const lens = (deg) => f.H / 2 / Math.tan(deg * Math.PI / 360), base = f.W / f.H > 1.15 ? 38 : 52; let far = 6; while (far < 60 && world.inside(c.x + back.x * (far + 0.25), c.y + back.y * (far + 0.25), c.z + back.z * (far + 0.25), view.craft.Lo.groundY, o.door)) far += 0.25;
-    let lo = 4, hi = 80; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2, q = size(m, lens(base)); if (q.w > w || q.h > h) lo = m; else hi = m; }
+    const lens = (deg) => f.H / 2 / Math.tan(deg * Math.PI / 360), base = f.W / f.H > 1.15 ? 38 : 52; let far = o.open ? 600 : 6; while (far < 60 && world.inside(c.x + back.x * (far + 0.25), c.y + back.y * (far + 0.25), c.z + back.z * (far + 0.25), view.craft.Lo.groundY, o.door)) far += 0.25;
+    let lo = 4, hi = o.open ? 600 : 80; for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2, q = size(m, lens(base)); if (q.w > w || q.h > h) lo = m; else hi = m; }
     const t = Math.min(hi, far), one = size(t, 1), fov = t < hi ? Math.min(80, 2 * Math.atan(f.H / 2 / Math.min(w / one.w, h / one.h)) * 180 / Math.PI) : base, s = size(t, lens(fov));
     return { pos: c.clone().addScaledVector(back, t), tgt: c, fov, x: f.l + f.w / 2 - f.W / 2 - s.x, y: f.t + f.h / 2 - f.H / 2 + s.y };
   }
@@ -70,7 +70,7 @@ export function createFraming(view, world, stageEl, calm) {
     free,
     /** Shows the aircraft (or a part of it) in the free part of the window. */
     frame(o, cut) {
-      if (!view.craft || !stageEl.clientWidth) return; const s = solve(o); last = { o, at: s.pos.clone() }; own = false; cam.near = 0.5; cam.far = 9000;
+      if (!view.craft || !stageEl.clientWidth) return; const s = solve(o); last = { o, at: s.pos.clone() }; own = false; cam.near = o.open ? 1 : 0.5; cam.far = o.open ? 30000 : 9000; ctl.maxDistance = o.open ? 2 * s.pos.distanceTo(s.tgt) : 34; ctl.maxPolarAngle = Math.PI * (o.open ? 0.8 : 0.5);
       if (cut || calm) { move = null; put(s); } else move = { t: performance.now(), from: { pos: cam.position.clone(), tgt: ctl.target.clone(), fov: cam.fov, x: shift.x, y: shift.y }, to: s };
     },
     /** After a change of the window or of a panel: the same view again, unless the visitor has moved the camera. */

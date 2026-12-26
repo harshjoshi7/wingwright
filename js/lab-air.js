@@ -6,8 +6,8 @@
  * pulled along the span from tip to tip: around the wing section there, or around the fuselage in the middle.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261226l';
-import { setSlider } from './slider.js?v=20261226l';
+import * as Ink from './contour.js?v=20261226m';
+import { setSlider } from './slider.js?v=20261226m';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
@@ -48,7 +48,7 @@ export function createAir(ctx) {
   function solve(a, o) { const v = lat.runViscous(Object.assign({ alpha: a * D2R, trim: true }, o), sec, o && o.beta ? null : start); if (!o || !o.beta) start = v; v.CD = v.CDi + v.CDp + rest(); return v; }
   function run(rebuilt) {
     if (!on || !net || !App.result) return; model(); if (hold) { const a = cruiseAngle(App.current.altitude); if (a == null) { hold = false; toggles(); ctx.toast('The wing cannot carry the aircraft at its cruise speed up here.'); } else s.alpha = Math.round(a * 100) / 100; } r = solve(s.alpha, { beta: s.beta * D2R, da: s.da * D2R });
-    ctx.view.setFlight({ theta: s.alpha * D2R, psi: 0, phi: 0, up: 0.35 + Math.max(0, Math.sin(s.alpha * D2R)) * App.current.hArm * 0.85 }); air = levelAir(r.CL, App.current.altitude); if (colour === 'field') { cps = section(r, air); bodyCp = overHull(r); }
+    ctx.view.setFlight({ clean: true, theta: s.alpha * D2R, psi: 0, phi: 0, up: (App.current.wingMount === 'low' ? 0.5 : 0.35) + Math.max(0, Math.sin(s.alpha * D2R)) * App.current.hArm * 0.85 }); air = levelAir(r.CL, App.current.altitude); if (colour === 'field') { cps = section(r, air); bodyCp = overHull(r); }
     draw(); readout(); if (colour === 'field') { compare(); clearTimeout(settle); settle = setTimeout(seaLevel, 120); } else span(); if (!curve) sweep(); else polars();
   }
   /** The same aircraft at sea level: at its cruise speed when that is held, else at the same angle. */

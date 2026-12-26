@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";
 
-const STAMP = "?v=20261226l";                                  // as in index.html one folder up
+const STAMP = "?v=20261226m";                                  // as in index.html one folder up
 const script = name => new Promise((done, fail) => {
   const s = document.createElement("script"); s.src = `../js/${name}.js${STAMP}`; s.async = false; s.onload = done; s.onerror = () => fail(new Error(`js/${name}.js did not load`)); document.head.append(s);
 });

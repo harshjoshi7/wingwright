@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261226l';
+import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261226m';
 
 export { LIFT_RAMP };
 
@@ -183,10 +183,12 @@ export function createScene(container, labelLayer) {
    * right wing toward +x, up +y. null returns the aircraft to its trim attitude on the ground.
    */
   function setPose(p) { pose = p; applyPose(); }
+  /** The whole motion a pose belongs to, for a world that flows past and a camera that keeps all of it in the picture (hangar.js). */
+  function setMotion() {}
   function applyPose() {
     if (!rig || !craft) return;
     ground.visible = stage; grid.visible = stage;
-    if (!craft.fixed) { const down = !pose && !(flight && flight.up > 3); craft.legs.forEach((l) => l.forEach((m) => { m.visible = down; })); }     // gear that folds away
+    if (!craft.fixed) { const down = !pose && !(flight && (flight.up > 3 || flight.clean)); craft.legs.forEach((l) => l.forEach((m) => { m.visible = down; })); }     // gear that folds away
     if (!stage) {
       const f = flight || pose || {};
       rig.rotation.set(f.theta || 0, -(f.psi || 0), -(f.phi || 0));
@@ -245,7 +247,7 @@ export function createScene(container, labelLayer) {
   requestAnimationFrame(tick);
 
   return {
-    update, setView, setOption, setPose, renderer, scene, camera, controls, sun, fit,
+    update, setView, setOption, setPose, setMotion, renderer, scene, camera, controls, sun, fit,
     onFrame(f) { frameHooks.push(f); },
     /** After the picture of a frame is drawn. */
     onDrawn(f) { afterHooks.push(f); },
