@@ -21,6 +21,9 @@ import { WindField } from "./turbulence.js";
 import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
 import { Wreck } from "./wreck.js";
+import { CrashView } from "./crashview.js";
+import { turning } from "./turn.js";
+import { pauseMenu } from "./pause.js";
 import { phoneScreen } from "./phone.js";
 import { flightMap } from "./map.js";
 import { Graphics } from "./graphics.js";
@@ -75,7 +78,7 @@ const placeKeys = () => { const touch = document.body.classList.contains("touch"
 const useTouch = () => { document.body.classList.add("touch"); placeKeys(); layout(); };
 // The picture fills the window, with the instruments on top of it. A wide, low window keeps at most 90 degrees across.
 const view = { w: 0, h: 0, board: 0 };
-const menu = { on: false, at: 0, turn: 0, own: false };              // the start menu; see further down
+const menu = { on: false, at: 0, turn: 0, tilt: 0, rest: 0, own: false };              // the start menu; see further down
 const inCabin = () => S.cam === "cockpit" && !menu.on && !wreck.on && !phone.on && view.w > view.h * 1.15;                      // room for the panel: the dials are on it
 const tall = () => phone.on && !menu.on && view.w < view.h;            // a phone held upright: a wider lens, and the camera stands back until the whole wing is in the picture
 const baseFov = () => menu.on ? 38 : tall() ? 62 : S.cam === "cockpit" ? (inCabin() ? 68 : 60) : Math.min(52, 2 * Math.atan(1 / camera.aspect) / D2R);
@@ -93,7 +96,7 @@ if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch"
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
 placeKeys(); try { document.body.classList.toggle("nokeys", localStorage.getItem("sixdof-keys") === "0"); } catch { /* shown */ } $("btnKeys").setAttribute("aria-pressed", !document.body.classList.contains("nokeys"));
 if (design) { hud.vMax = ready ? Math.ceil(1.1 * VNE / KT / 20) * 20 : Math.max(220, Math.ceil(1.35 * Math.max(0, ...(design.predict.vmax || [])) / KT / 20) * 20); hud.vsMax = design.jet ? 6000 : 3000; }
-const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true;
+const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true; orbit.enablePan = false; orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
 const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, engine, tailwind, broken, sample }), {
@@ -106,7 +109,8 @@ const phone = phoneScreen({ S, input, hud, menu, layout });
 const map = flightMap({ S, hud, menu, phone, camera, flash, again: () => resetOnApproach(), small: quality.small });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 let task = challenge;                                               // the challenge being flown; free flight ends it
-const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E)); wreck.clear();
+const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E));
+const crashView = new CrashView((x, z) => displayGround(-z, x) - curvatureDrop(-z, x), (x, z, r) => S.obstacles?.within(-z, x, r) ?? [], (x, y, z, list) => !!S.obstacles?.hit(-z, x, y + curvatureDrop(-z, x), list));
 
 function setAirport(i) {
   if (S.land) { S.town.dispose(); S.land.dispose(); S.strip.dispose(scene); }
@@ -143,8 +147,7 @@ function resetOnWingTest() {
   afterReset("Break the wing", `${hud.touch ? "Drag the stick all the way down" : "Hold Shift and S together"} for a full pull. The structure should give way at ${design.strength.breaks[0].toFixed(1)} g`);
 }
 function afterReset(msg, sub) {
-  if (S.debris) { scene.remove(S.debris.mesh); S.debris = null; }
-  if (wreck.on) { wreck.clear(); plane.visible = true; document.body.classList.remove("wrecked"); layout(); document.body.classList.toggle("cabin", inCabin()); }
+  pause.show(false); S.paused = false; crashView.stop(); const down = wreck.on; wreck.reset(); S.town.stand(); if (down) { orbit.enabled = S.cam === "orbit"; plane.visible = true; document.body.classList.remove("wrecked"); layout(); document.body.classList.toggle("cabin", inCabin()); }
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); engineButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart(); map.restart();
@@ -153,7 +156,8 @@ function afterReset(msg, sub) {
 }
 function showKeys(on) { document.body.classList.toggle("nokeys", !on); $("btnKeys").setAttribute("aria-pressed", on); try { localStorage.setItem("sixdof-keys", on ? 1 : 0); } catch { /* not kept */ } layout(); }
 $("btnKeys").onclick = () => showKeys(document.body.classList.contains("nokeys"));
-$("btnPause").onclick = () => { S.paused = !S.paused; }; $("btnAll").onclick = () => $("help").classList.toggle("open");
+$("btnPause").onclick = () => holdOn(); $("btnAll").onclick = () => $("help").classList.toggle("open");
+function holdOn() { if (pause.open) pause.show(false); else S.paused = !S.paused; }                                        // the P key: only the picture stands still
 function flash(msg, sub, secs, color) { S.message = { msg, sub, color }; S.msgUntil = performance.now() + secs * 1000; }
 
 // ------------------------------------------------------------------ UI
@@ -214,7 +218,15 @@ $("help").onclick = () => $("help").classList.remove("open");
 $("btnCsv").onclick = downloadCsv;
 const settings = open => { $("panel").classList.toggle("collapsed", !(open ?? $("panel").classList.contains("collapsed"))); layout(); };
 $("panelToggle").onclick = () => { settings(false); $("btnMore").focus(); }; $("btnMore").onclick = () => settings();
-addEventListener("keydown", e => { if (e.key === "Escape") { settings(false); $("help").classList.remove("open"); } });
+// Esc: closes what lies on top (the help, the large map, the settings opened from the menu), otherwise it opens or closes the menu
+const pause = pauseMenu({ S, about: () => S.crashed ? { title: "Crashed", text: `${S.why}.`, again: task ? "Try again" : "" } : { title: "Paused", text: `${mine ? mine.short : design.name} at ${S.place.name.split(",")[0]}, runway ${rwyName()}.`, again: task ? "Start the challenge again" : "" }, closed: () => { settings(false); layout(); } });
+function escape(focus = true) {
+  const help = $("help").classList, side = !$("panel").classList.contains("collapsed"); if (help.contains("open")) return help.remove("open");
+  if (pause.open) return side ? settings(false) : pause.show(false); if (map.open) return map.close(); settings(false); if (menu.on) return; if (phone.on) return phone.toggle(); pause.show(true, focus);
+}
+addEventListener("keydown", e => { if (e.key !== "Escape" || e.repeat) return; e.preventDefault(); escape(); });
+$("pauseRunway").onclick = () => resetOnRunway(); $("pauseApproach").onclick = () => resetOnApproach(); $("pauseCruise").onclick = () => resetAtCruise(); $("pauseAgain").onclick = () => $("scoreAgain").click();
+$("pauseSettings").onclick = () => settings(); $("pauseHelp").onclick = () => $("help").classList.add("open"); $("pauseMain").onclick = () => { pause.show(false); openMenu(); };
 
 // ------------------------------------------------------------------ steering help and flaps
 function setAssist(on) {
@@ -364,10 +376,17 @@ function setCam(m) {
   if (m === "orbit") { const p = planePos(); orbit.target.copy(p); camera.position.copy(p).add(new THREE.Vector3(12, 5, 12)); }
   if (m === "chase") placeCameraBehind();
 }
-let drag = null;
-renderer.domElement.addEventListener("pointerdown", e => { if (S.cam === "cockpit" || S.cam === "chase") drag = [e.clientX, e.clientY, ...S.look, e.pointerId]; });
-for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => { if (drag && e.pointerId === drag[4]) drag = null; });
-addEventListener("pointermove", e => { if (drag && e.pointerId === drag[4]) S.look = [drag[2] - (e.clientX - drag[0]) * 0.004, Math.max(-1.2, Math.min(1.2, drag[3] - (e.clientY - drag[1]) * 0.004))]; });
+// Turning the view by dragging, in every situation (turn.js). The aircraft follows the mouse, as in the hangar; in the cockpit the pilot looks where the mouse goes.
+const drag = turning({
+  may: () => document.body.classList.contains("ready-to-fly") && !(S.cam === "orbit" && !menu.on && !wreck.on),                          // the orbit view turns itself (OrbitControls)
+  turn(dx, dy, e) {
+    const k = 0.005;
+    if (menu.on) { menu.turn += dx * k; if (e.pointerType !== "touch") menu.tilt = Math.max(-0.4, Math.min(1.1, menu.tilt + dy * k)); menu.rest = 1.5; return; }      // a finger that moves up or down scrolls the page
+    if (wreck.on) return crashView.turn(dx, dy);
+    S.look = [S.look[0] + (S.cam === "chase" ? dx : -dx) * k, Math.max(-1.2, Math.min(1.2, S.look[1] - dy * k))];
+  },
+});
+$("view").addEventListener("wheel", e => { if (wreck.on && !menu.on) crashView.zoom(Math.exp(Math.max(-120, Math.min(120, e.deltaMode ? e.deltaY * 30 : e.deltaY)) * 0.0022)); }, { passive: true });
 addEventListener("resize", layout);
 
 function downloadCsv() {
@@ -418,7 +437,7 @@ function drawTestCard() {
 function broken(b) {
   apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
   const w = plane.userData.parts.wings?.find(w => w.side === b.side), off = plane.userData.parts.breakOff?.(b.side);
-  if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; S.debris = { mesh, v: new THREE.Vector3(v(1), -v(2) + 14, -v(0)), spin: new THREE.Vector3(2.5 * b.side, 1.2, 4) }; }
+  if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; wreck.lose(mesh, [v(1), -v(2) + 14, -v(0)], [2.5 * b.side, 1.2, 4], 0.3 * AC.W / 9.81 / AC.S, around()); }
   if (b.struck) return flash("A wing is gone", `It hit a ${b.struck}`, 12, "#b3201b");
   flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
 }
@@ -427,12 +446,13 @@ function crash(why, how) {
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
-  flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway or Y for the 3 mile final."), 1e6, "#b3201b"); lostTask(why);
+  S.why = why; flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway, Y for the 3 mile final or Esc for the menu."), 1e6, "#b3201b"); lostTask(why);
 }
+const around = () => ({ obstacles: S.obstacles, water: S.water, runway: (N, E) => S.strip.core(N, E) !== null, fell: o => S.town.fell(o), wind: [S.wind[1], 0, -S.wind[0]] });      // what the wreck meets
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
-  wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, solid: p => { const N = -p.z, E = p.x; if (!S.obstacles) return null; S.obstacles.around(N, E, 3); const o = S.obstacles.hit(N, E, p.y + curvatureDrop(N, E)); return o && !o.tree ? o.base + o.wall - curvatureDrop(N, E) : null; }, fuel: how.V > 22, inWay: p => { const o = S.obstacles?.hit(-p.z, p.x, p.y + curvatureDrop(-p.z, p.x)); return o ? o.tree ? "tree" : "building" : null; } });
-  plane.visible = !wreck.pieces.length; S.lookFrom = null; document.body.classList.add("wrecked"); document.body.classList.toggle("cabin", inCabin()); layout();
+  plane.userData.stop?.(); wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, fuel: how.V > 22, load: AC.W / 9.81 / AC.S, ...around() });
+  plane.visible = !wreck.pieces.length; orbit.enabled = false; crashView.start(camera, wreck.focus(plane)); document.body.classList.add("wrecked"); document.body.classList.toggle("cabin", inCabin()); layout();
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
   if (!menu.on) sound.hit(Math.min(1, fpm / 600));
@@ -464,7 +484,7 @@ $("scoreNext").onclick = () => { if (task) { location.hash = `#challenge=${nextT
 $("scoreClose").onclick = () => { $("score").hidden = true; };
 
 // ------------------------------------------------------------------ rendering helpers
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
 function planePos(out = new THREE.Vector3()) {
   const [N, E, D] = S.x, h = S.strip?.core(N, E) ?? null, lift = h === null ? 0 : 0.08 * Math.max(0, Math.min(1, 2 - (-D - h) / 4));      // the runway is drawn 8 cm above the ground (runway.js)
   return out.set(E, -D - curvatureDrop(N, E) + lift, -N);
@@ -485,19 +505,8 @@ function placeCameraBehind() {
 function behind() {
   const back = plane.userData.parts.back ?? 16, far = tall() ? Math.max(back, AC.b / 2 / (0.8 * Math.tan(baseFov() * D2R / 2) * view.w / view.h)) : back; return [far, 4 * far / back];
 }
-// After a crash the camera leaves the aircraft and circles the wreck, high enough to see over what stands in between.
-function wreckCamera(dt) {
-  const p = wreck.focus(plane), back = (plane.userData.parts.back ?? 16) * 1.9; S.lookFrom ??= { a: Math.atan2(camera.position.z - p.z, camera.position.x - p.x), up: 0.3, wait: 0, to: null };
-  const s = S.lookFrom, at = (a, up) => new THREE.Vector3(p.x + Math.cos(a) * Math.cos(up) * back, p.y + 1 + Math.sin(up) * back, p.z + Math.sin(a) * Math.cos(up) * back);
-  const clear = c => { const from = new THREE.Vector3(p.x, p.y + 1.5, p.z); const full = q => { wreck.solid(q); return wreck.inWay(q) !== null; }; for (const [dx, dy, dz] of [[4, 0, 0], [-4, 0, 0], [0, 0, 4], [0, 0, -4], [0, -3, 0]]) if (full(new THREE.Vector3(c.x + dx, c.y + dy, c.z + dz))) return false; for (let f = 0.12; f <= 1.05; f += 0.05) { const q = new THREE.Vector3().lerpVectors(from, c, f); if (full(q) || q.y < displayGround(-q.z, q.x) - curvatureDrop(-q.z, q.x)) return false; } return true; };
-  if ((s.wait -= dt) < 0) {                                                    // twice a second: the lowest free line of sight, nearest to where the camera is
-    s.wait = 0.5; s.to = [0.28, 0.5, 0.75, 1, 1.25].flatMap(up => [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1].map(k => [s.a + k, up])).find(([a, up]) => clear(at(a, up))) || [s.a, 1.4];
-  }
-  const k = 1 - Math.exp(-dt * 3); s.a += (s.to[0] - s.a) * k + dt * 0.1; s.to[0] += dt * 0.1; s.up += (s.to[1] - s.up) * k; const want = at(s.a, s.up);
-  camera.position.lerp(want, 1 - Math.exp(-dt * 2.5)); camera.lookAt(p.x, p.y + 1, p.z);
-}
 function updateCamera(dt) {
-  if (wreck.on) return wreckCamera(dt);
+  if (wreck.on) return crashView.update(dt, camera, wreck.focus(plane), (plane.userData.parts.back ?? 16) * (wreck.rest ? 1.3 : 1.7), wreck.rest);      // after a crash the camera leaves the aircraft
   const p = planePos(), q = planeQuat();
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
@@ -516,7 +525,8 @@ function updateCamera(dt) {
     camera.position.set(side.E, aim.h + 22 - curvatureDrop(side.N, side.E), -side.N);
     camera.lookAt(p);
     const d = camera.position.distanceTo(p);
-    camera.fov = Math.max(1.5, Math.min(baseFov(), 2 * Math.atan(14 / d) / D2R)); camera.updateProjectionMatrix();
+    if (!drag.on && !S.paused) S.look = S.look.map(v => v * Math.exp(-dt * 1.5)); const away = Math.min(1, Math.hypot(...S.look) * 6);      // a look around from the tower, then back to the aircraft
+    camera.fov = Math.max(1.5, Math.min(baseFov(), 2 * Math.atan(14 / d) / D2R)); camera.fov += (baseFov() - camera.fov) * away; camera.updateProjectionMatrix(); camera.rotateX(S.look[1]); camera.rotateOnWorldAxis(UP, S.look[0]);
   } else if (S.cam === "orbit") {
     const delta = p.clone().sub(orbit.target);
     orbit.target.copy(p); camera.position.add(delta); orbit.update();
@@ -540,7 +550,7 @@ function showOff() { if (glider) resetOnRunway(); else { resetOnApproach(); $("a
 function clock(v) { $("time").value = v; $("time").dispatchEvent(new Event("input")); $("clock").value = v; $("clockOut").value = $("timeLbl").textContent; }
 $("clock").oninput = e => { menu.own = true; clock(+e.target.value); };
 function openMenu() {
-  menu.on = true; menu.at = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
+  pause.show(false); menu.on = true; menu.at = menu.turn = menu.tilt = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
   $("mKeys").textContent = hud.touch ? glider ? "The stick is on the right." : "The stick is on the right, the throttle on the left." : glider ? "Arrow keys steer, X works the speed brake. Press H for the rest." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
@@ -551,26 +561,23 @@ function fly(start) {
   document.activeElement?.blur();
 }
 document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => (b.dataset.start === "auto" && b.dataset.bar ? pages.scrollTo({ top: $(b.dataset.bar === "runway" ? "mPlace" : "mSky").offsetTop, behavior: still ? "auto" : "smooth" }) : fly(b.dataset.start)); });
-$("btnMenu").onclick = openMenu; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
+$("btnMenu").onclick = e => { if (phone.on) openMenu(); else pause.show(true, !e.detail); }; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
 pages.addEventListener("keydown", e => e.stopPropagation());                                  // keys in the menu do not move the aircraft
-let grab = null;
-pages.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && !e.target.closest("button, input, label")) grab = e.clientX; });
-addEventListener("pointermove", e => { if (grab !== null) { menu.turn -= (e.clientX - grab) * 0.005; grab = e.clientX; } }); addEventListener("pointerup", () => { grab = null; });
 const SIZE = design ? Math.max(0.8, Math.hypot(design.geom.b, design.geom.L) / 16.2) : 1;                                                    // the pictures below are for an aircraft as large as the C-101
 const SHOTS = [[2.5, 0.10, 15, 0.16], [2.15, -0.02, 27, 0.29], [0.75, 0.13, 42, 0.12], [-0.45, -0.04, 19, 0.2], [-2.3, 0.16, 13, 0.16]];   // around the nose, up, distance, how far above the middle of the picture
 function menuCamera(dt) {
-  const want = pages.scrollTop / Math.max(1, pages.clientHeight), last = SHOTS.length - 1; menu.at = still ? want : menu.at + (want - menu.at) * (1 - Math.exp(-dt * 5)); if (!still) menu.turn += dt * 0.025;
+  const want = pages.scrollTop / Math.max(1, pages.clientHeight), last = SHOTS.length - 1; menu.at = still ? want : menu.at + (want - menu.at) * (1 - Math.exp(-dt * 5)); if (drag.on) menu.rest = 1.5; else menu.rest -= dt; if (!still && menu.rest < 0) menu.turn += dt * 0.025 * Math.min(1, -menu.rest);
   if (S.crashed || S.autolandDone || S.t > (glider ? 200 : 400)) showOff();
   if (!menu.own && (!design || ready)) { const v = +(8.7 + 2.6 * Math.min(1, menu.at / 2)).toFixed(1); if (v !== +$("time").value) clock(v); }
   const f = Math.min(last - 1e-6, Math.max(0, menu.at)), i = Math.floor(f), t = (f - i) ** 2 * (3 - 2 * (f - i)), [az, el, d0, up] = SHOTS[i].map((a, k) => a + (SHOTS[i + 1][k] - a) * t);
-  const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
-  camera.position.set(p.x + Math.sin(psi) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.cos(psi) * Math.cos(el) * d);
+  const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, high = Math.max(-0.5, Math.min(1.35, el + menu.tilt)), d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
+  camera.position.set(p.x + Math.sin(psi) * Math.cos(high) * d, p.y + Math.sin(high) * d, p.z - Math.cos(psi) * Math.cos(high) * d);
   const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x); camera.position.y = Math.max(camera.position.y, gh + 1.2);
   camera.lookAt(p); camera.rotateX(-(camera.aspect < 0.8 ? Math.min(0.3, up * 1.7) : up) * camera.fov * D2R);
 }
 
 // ------------------------------------------------------------------ main loop
-let last = performance.now(), tileTimer = 0, cardTimer = 0, counterTimer = 0;
+let last = performance.now(), knocked = 0, tileTimer = 0, cardTimer = 0, counterTimer = 0;
 const COUNT = ["Power", "Above ground", "Angle of attack", "Sideslip", "Load", "Trim", "Gear", "Brakes"].map(k => {
   const d = document.createElement("div"); d.innerHTML = `<span>${k}</span><b></b>`; $("counters").appendChild(d); return d.lastChild; });
 $("counters").insertAdjacentHTML("beforeend", `<div id="cYoke" title="Stick position"><div id="yoke"><i></i></div></div>`);
@@ -586,17 +593,17 @@ function showCounters({ a, nz, agl }) {
 function frame(now) {
   requestAnimationFrame(frame);
   const since = (now - last) / 1000, dtReal = Math.min(0.1, since); last = now; phone.before();
-  if (phone.on && !drag && !S.paused) S.look = S.look.map(v => v * Math.exp(-dtReal * 1.5));       // after a look around, back to the view ahead
+  if (phone.on && !drag.on && !S.paused) S.look = S.look.map(v => v * Math.exp(-dtReal * 1.5));       // after a look around, back to the view ahead
   for (const ev of input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
     if (menu.on) continue;
     if (ev === "camera") setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
-    if (ev === "pause") S.paused = !S.paused;
+    if (ev === "pause") holdOn();
     if (ev === "reset") resetOnRunway();
     if (ev === "approach") resetOnApproach();
     if (ev === "cruise") resetAtCruise();
     if (ev === "gear") gear();
     if (ev === "airbrake") airbrake();
-    if (ev === "map") map.toggle();
+    if (ev === "map") { pause.show(false); map.toggle(); }
     if (ev === "help") $("help").classList.toggle("open");
     if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
     if (ev === "keys") showKeys(document.body.classList.contains("nokeys"));
@@ -632,10 +639,9 @@ function frame(now) {
   const gh = kg === null ? S.strip.hA : kg;
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
-  if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
-  if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
-  if (model) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
-  else animateNavion(plane, c, S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.turning);
+  if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
+  if (model) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
+  else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.crashed ? 0 : S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
   const inside = S.cam === "cockpit" && !menu.on && !wreck.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
@@ -686,7 +692,7 @@ function frame(now) {
     messageColor: msg && msg.color ? msg.color : "#1f2a1b",
     warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
-  if (phone.on && S.paused) shown.message = shown.submessage = null;                                  // a button in the middle says it there
+  if (phone.on && S.paused || pause.open) shown.message = shown.submessage = null;                                  // a button in the middle says it there
   map.update(); hud.draw(shown); phone.show(shown);
   sound.update({ throttle: S.power, turning: S.turning, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
   if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round(S.clearance(kg) / 0.3048)} ft`],
@@ -748,8 +754,9 @@ addEventListener("pagehide", () => {
 setCam("chase");
 if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
 const designNote = ["Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200"];
-{ const on = () => !!document.fullscreenElement, full = document.querySelectorAll("[data-full]"); full.forEach(f => { f.hidden = !document.fullscreenEnabled; f.onclick = () => (on() ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); });
-  document.addEventListener("fullscreenchange", () => full.forEach(f => { f.textContent = on() ? "Leave full screen" : "Full screen"; })); }
+{ const on = () => !!document.fullscreenElement, full = document.querySelectorAll("[data-full]"); let wanted = false;
+  full.forEach(f => { f.hidden = !document.fullscreenEnabled; f.onclick = async () => { try { if (on()) { wanted = true; await document.exitFullscreen(); } else { await document.documentElement.requestFullscreen(); await navigator.keyboard?.lock?.(["Escape"]); } } catch { /* not allowed here */ } }; });      // with the lock, Esc opens the menu here too
+  document.addEventListener("fullscreenchange", () => { full.forEach(f => { f.textContent = on() ? "Leave full screen" : "Full screen"; }); if (on()) return; navigator.keyboard?.unlock?.(); if (!wanted && !menu.on && !phone.on && !map.open) pause.show(true); wanted = false; }); }      // a browser without the lock took the key to leave full screen: the menu comes all the same
 // The curtain stays down until there is ground under the aircraft: before that the runway would hang in the sky. It comes
 // down again when a flight starts at an airport that is still on its way.
 let opened = false;
@@ -761,4 +768,4 @@ function curtain() {
 }
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map;   // for automated checks
+window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map; window.__camera = camera; window.__wreck = wreck; window.__menu = menu; window.__crashView = crashView; window.__pause = pause;   // for automated checks

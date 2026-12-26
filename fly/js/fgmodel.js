@@ -86,6 +86,7 @@ export async function buildModel(s) {
     now.rpm = L.rpm ? L.rpm[0] * turning + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 * turning + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 * turning + 40 * Math.sqrt(Math.max(0, power));
     move.set(now, dt); cutWing(side); for (const f of discs) f(now.rpm, dt);
   };
+  root.userData.stop = () => { now.rpm = now.n1 = now.n2 = now.burn = 0; move.set(now, 0); for (const f of discs) f(0, 0); };      // the engines stand still at once: a crash
   root.userData.drive({ c: { de: 0, da: 0, dr: 0 }, dt: 0, side: 0 });
   return root;
 }

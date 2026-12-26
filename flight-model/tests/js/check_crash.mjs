@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { Obstacles, readBuildings } from "../../../fly/js/obstacles.js";
 import { quatFromEuler } from "../../../fly/js/physics.js";
+import { Part, Slide, Scraps, thrown } from "../../../fly/js/debris.js";
 import { aloft } from "./pilot.mjs";
 
 let failed = 0, passed = 0; const check = (name, ok, got) => { if (ok) passed++; else { failed++; console.log(`FAIL ${name}: ${got}`); } };
@@ -42,4 +43,33 @@ for (const [kind, name] of [[0, "conifer"], [1, "broadleaf tree"]]) {
 // how it ends
 const over = fly(one(() => {}), 0, 0, 12, 0, 6, 2.9); check("upside down into the ground breaks it up", over.how?.kind === "ground" && over.how.violent, JSON.stringify(over.how));
 const crash = fly(tower, -100, 0, 30, 0); check("a building breaks the aircraft up", crash.how.violent && crash.how.V > 40, JSON.stringify(crash.how));
+// what flies apart: every part comes to rest, after a distance as in real crashes (DOE-STD-3014, table B-18: light aircraft
+// skid 60 ft on average, fighters 246 to 447 ft, airliners 1,440 ft), and never leaves the ground or sinks into it
+const field = g => ({ ground: g, wind: [6, 0, 0] }), GROUNDS = { flat: () => 0, hilly: (x, z) => 3 * Math.sin(x / 40) + 2 * Math.sin(z / 27) + 0.3 * Math.sin(x / 5), "20° downhill": x => -0.36 * x, "20° uphill": x => 0.36 * x, "a bank": x => x > 40 ? -6 : 0 };
+const CRAFT = [["light aircraft", 68, 8, 11, 55], ["fighter", 430, 15, 9.5, 85], ["airliner", 600, 37, 34, 80]];
+/** One part, thrown from a crash at V [m/s] and so many degrees down: [distance, seconds, lowest and highest point of its middle over the ground]. */
+function part(half, load, V, dive, ground, wing) {
+  const a = dive * Math.PI / 180, vel = [V * Math.cos(a), -V * Math.sin(a), 0], s = (ground(1.5, 0) - ground(-1.5, 0)) / 3, l = Math.hypot(s, 1), p = new Part({ half, load, x: [0, ground(0, 0) + half[2] + 0.4, 0], v: thrown(vel, [-s / l, 1 / l, 0], "ground", [0, 0, wing], !!wing), w: [3, 1, -4] });
+  let t = 0, low = 9; for (; !p.still && t < 90; t += 1 / 60) { p.update(1 / 60, field(ground)); low = Math.min(low, p.x[1] - ground(p.x[0], p.x[2])); } return [Math.hypot(p.x[0], p.x[2]), t, low, p.x[1] - ground(p.x[0], p.x[2])];
+}
+for (const [name, ws, L, b, slow] of CRAFT) {
+  const parts = [[1.4, 0, [0.13 * L, 0.08 * L, 0.08 * L]], [1.1, 0, [0.2 * L, 0.08 * L, 0.09 * L]], [0.45, 0, [0.15 * L, 0.17 * b, 0.1 * L]], [0.25, 1, [0.1 * L, 0.2 * b, 0.15]]], run = (V, dive, g) => parts.map(([k, wing, half]) => part(half, k * ws, V, dive, g, wing));
+  for (const [at, g] of Object.entries(GROUNDS)) for (const [V, dive] of [[slow, 8], [150, 10], [300, 4], [300, 50]]) {
+    const r = Array.from({ length: 4 }, () => run(V, dive, g)).flat(), far = Math.max(...r.map(q => q[0])), long = Math.max(...r.map(q => q[1])), size = Math.max(0.36 * L, 0.4 * b);
+    check(`${name} at ${V} m/s, ${dive}° down, ${at}: at rest within 45 s`, long < 45, long); check(`${name} at ${V} m/s, ${dive}° down, ${at}: no farther than ${at === "20° downhill" ? 2600 : 1700} m`, far < (at === "20° downhill" ? 2600 : 1700), far);
+    check(`${name} at ${V} m/s, ${dive}° down, ${at}: stays above the ground and ends on it`, r.every(q => q[2] > -0.4 && q[3] < size + 1), JSON.stringify(r.find(q => !(q[2] > -0.4 && q[3] < size + 1))));
+  }
+  const mean = (V, dive) => { const r = Array.from({ length: 12 }, () => run(V, dive, GROUNDS.flat)[1][0]); return r.reduce((a, q) => a + q, 0) / r.length; }, d = mean(slow, 8), [lo, hi] = { "light aircraft": [12, 80], fighter: [60, 260], airliner: [90, 440] }[name];
+  check(`${name}: the fuselage of a crash at ${slow} m/s skids as far as in real ones`, d > lo && d < hi, d); check(`${name}: a steep dive ends where it hits`, mean(slow, 65) < 0.4 * d + 5, mean(slow, 65));
+}
+{ const wall = p => p[0] > 60 && p[0] < 80 ? 12 : null, p = new Part({ half: [2, 1, 1], load: 300, x: [0, 4, 0], v: [120, 0, 0] }); for (let t = 0; t < 30 && !p.still; t += 1 / 60) p.update(1 / 60, { ground: () => 0, top: wall }); check("a wall stops a part", p.still && p.x[0] < 61 && p.x[0] > 20, p.x[0]); }
+{ const w = new Part({ half: [2, 4, 0.2], load: 60, x: [0, 5, 0], v: [50, -5, 0], floats: true }), e = new Part({ half: [2, 1, 1], load: 600, x: [0, 5, 0], v: [50, -5, 0] }), sea = { ground: () => 0, water: () => true }; for (let t = 0; t < 40; t += 1 / 60) { w.update(1 / 60, sea); e.update(1 / 60, sea); } check("on water a wing floats and the engine sinks", w.x[1] > -0.5 && e.x[1] < -2 && w.still && e.still && w.x[0] < 60, [w.x, e.x]); }
+{ const s = new Scraps(); s.throw(150, [0, 5, 0], [250, -20, 0], [0, 1, 0], "ground"); let t = 0; for (; t < 60 && s.list.some(p => !p.still); t += 1 / 60) s.update(1 / 60, { ground: () => 0 }); check("the small pieces fall soon", t < 25 && s.list.every(p => Math.hypot(p.x[0], p.x[2]) < 400), [t, Math.max(...s.list.map(p => p.x[0]))]); }
+/** In one piece on its belly: metres, seconds, and the violent hit, if there is one. */
+function belly(V, load, f, seconds = 90) { const x = [0, 0, -(f.ground(0, 0) + 1), V, 0, 0, 0, 0, 0, 1, 0, 0, 0], s = new Slide({ v: [V, 0], up: -2, e: [0, 0.05, 0], load }); let t = 0, hit = null; for (; t < seconds && !s.still && !hit; t += 1 / 60) hit = s.move(1 / 60, x, f); return { d: Math.hypot(x[0], x[1]), t, hit, h: -x[2] - f.ground(x[0], x[1]) }; }
+for (const [V, load] of [[25, 68], [60, 200], [75, 600]]) { const r = belly(V, load, { ground: () => 0, runway: () => true }); check(`a belly landing at ${V} m/s stops on the runway`, !r.hit && r.d > 40 && r.d < 900 && r.t < 40 && Math.abs(r.h) < 2.5, JSON.stringify(r)); }
+check("sliding into a steep bank breaks it up", belly(50, 200, { ground: n => n > 100 ? Math.min(30, (n - 100) * 0.8) : 0, runway: () => true }).hit?.violent, "it climbed the bank"); check("over the edge of a hill it falls", (r => r.hit?.violent || r.h < 3)(belly(50, 200, { ground: n => n > 100 ? -40 : 0, runway: () => true })), "it hangs in the air");
+check("it slides into a house", belly(50, 200, { ground: () => 0, hit: n => n > 90 ? "building" : null }).hit?.kind === "building", "it slid through"); { const r = belly(28, 68, { ground: () => 0, water: () => true }, 100); check("on water it stops soon, floats and sinks later", r.d < 90 && r.h < -1, JSON.stringify(r)); }
+// a dash along the ground is no belly landing
+{ const dash = V => { const { f, inp } = aloft("trainer4", 300, 1.5, {}); let how = null; f.on.crash = (w, h) => { how = h; }; Object.assign(f, { strip, terrain: () => GROUND, obstacles: null, apOn: false, gearUp: true }); f.x.splice(0, 13, 0, 0, -(GROUND + 0.9), V, 0, 0, 0, 0, 0, ...quatFromEuler(0, -1.5 / V, 0)); f.lastAgl = 0.9; for (let k = 0; k < 480 && !f.crashed; k++) f.step(inp); return how; }; const a = dash(24), b2 = dash(80); check("slow and level on the belly: it stays in one piece", a && !a.violent, JSON.stringify(a)); check("fast and level on the belly: it breaks up", b2?.violent, JSON.stringify(b2)); }
 console.log(`${passed} passed, ${failed} failed`); process.exit(failed ? 1 : 0);

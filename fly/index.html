@@ -32,6 +32,8 @@
 <link rel="modulepreload" href="js/challenges.js">
 <link rel="modulepreload" href="js/cockpit.js">
 <link rel="modulepreload" href="js/controls.js">
+<link rel="modulepreload" href="js/crashview.js">
+<link rel="modulepreload" href="js/debris.js">
 <link rel="modulepreload" href="js/design.js">
 <link rel="modulepreload" href="js/flight.js">
 <link rel="modulepreload" href="js/flighttest.js">
@@ -40,6 +42,7 @@
 <link rel="modulepreload" href="js/hud.js">
 <link rel="modulepreload" href="js/map.js">
 <link rel="modulepreload" href="js/obstacles.js">
+<link rel="modulepreload" href="js/pause.js">
 <link rel="modulepreload" href="js/phone.js">
 <link rel="modulepreload" href="js/physics.js">
 <link rel="modulepreload" href="js/places.js">
@@ -52,6 +55,7 @@
 <link rel="modulepreload" href="js/strip.js">
 <link rel="modulepreload" href="js/terrain.js">
 <link rel="modulepreload" href="js/turbulence.js">
+<link rel="modulepreload" href="js/turn.js">
 <link rel="modulepreload" href="js/wreck.js">
 </head>
 <body>
@@ -66,7 +70,7 @@
     <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
     <div id="counters"></div>
     <div id="strip">
-      <div class="push"><button id="btnMenu">Menu</button><button id="btnRunway" data-key="R" title="Start again (R)">On the runway</button><button id="btnApproach" data-key="Y" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button><button id="btnCruise" data-cruise data-key="U" title="Start at the cruise height and speed of this aircraft (U)" hidden>At cruise</button></div>
+      <div class="push"><button id="btnMenu" data-key="Esc" title="Menu (Esc)">Menu</button><button id="btnRunway" data-key="R" title="Start again (R)">On the runway</button><button id="btnApproach" data-key="Y" title="Start 3 nautical miles out, on the glide path (Y)">3 mile final</button><button id="btnCruise" data-cruise data-key="U" title="Start at the cruise height and speed of this aircraft (U)" hidden>At cruise</button></div>
       <div class="push"><button id="apAPR" title="The autopilot flies the instrument approach and lands">Fly the ILS</button><button id="apAP" data-key="Z" title="Autopilot on or off (Z)">Autopilot</button><button id="btnFlaps" data-key="F" title="Flaps down one step (F), up with Shift+F" hidden>Flaps up</button><button id="btnGear" data-key="G" title="Landing gear up or down (G)" hidden>Gear down</button><button id="btnAirbrake" data-key="X" title="Speed brake in or out (X)" aria-pressed="false" hidden>Speed brake</button><button id="btnEngine" data-key="I" title="Shut the engine down or start it (I)" aria-pressed="true">Engine running</button><button id="btnAssist" data-key="T" title="Steering help on or off (T)">Assist on</button><button id="btnSound" data-key="N" title="Sound on or off (N)" aria-pressed="true">Sound on</button><button id="btnCam" data-key="C" title="Next camera (C)">View</button><button id="btnPause" class="key-only" data-key="P" title="Pause or continue (P)">Pause</button><button id="btnAll" class="key-only" data-key="H" title="Every key and what it does (H)">All keys</button><button id="btnKeys" class="key-only" data-key="K" title="Show or hide the controls on the screen (K)" aria-pressed="true">Controls</button><button id="btnMore">Settings</button></div>
     </div>
   </div>
@@ -96,6 +100,19 @@
   <i id="scoreM" class="coin" hidden></i><p id="scoreN"></p><p id="scoreT"></p><ul id="scoreP"></ul>
   <div><button id="scoreAgain">Land again</button><button id="scoreNext">Next airport</button><button id="scoreClose">Close</button></div>
 </div>
+<div id="pause" role="dialog" aria-labelledby="pauseT" aria-describedby="pauseP" hidden><div>
+  <h2 id="pauseT">Paused</h2><p id="pauseP"></p>
+  <button type="button" id="pauseGo" data-key="Esc">Continue</button>
+  <button type="button" id="pauseAgain">Try again</button>
+  <button type="button" id="pauseRunway" data-key="R">On the runway</button>
+  <button type="button" id="pauseApproach" data-key="Y">3 mile final</button>
+  <button type="button" id="pauseCruise" data-cruise data-key="U">At cruise</button>
+  <button type="button" id="pauseLook" data-key="Esc">Look at the wreck</button>
+  <button type="button" id="pauseSettings">Settings</button>
+  <button type="button" id="pauseHelp" data-key="H">How to fly</button>
+  <button type="button" data-full hidden>Full screen</button>
+  <button type="button" id="pauseMain">Main menu</button>
+</div></div>
 <div id="menu">
   <header class="bar"><a class="mark" href="../"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><span>Wingwright</span></a>
     <nav aria-label="Sections"><a href="../?view=hangar">Hangar</a><a href="../?view=lab">Test lab</a><a href="../?view=bench"><span>Engineering bench</span></a><a href="#menu" aria-current="page" id="navTop">Simulator</a></nav>
@@ -199,7 +216,8 @@
       <tr><td><kbd>J</kbd></td><td>Mouse yoke on/off (stick follows the pointer)</td></tr>
       <tr><td><kbd>N</kbd></td><td>Sound on/off</td></tr>
       <tr class="key-row"><td><kbd>K</kbd></td><td>Show or hide the controls at the sides of the screen</td></tr>
-      <tr><td><kbd>C</kbd> · drag</td><td>Cycle camera · drag to look around (chase and cockpit)</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Menu: continue, start again, settings, main menu. The flight waits while it is open</td></tr>
+      <tr><td><kbd>C</kbd> · drag</td><td>Change the camera · hold a mouse button and drag to look around, in every view. After a crash the wheel moves the camera closer or away</td></tr>
       <tr><td><kbd>R</kbd> · <kbd>Y</kbd> · <kbd>U</kbd> · <kbd>P</kbd> · <kbd>V</kbd></td><td>Start on the runway · 3 nm final · at cruise height · pause · hide the instrument panel</td></tr>
       <tr><td>Gamepad</td><td>Left stick: pitch/roll · right stick: rudder (x), throttle (y) · LT: brakes · A: camera</td></tr>
     </table>

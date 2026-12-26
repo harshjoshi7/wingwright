@@ -141,7 +141,6 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   big.querySelector("footer button").onclick = () => { show(false); again(); };
   { const [more, less, centre] = box.querySelectorAll("button"); more.onclick = () => zoom(1.6); less.onclick = () => zoom(1 / 1.6); centre.onclick = () => { view = null; drawn = 0; }; }
   big.addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
-  addEventListener("keydown", e => { if (open && e.key === "Escape") show(false); });
   // one finger or the mouse moves the map, two fingers or the wheel zoom it
   const down = new Map(), spot = e => { const r = sheet.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   sheet.addEventListener("pointerdown", e => { down.set(e.pointerId, spot(e)); sheet.setPointerCapture(e.pointerId); });
@@ -193,7 +192,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   };
 
   return {
-    get open() { return open; }, get range() { return range; }, get view() { return view ?? fit(); }, where, place, toggle() { show(!open); },
+    get open() { return open; }, get range() { return range; }, get view() { return view ?? fit(); }, where, place, toggle() { show(!open); }, close() { show(false); },
     /** A new start: the way flown begins again. */
     restart() { track = []; told = 0; step = 0; range = 0; if (open) show(false); },
     /** Once per frame. */

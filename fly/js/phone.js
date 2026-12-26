@@ -71,7 +71,7 @@ export function phoneScreen({ S, input, hud, menu, layout }) {
   SMALL.addEventListener("change", () => { place(SMALL.matches); layout(); });
   document.addEventListener("visibilitychange", () => { if (on && document.hidden && !menu.on && !S.crashed) { if (held) was = true; else S.paused = true; } });      // a call or another app pauses the flight
   return {
-    get on() { return on; }, get open() { return open; }, start: () => place(SMALL.matches),
+    get on() { return on; }, get open() { return open; }, toggle: () => show(!open), start: () => place(SMALL.matches),
     /** The part of the picture that nothing covers: from the top, from the bottom, and the width in the middle [CSS px]. */
     room() {
       if (!on || menu.on) { hud.clear = null; return [0, 0]; }

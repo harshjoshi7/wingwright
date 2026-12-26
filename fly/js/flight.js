@@ -286,7 +286,7 @@ export class Flight {
     if (g.length) {
       if (this.water?.(g[0].N, g[0].E)) return this.crash("You came down on water", "water");
       const vUp = Math.min(...g.map(k => k.vUp));
-      if (vUp < -3.6) return this.crash(`Hard landing: ${Math.round(-vUp * 196.85)} ft/min at touchdown (gear limit ~700)`);
+      if (vUp < -9) return this.crash(`You flew into the ground at ${Math.round(Math.hypot(...x.slice(3, 6)) / KT)} kt`); if (vUp < -3.6) return this.crash(`Hard landing: ${Math.round(-vUp * 196.85)} ft/min at touchdown (gear limit ~700)`);
       if (this.airborneFor > 3 && !this.td) this.td = { peak: 0, t: 0, wheels: g.map(k => k.name) };
       if (this.td) {
         for (const k of g) if (this.td.wheels.includes(k.name)) this.td.peak = Math.max(this.td.peak, -k.vUp);
@@ -309,6 +309,7 @@ export class Flight {
     this.crashed = true; if (this.apOn) { this.apOn = false; this.ap.on = false; }
     const C = dcm(this.x), v = [0, 1, 2].map(i => C[i] * this.x[3] + C[3 + i] * this.x[4] + C[6 + i] * this.x[5]), V = Math.hypot(...v);
     const [n, e] = this.x, h = (a, b) => this.known(n + a, e + b) ?? 0, into = v[2] + (v[0] * (h(8, 0) - h(-8, 0)) + v[1] * (h(0, 8) - h(0, -8))) / 16;      // speed into the ground, on a slope too
-    this.on.crash?.(why, { kind, v, V, violent: V > 12 && (kind === "building" || kind === "tree" || into > 7 || C[8] < 0.7) });
+    const calm = (kind === "water" || !this.onRunway() ? 1.6 : 2) * this.vStall(1);      // a belly landing holds together, a dash along the ground does not
+    this.on.crash?.(why, { kind, v, V, violent: V > 12 && (kind === "building" || kind === "tree" || into > (kind === "water" ? 4 : 7) || C[8] < 0.7 || V > calm) });
   }
 }

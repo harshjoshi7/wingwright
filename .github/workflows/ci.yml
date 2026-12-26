@@ -38,7 +38,7 @@ jobs:
         run: node tools/c101.js && node tools/ready.js && git diff --exit-code -- fly/aircraft/*.json
   mouse:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       NODE_PATH: ${{ github.workspace }}/../pw/node_modules
     steps:
@@ -60,6 +60,8 @@ jobs:
         run: node tests/browser/slow_network.js
       - name: The map shows the way to the runway from everywhere
         run: node tests/browser/map.js
+      - name: The view turns and Esc opens the menu everywhere, wrecks come to rest
+        run: node tests/browser/view_and_menu.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -95,7 +97,7 @@ jobs:
         run: node tests/js/check_autoland.mjs
       - name: The six landing challenges can be won
         run: node tests/js/check_challenges.mjs
-      - name: Flying into buildings, trees and parked airliners
+      - name: Flying into buildings, trees and parked airliners, and how far the wreck slides
         run: node tests/js/check_crash.mjs
       - name: Engine shut-down after landing
         run: node tests/js/check_engine.mjs

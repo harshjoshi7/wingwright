@@ -20,7 +20,7 @@ const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Ar
 
 export class Scenery {
   constructor(scene, land, strip, icao, quality) {
-    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null;
+    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
     this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map && this.seen() ? this.cell(i, j) : null);
     this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }
@@ -149,7 +149,8 @@ export class Scenery {
   }
   update(camera, wind, dt) {
     this.blow(wind, dt); if (!this.crowns || !this.tree.value || !this.seen()) return;
-    const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
+    const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.cut && t0 - this.cutAt > 120) { this.cut = false; this.cutAt = t0; this.at = null; }
+    if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }
     const k = Math.ceil(R / 256), order = this.ring ??= (() => { const l = []; for (let a = -k; a <= k; a++) for (let b = -k; b <= k; b++) if (Math.hypot(a, b) * 256 < R + 180) l.push([a, b]); return l.sort((x, y) => Math.hypot(...x) - Math.hypot(...y)); })();
     const n = [0, 0], cap = this.q.trees; this.done = true;
@@ -187,5 +188,8 @@ export class Scenery {
     this.t += dt; const v = Math.hypot(wind[0], wind[1]), droop = 1.45 * Math.max(0.04, 1 - v / 7.7), to = Math.atan2(wind[1], -wind[0]);
     this.sock.forEach((c, i) => { c.rotation.set(droop + 0.05 * Math.sin(this.t * 5 + i), to + (0.03 + 0.02 * v / 8) * Math.sin(this.t * 2.3 + 2 * i), 0); });
   }
+  /** A tree of obstacles.js is knocked over: a stump stays. stand() puts all of them back. */
+  fell(o) { this.fallen.push([o.from, o.k, o.wall]); o.from[o.k + 3] = o.wall = Math.min(1.2, o.wall * 0.1); this.cut = true; }
+  stand() { for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
   dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.tree?.value?.dispose(); this.cells.clear(); }
 }
