@@ -10,9 +10,12 @@ import { AIR, LOOK, inAir } from "./sky.js";
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 const FIELD = 2048, FAR = 61440, N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
-// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; basemap: photos of basemap.at, which photos.js cleans up.
+// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; look: colours and empty places, for photos.js.
 const ESRI = { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", from: ROOT_Z, to: 17, credit: "Close-up photos © Esri, Maxar, Earthstar Geographics" };
-const PHOTOS = { LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, basemap: true, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' } };
+const PHOTOS = {
+  LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, look: { curve: [1.36, 1], red: [1.8, 4], blue: [1.4, 15], empty: [255, 255, 255], year: true }, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' },
+  KSFO: { url: "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage?bbox={box}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image", from: 14, to: 18, fine: true, look: { curve: [1.7, 1.25], red: [1.8, -20], blue: [1.2, 35], empty: [0, 0, 0] }, credit: 'Close-up photos: USDA NAIP 2022 from <a href="https://catalog.data.gov/dataset/naip-2022-60cm-california">CDFW</a>, CC BY' },
+  LXGB: { url: "https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&layer=OI.OrthoimageCoverage&style=default&format=image/jpeg&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}", from: 14, to: 19, fine: true, look: { curve: [1.25, 1.17], red: [2, -7], blue: [1.3, 30], empty: [32, 26, 38] }, credit: 'Close-up photos: PNOA, <a href="https://www.scne.es">scne.es</a>, CC BY 4.0' } };
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
@@ -182,7 +185,7 @@ export class Terrain {
     while (P.on && P.active < PHOTOS_AT_ONCE && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
       if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
-      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, basemap, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, basemap, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
+      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
     }
   }
   get worker() {
