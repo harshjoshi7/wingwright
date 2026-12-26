@@ -1227,7 +1227,10 @@
     const lonEig = polyRoots(charPoly(Alon)), latEig = polyRoots(charPoly(Alat));
     // identify: longitudinal by magnitude; lateral: complex pair = Dutch roll, largest real = roll
     const byMag = lonEig.slice().sort((a, b2) => Math.hypot(b2.re, b2.im) - Math.hypot(a.re, a.im));
-    const sp = modeOf(byMag[0]), ph = modeOf(byMag[3].im ? byMag[3] : byMag[2]);
+    let spL = byMag[0], phL = byMag[3].im ? byMag[3] : byMag[2];
+    // CG behind the neutral point: the pairs split into real roots and one of them grows. List that one, not its stable partner
+    byMag.forEach((l, i) => { if (!l.im && l.re > 0) { if (spL.im || (!phL.im && i > 1)) phL = l; else spL = l; } });
+    const sp = modeOf(spL), ph = modeOf(phL);
     sp.vec = eigenvector(Alon, [sp.re, sp.im]); ph.vec = eigenvector(Alon, [ph.re, ph.im]);
     const cplx = latEig.filter((l) => l.im > 0), reals = latEig.filter((l) => l.im === 0).sort((a, b2) => Math.abs(b2.re) - Math.abs(a.re));
     let dr, roll, spiral;
@@ -1288,8 +1291,11 @@
     if (field.takeoff.possible === false || !Number.isFinite(field.takeoff.total)) warnings.push({ level: 'bad', text: 'Cannot take off: not enough thrust to accelerate or climb with take-off flap at this field elevation.' });
     if (dyn) {
       const lv = [['short period', dyn.fq.sp], ['phugoid', dyn.fq.ph], ['Dutch roll', dyn.fq.dr], ['roll mode', dyn.fq.roll], ['spiral', dyn.fq.spiral]].filter((x) => !x[1]).map((x) => x[0]);
-      if (dyn.sp.re > 0 || dyn.ph.re > 0 || dyn.dr.re > 0) warnings.push({ level: 'bad', text: 'Dynamically unstable oscillatory mode at cruise (' + [dyn.sp.re > 0 && 'short period', dyn.ph.re > 0 && 'phugoid', dyn.dr.re > 0 && 'Dutch roll'].filter(Boolean).join(', ') + ').' });
-      else if (lv.length) warnings.push({ level: 'warn', text: 'Outside MIL-F-8785C Level 1 (Class I, cruise): ' + lv.join(', ') + '.' });
+      const osc = [['sp', 'short period'], ['ph', 'phugoid'], ['dr', 'Dutch roll']].filter(([k]) => dyn[k].re > 0 && (dyn[k].im || k === 'dr')).map((x) => x[1]);
+      const div = [dyn.sp, dyn.ph].find((m) => m.re > 0 && !m.im);
+      if (div) warnings.push({ level: 'bad', text: `Pitch diverges at cruise, controls fixed: a disturbance doubles every ${div.tDouble.toFixed(div.tDouble < 10 ? 1 : 0)} s.` });
+      if (osc.length) warnings.push({ level: 'bad', text: 'Dynamically unstable oscillatory mode at cruise (' + osc.join(', ') + ').' });
+      else if (lv.length && !div) warnings.push({ level: 'warn', text: 'Outside MIL-F-8785C Level 1 (Class I, cruise): ' + lv.join(', ') + '.' });
     }
     if (ctl.pullSpare < 0) warnings.push({ level: 'warn', text: `Elevator too small: holding the stall with the CG at the forward limit takes ${ctl.pull.toFixed(0)}° up and there are ${ctl.c.elevMax}°.` });
     if (ctl.t60 > 4) warnings.push({ level: 'warn', text: `Slow in roll: ${ctl.t60.toFixed(1)} s from 30° of bank to 30° the other way on approach, CS-23 allows 4 s. Use bigger ailerons.` });

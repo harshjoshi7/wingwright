@@ -23,6 +23,14 @@ Object.entries(LIMIT).forEach(([k, l]) => ok(`${k}: largest difference in ${ref.
   ok(`NACA ${code} shape behind the nose`, e < 1e-3 && Math.abs(r.cl - q.cl) < 0.01 && Math.abs(r.cd / q.cd - 1) < 0.03, `largest misfit ${(e * 1e3).toFixed(2)} mm on a 1 m chord, cl ${r.cl.toFixed(3)} / ${q.cl.toFixed(3)}`);
 });
 
+// Thickness and camber set by the sliders of the test lab come out as asked, whichever was moved before
+{ const from = LIB.map((a) => a.k).concat(['2412', '0012', '6409'].map((c) => A.naca(c))); let worstT = 0, worstC = 0, other = 0;
+  from.forEach((k0) => [[5, 0], [25, 0], [5, 8], [25, 8], [12, 2], [8, 0.5]].forEach(([t, c]) => [['t', 'c'], ['c', 't']].forEach((order) => {
+    let k = A.scaled(k0, 't', 0.05); k = A.scaled(k, 'c', 0); order.forEach((w) => { k = A.scaled(k, w, (w === 't' ? t : c) / 100); });
+    const m = A.measure(k); worstT = Math.max(worstT, Math.abs(100 * m.t - t)); worstC = Math.max(worstC, Math.abs(100 * m.c - c));
+    other = Math.max(other, Math.abs(A.surface(k, 1, 1) - A.surface(k0, 1, 1))); })));
+  ok('thickness and camber can be set exactly', worstT < 0.01 && worstC < 0.01 && other < 1e-9, `off by at most ${worstT.toFixed(4)} and ${worstC.toFixed(4)} % of the chord`); }
+
 // 3. Against wind-tunnel values: Abbott and von Doenhoff, Theory of Wing Sections, NACA 2412 and 0012, smooth
 const p24 = A.polar(net, A.naca('2412'), 3.1e6), p00 = A.polar(net, A.naca('0012'), 3.0e6);
 console.log('NACA 2412', JSON.stringify(Object.fromEntries(Object.entries(p24).filter(([k]) => k !== 'pts').map(([k, v]) => [k, +v.toPrecision(4)]))));

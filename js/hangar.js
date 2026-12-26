@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261226i';
-import { createSmoke } from './smoke.js?v=20261226i';
-import { createFraming } from './framing.js?v=20261226i';
+import { createWorld } from './world.js?v=20261226j';
+import { createSmoke } from './smoke.js?v=20261226j';
+import { createFraming } from './framing.js?v=20261226j';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -40,7 +40,7 @@ function start() {
 
   const FREE_READ = [
     ['Stall speed', 'kt', (r) => r.envSL.vsEAS / KT, 0], ['Climb', 'ft/min', (r) => r.envSL.rocMax * 196.85, 0],
-    ['Range', 'nm', (r) => r.range.rangeCruise / 1852, 0], ['Take-off over trees', 'm', (r) => r.field.takeoff.total, 0], ['Ceiling', 'ft', (r) => r.ceil.service / FT, 0],
+    ['Range', 'nm', (r) => r.range.rangeCruise / 1852, 0], ['Take-off over trees', 'm', (r) => r.field.takeoff.total, 0], ['Ceiling', 'ft', (r) => r.ceil.service / FT, 0, '> 39,000'],
   ];
   /** Position on the score bar, 0..1, with the stock aircraft near the left and gold near the right. */
   function scale(j, v) {
@@ -67,7 +67,7 @@ function start() {
       el.className = 'tag-card' + (bad.length ? ' grounded' : '');
       $('tag-body').innerHTML = `<h2>Free build</h2><p class="t-place">${P[App.presetKey].name.replace(/\s*\(.*\)/, '')}</p>` +
         (bad.length ? `<p class="t-fault">Grounded. ${advice(bad[0].text)}</p>` : '<p class="t-brief">Change anything and see what it does.</p>') +
-        `<dl class="t-read">${FREE_READ.map(([l, u, f, d]) => { const v = f(r), b = f(App.baseResult), df = v - b; return `<div><dt>${l}</dt><dd>${nf(v, d)} <small>${u}</small>${Math.abs(df) >= 0.5 ? `<i>${df > 0 ? '+' : '−'}${nf(Math.abs(df), d)}</i>` : ''}</dd></div>`; }).join('')}</dl>`;
+        `<dl class="t-read">${FREE_READ.map(([l, u, f, d, over]) => { const v = f(r), b = f(App.baseResult), df = v - b; return `<div><dt>${l}</dt><dd>${v === Infinity && over ? over : nf(v, d)} <small>${u}</small>${Number.isFinite(df) && Math.abs(df) >= 0.5 ? `<i>${df > 0 ? '+' : '−'}${nf(Math.abs(df), d)}</i>` : ''}</dd></div>`; }).join('')}</dl>`;
       $('run').textContent = 'Try a take-off'; $('run').disabled = !r.field.takeoff.possible; return;
     }
     verdict = J.judge(job, App.current, r, begin); const v = verdict, s = job.score, g = !v.airworthy;
@@ -251,12 +251,13 @@ function start() {
   const ease = (t) => t * t * (3 - 2 * t);
   /** Height above the runway x metres after brake release, from the take-off analysis. */
   function climbPath(t) {
+    if (!Number.isFinite(t.total)) return () => 0;   // airborne, but without the power to climb away
     const x0 = t.groundRoll, x1 = x0 + t.transition, g = Math.tan(Math.atan(t.climbGradient)), hT = Math.max(0, 15.24 - t.climb * g);
     return (x) => (x <= x0 ? 0 : x < x1 ? hT * ((x - x0) / t.transition) ** 2 : hT + (x - x1) * g);
   }
   function startRun() {
     if (runNow || !App.result) return; if (ctlOn) { stopControls(); lookAt('iso'); return; } stopSmoke(); closeBoard();
-    const r = App.result, a = App.current, spec = job ? job.run : { kind: 'field', scene: 'farm', strip: Math.max(300, Math.ceil(r.field.takeoff.total / 50 + 1) * 50) };
+    const r = App.result, a = App.current, spec = job ? job.run : { kind: 'field', scene: 'farm', strip: J.freeStrip(r.field.takeoff) };
     const v = job ? J.judge(job, a, r, begin) : null, gy = view.craft.Lo.groundY;
     view.setOption('markers', false); view.setOption('ghost', false); view.controls.enabled = false;
     runNow = { spec, r, a: Object.assign({}, a), v, t0: performance.now(), done: false, phase: 0 }; body.classList.add('running'); $('result').hidden = true; $('run-skip').hidden = false; $('fade').classList.add('on');
@@ -270,9 +271,9 @@ function start() {
   function fieldPlan(R) {
     const t = R.r.field.takeoff, l = R.r.field.landing, strip = R.spec.strip, h = climbPath(t), bush = job && job.id === 'bush';
     const n = clamp(t.vLof * t.rollTime / t.groundRoll - 1, 0.35, 2), T = t.rollTime, over = h(strip) - 15.24, clear = over >= -0.05;
-    const xEnd = bush ? t.total + 40 : clear ? strip + 190 : strip - 6, vAir = t.vLof * 1.06, T2 = (xEnd - t.groundRoll) / vAir;
+    const xEnd = bush ? t.total + 40 : clear ? strip + 190 : strip - 6, vAir = t.vLof * 1.06, short = !bush && xEnd < t.groundRoll, T2 = (xEnd - t.groundRoll) / vAir;
     // clock: real time, sped up for long rolls so that no run lasts longer than about 14 s
-    const total = T + T2, rate = Math.max(1, total / 11);
+    const total = short ? T * Math.pow(xEnd / t.groundRoll, n / (n + 1)) : T + T2, rate = Math.max(1, total / 11);
     R.dur = total / rate; R.kindNote = rate > 1.05 ? `Shown ${nf(rate, 1)} times faster than real life` : 'Shown in real time';
     R.track = { max: strip * 1.08, marks: bush ? [] : [[strip, 'trees']] };
     R.step = (sec) => {
@@ -293,7 +294,7 @@ function start() {
   function skyPlan(R) {
     const s = R.spec, r = R.r; world.sky(s.scene); view.setPropRate(0.9);
     if (s.kind === 'climb') {
-      const top = r.ceil.service / FT, from = s.from; R.dur = 9; R.kindNote = 'The climb, shortened to nine seconds';
+      const top = Math.min(r.ceil.service, 12000) / FT, from = s.from; R.dur = 9; R.kindNote = 'The climb, shortened to nine seconds';
       R.track = { max: Math.max(top, job.score.medals[2]) * 1.04, min: from, marks: [[s.peak, 'Mount Elbert'], ...job.score.medals.map((m, i) => [m, '', i + 1])] };
       R.step = (sec) => { const q = Math.min(1, sec / R.dur), e = 1 - Math.pow(1 - q, 1.8), h = from + (top - from) * e; return { up: 0, fwd: 0, theta: 0.16 * (1 - 0.6 * q), sink: (h - from) * 0.16, big: h, unit: 'ft', kmh: r.envSL.vy * KMH, bar: h, drift: 60, say: 'Height' }; };
     } else {
@@ -328,7 +329,7 @@ function start() {
   const shownSky = () => world.sky(runNow.spec.scene).userData;
   function finish(R) {
     const e = R.end(), v = R.v; let head, text, medal = 0;
-    if (!job) { head = e.ok ? 'Over the trees' : 'Too low at the trees'; text = `Airborne after ${nf(R.r.field.takeoff.groundRoll)} m, and 50 ft up after ${nf(R.r.field.takeoff.total)} m.`; }
+    if (!job) { head = e.ok ? 'Over the trees' : 'Too low at the trees'; const t = R.r.field.takeoff; text = `Airborne after ${nf(t.groundRoll)} m, ` + (Number.isFinite(t.total) ? `and 50 ft up after ${nf(t.total)} m.` : 'but the engine is too weak to climb from there.'); }
     else {
       medal = v.medal; const s = job.score, val = `${nf(v.value, s.d)} ${s.unit}`.trim(), miss = v.needs.find((n) => !n.ok), nx = s.medals[medal], gap = medal < 3 && Number.isFinite(v.value) ? Math.abs(nx - v.value) : 0;
       head = medal ? `${J.MEDALS[medal]} medal` : job.id === 'farm' && !e.ok ? 'Not over the trees' : 'No medal yet';

@@ -77,7 +77,7 @@
       id: 'rockies', title: 'Over the Rockies', place: 'Leadville, Colorado, 3,026 m up',
       brief: 'Four people and full tanks at the highest airport in North America, with mountains on every side. Build something that climbs.',
       preset: 'trainer4', set: { fieldElev: 3026, massBag: 0 }, budget: 110,
-      score: { label: 'Service ceiling', unit: 'ft', better: 1, d: 0, medals: [16500, 17500, 18300], f: (r) => r.ceil.service / FT },
+      score: { label: 'Service ceiling', unit: 'ft', better: 1, d: 0, medals: [16500, 17500, 18300], f: (r) => Math.min(r.ceil.service, 12000) / FT },
       needs: [{ label: 'Fuel on board', unit: 'kg', min: 140, d: 0, f: (r) => r.model.ac.massFuel }],
       dials: ['massFuel', 'propPitch', 'washoutDeg', 'cruiseTAS'],
       hint: 'Thin air punishes a short wing. Pull the wingtips out and keep the chord slim.',
@@ -122,12 +122,18 @@
     return { value, medal, needs, spent, budget: job.budget, faults, airworthy: !faults.length, inBudget: spent <= job.budget + 1e-6, onTarget: reach(m[0]) };
   }
 
+  /** Runway for a take-off in the free build: long enough to get 50 ft up, but never longer than 4 km, however weak the engine is. */
+  function freeStrip(t) {
+    const need = Number.isFinite(t.total) ? t.total : t.groundRoll + 600; // total is infinite for an aircraft that cannot climb away
+    return Math.max(300, Math.min(4000, Math.ceil(need / 50 + 1) * 50));
+  }
+
   /** The design a job starts from: its preset with the job's loading and airfield. */
   function startOf(job, presets) {
     const s = Object.assign({}, presets[job.preset], job.set); delete s.name; delete s.note; return s;
   }
 
-  const API = { JOBS, HOURS, HOURS_PER_KG_TANK, hours, judge, startOf, occupants, MEDALS: ['No medal', 'Bronze', 'Silver', 'Gold'] };
+  const API = { JOBS, HOURS, HOURS_PER_KG_TANK, hours, judge, freeStrip, startOf, occupants, MEDALS: ['No medal', 'Bronze', 'Silver', 'Gold'] };
   root.WWJobs = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

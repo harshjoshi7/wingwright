@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226i';
+import { createScene } from './scene3d.js?v=20261226j';
 
 (function () {
   'use strict';
@@ -144,10 +144,26 @@ import { createScene } from './scene3d.js?v=20261226i';
       inputs[f.k] = { inp, rng, f, basev: row.querySelector('.basev'), chip: row.querySelector('.chip') };
       inp.addEventListener('input', () => onEdit(f, inp, false));
       inp.addEventListener('change', () => onEdit(f, inp, true));
-      if (rng) rng.addEventListener('input', () => { inp.value = rng.value; onEdit(f, inp, true); });
+      if (rng) {
+        rng.addEventListener('input', () => { inp.value = rng.value; onEdit(f, inp, true); });
+        ['pointerdown', 'keydown'].forEach((e) => [inp, rng].forEach((x) => x.addEventListener(e, () => { x.step = f.step; })));
+        inp.addEventListener('blur', () => rest(f)); rng.addEventListener('pointerup', () => rest(f));
+      }
     });
     form.appendChild(det);
   });
+
+  /**
+   * Puts the slider on a value. One between two steps, such as the 3,026 m of a job's airfield, is exact in the box and on the
+   * slider; the steps come back as soon as one of them is used.
+   */
+  function slide(f, v) {
+    const { inp, rng } = inputs[f.k]; if (!rng) return;
+    rng.step = f.step; rng.value = v;
+    if (+rng.value !== +v) { rng.step = 'any'; rng.value = v; }
+    if (document.activeElement !== inp) inp.step = rng.step;
+  }
+  const rest = (f) => slide(f, display(f, current[f.k]));
 
   const presetSel = document.getElementById('preset');
   Object.entries(PRESETS).forEach(([k, p]) => {
@@ -188,7 +204,7 @@ import { createScene } from './scene3d.js?v=20261226i';
     inp.classList.toggle('invalid', clamped !== raw && !commit);
     if (commit && clamped !== raw) { inp.value = clamped; inp.classList.remove('invalid'); }
     current[f.k] = clamped * (f.scale || 1);
-    if (inputs[f.k].rng) inputs[f.k].rng.value = clamped;
+    slide(f, clamped);
     updateMeta(f.k); schedule();
   }
 
@@ -212,7 +228,7 @@ import { createScene } from './scene3d.js?v=20261226i';
     FIELDS.forEach((f) => {
       const { inp } = inputs[f.k];
       if (f.bool) inp.checked = !!current[f.k]; else inp.value = shown(f);
-      if (inputs[f.k].rng) inputs[f.k].rng.value = display(f, current[f.k]);
+      rest(f);
       inp.classList.remove('invalid');
       updateMeta(f.k);
     });
@@ -284,13 +300,15 @@ import { createScene } from './scene3d.js?v=20261226i';
       `<tr><th>Cruise</th><td>${(current.cruiseTAS / KT).toFixed(0)} KTAS</td><th>Date</th><td>${today}</td></tr>`;
   }
 
+  /** The ceiling search ends at 12,000 m (39,370 ft); a design that still climbs there has an infinite value. */
+  const OVER_FT = '> 39,000', ceilM = (h) => (h === Infinity ? '> 12,000' : Math.round(h).toLocaleString()) + ' m';
   // HUD cards: [label, value fn, unit, digits, better, secondary fn]
   const KPIS = [
     ['Clean stall speed', (r) => r.envSL.vsEAS / KT, 'KEAS', 1, -1, (r) => (r.envSL.vsEAS).toFixed(1) + ' m/s'],
     ['Max climb, sea level', (r) => r.envSL.rocMax * FPM, 'ft/min', 0, 1, (r) => r.envSL.rocMax.toFixed(2) + ' m/s'],
     ['Cruise L/D', (r) => r.cruise.LD, '', 2, 1, (r) => 'C_L ' + r.cruise.CL.toFixed(3) + ' · C_D ' + r.cruise.CD.toFixed(4)],
     ['Range at cruise', (r) => r.range.rangeCruise / 1852, 'nm', 0, 1, (r) => r.range.cruiseFlyable ? (r.range.rangeCruise / 1000).toFixed(0) + ' km' : 'cruise point not flyable'],
-    ['Service ceiling', (r) => r.ceil.service / FT, 'ft', 0, 1, (r) => Math.round(r.ceil.service).toLocaleString() + ' m'],
+    ['Service ceiling', (r) => r.ceil.service / FT, 'ft', 0, 1, (r) => ceilM(r.ceil.service)],
     ['Static margin', (r) => r.model.stab.SM * 100, '% MAC', 1, 0, (r) => 'NP ' + r.model.stab.xNp.toFixed(2) + ' m'],
   ];
   function drawKpis(r, rb) {
@@ -301,7 +319,7 @@ import { createScene } from './scene3d.js?v=20261226i';
         cls = better ? (diff * better > 0 ? 'good' : 'bad') : 'flat';
         txt = (diff > 0 ? '+' : '−') + Math.abs(diff).toFixed(d);
       }
-      const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? '> 39,000' : '—');
+      const vs = Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity ? OVER_FT : '—');
       return `<tr><th scope="row">${k}<span class="sec">${C.html(sec(r))}</span></th><td class="v">${vs}<span class="u">${Number.isFinite(v) || v === Infinity ? u : ''}</span></td><td class="delta ${cls}">${txt}</td></tr>`;
     }).join('') + '</tbody>';
   }
@@ -341,8 +359,8 @@ import { createScene } from './scene3d.js?v=20261226i';
     { l: 'Full-throttle engine speed at V_y, sea level', u: 'rpm', f: (r) => W.levelPoint(r.model, 0, r.envSL.vy).rpmFull, d: 0, b: 0 },
     { l: 'Max level speed, sea level', u: 'kt', f: (r) => r.envSL.vmax / KT, d: 0, b: 1, cap: (r) => r.envSL.vmaxCapped },
     { l: 'Max level speed, cruise altitude', u: 'kt', f: (r) => r.envCr.vmax / KT, d: 0, b: 1, cap: (r) => r.envCr.vmaxCapped },
-    { l: 'Service ceiling (100 ft/min)', u: 'ft', f: (r) => r.ceil.service / FT, d: 0, b: 1, alt: (v) => Math.round(v * FT).toLocaleString() + ' m' },
-    { l: 'Absolute ceiling', u: 'ft', f: (r) => r.ceil.absolute / FT, d: 0, b: 1 },
+    { l: 'Service ceiling (100 ft/min)', u: 'ft', f: (r) => r.ceil.service / FT, d: 0, b: 1, over: OVER_FT, alt: (v) => ceilM(v * FT) },
+    { l: 'Absolute ceiling', u: 'ft', f: (r) => r.ceil.absolute / FT, d: 0, b: 1, over: OVER_FT },
     { g: 'Take-off and landing', gf: (a) => `short field, ${Math.round((a.fieldElev || 0) / FT).toLocaleString()} ft ISA, paved, no wind` },
     { l: 'Take-off ground roll (flaps 10°)', u: 'ft', f: (r) => r.field.takeoff.groundRoll / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
     { l: 'Take-off distance over 50 ft', u: 'ft', f: (r) => r.field.takeoff.total / FT, d: 0, b: -1, alt: (v) => Math.round(v * FT) + ' m' },
@@ -372,9 +390,9 @@ import { createScene } from './scene3d.js?v=20261226i';
     { l: 'Crosswind held in a sideslip at touchdown', u: 'kt', f: (r) => r.ctl.wind / KT, d: 0, b: 1, alt: (v, r) => (r.ctl.beta > 24.9 * W.DEG ? 'or more; ' : '') + 'CS 23.233: ' + (r.ctl.windMin / KT).toFixed(0) },
     { g: 'Dynamic stability at cruise', gf: () => 'controls fixed; Level 1 = MIL-F-8785C, Class I, cruise' },
     { l: 'Short period: natural frequency', u: 'rad/s', f: (r) => dv(r, 'sp', 'wn'), d: 2, b: 0 },
-    { l: 'Short period: damping ratio', f: (r) => dv(r, 'sp', 'zeta'), d: 3, b: 0, alt: (v, r) => lvl(r, 'sp') },
+    { l: 'Short period: damping ratio', f: (r) => dv(r, 'sp', 'zeta'), d: 3, b: 0, note: true, alt: (v, r) => lvl(r, 'sp') },
     { l: 'Phugoid: period', u: 's', f: (r) => dv(r, 'ph', 'period'), d: 1, b: 0 },
-    { l: 'Phugoid: damping ratio', f: (r) => dv(r, 'ph', 'zeta'), d: 3, b: 1, alt: (v, r) => lvl(r, 'ph') },
+    { l: 'Phugoid: damping ratio', f: (r) => dv(r, 'ph', 'zeta'), d: 3, b: 1, note: true, alt: (v, r) => lvl(r, 'ph') },
     { l: 'Dutch roll: period', u: 's', f: (r) => dv(r, 'dr', 'period'), d: 2, b: 0 },
     { l: 'Dutch roll: damping ratio', f: (r) => dv(r, 'dr', 'zeta'), d: 3, b: 1, alt: (v, r) => lvl(r, 'dr') },
     { l: 'Roll mode: time constant', u: 's', f: (r) => dv(r, 'roll', 'tau'), d: 3, b: -1, alt: (v, r) => lvl(r, 'roll') },
@@ -408,9 +426,11 @@ import { createScene } from './scene3d.js?v=20261226i';
     { l: 'Static margin at the aft CG limit', u: '% MAC', f: (r) => r.model.stab.smAftLimit * 100, d: 1, b: 1 },
   ];
 
-  const dv = (r, mode, k) => (r.dyn ? r.dyn[mode][k] : NaN);
+  const grows = (m) => m.re > 0 && !m.im;
+  const secs = (t) => t.toFixed(t < 10 ? 2 : 0) + ' s';
+  const dv = (r, mode, k) => (!r.dyn || ((k === 'wn' || k === 'zeta') && grows(r.dyn[mode])) ? NaN : r.dyn[mode][k]);
   const dv2 = (r, g, k) => (r.dyn ? r.dyn.der[g][k] : NaN);
-  const lvl = (r, mode) => (r.dyn ? (r.dyn.fq[mode] ? 'Level 1' : 'not Level 1') : '');
+  const lvl = (r, mode) => (!r.dyn ? '' : (mode === 'sp' || mode === 'ph') && grows(r.dyn[mode]) ? 'diverges, doubles in ' + secs(r.dyn[mode].tDouble) : r.dyn.fq[mode] ? 'Level 1' : 'not Level 1');
   function elevSlope(r) {
     const h = r.model.ac.altitude, V = r.model.ac.cruiseTAS, dV = 2;
     const e = (v) => W.levelPoint(r.model, h, v).elevDeg;
@@ -438,8 +458,9 @@ import { createScene } from './scene3d.js?v=20261226i';
     let s = fmtNum(v, row.d);
     if (row.cap && row.cap(r)) s = '> ' + s;
     if (row.txt) s = row.txt(v);
-    if (!Number.isFinite(v)) s = v === Infinity ? '> 39,000' : '—';
-    return { v, s, alt: row.alt && Number.isFinite(v) ? `<span class="alt">${C.html(row.alt(v, r))}</span>` : '' };
+    const over = v === Infinity && row.over; // beyond the end of the search, and not without a result
+    if (!Number.isFinite(v)) s = over || '—';
+    return { v, s, alt: row.alt && (over || row.note || Number.isFinite(v)) ? `<span class="alt">${C.html(row.alt(v, r))}</span>` : '' };
   }
 
   // which analysis tab each datasheet group belongs to
@@ -736,7 +757,7 @@ import { createScene } from './scene3d.js?v=20261226i';
       trace = M.plot.map(([lbl, f]) => { const ys = st.map(f), pk = Math.max(...ys.map(Math.abs)) || 1; return { lbl, ys: ys.map((y) => y / pk), pk }; });
       const stab = m.re < 0 ? 'stable' : m.re > 0 ? 'unstable' : 'neutral';
       const eig = m.im > 0 ? `λ = ${m.re.toFixed(3)} ± ${m.im.toFixed(3)}i · T ${m.period.toFixed(m.period < 10 ? 2 : 1)} s · ζ ${m.zeta.toFixed(3)}`
-        : `λ = ${m.re.toFixed(m.re > -0.1 ? 4 : 2)} · ${m.re < 0 ? 'τ ' + m.tau.toFixed(m.tau < 1 ? 3 : 1) + ' s' : 'doubles in ' + m.tDouble.toFixed(0) + ' s'}`;
+        : `λ = ${m.re.toFixed(m.re > -0.1 ? 4 : 2)} · ${m.re < 0 ? 'τ ' + m.tau.toFixed(m.tau < 1 ? 3 : 1) + ' s' : 'doubles in ' + secs(m.tDouble)}`;
       document.getElementById('mp-name').textContent = M.name;
       document.getElementById('mp-eig').textContent = eig + ' · ' + stab;
       document.getElementById('mp-keys').innerHTML = trace.map((tr, i) => `<span class="k${i}">${tr.lbl}</span>`).join('') + '<span class="kn">each trace scaled to its own peak</span>';
@@ -890,6 +911,7 @@ import { createScene } from './scene3d.js?v=20261226i';
         $('sw-figs').innerHTML = outs.map((o, j) => `<figure><figcaption>${C.html(outLabel(o))}</figcaption><svg id="sw-ch${j}" class="chart"></svg></figure>`).join('');
         outs.forEach((o, j) => {
           const pts = xs.map((x, k) => [x, outVal(o, res[k])]);
+          if (!baseResult) baseResult = W.analyse(baseline); // another aircraft was chosen a moment ago
           const yb = o.r.f(baseResult, baseline);
           C.lineChart($('sw-ch' + j), {
             x: { label: inLabel(f) }, y: { label: o.r.u || 'value' },
@@ -963,7 +985,7 @@ import { createScene } from './scene3d.js?v=20261226i';
       ['Take-off mass', 'kg', 1, (r) => r.model.mass],
       ['Clean stall speed', 'KEAS', 1, (r) => r.envSL.vsEAS / KT],
       ['Max climb, sea level', 'ft/min', 0, (r) => r.envSL.rocMax * FPM],
-      ['Service ceiling', 'ft', 0, (r) => r.ceil.service / FT],
+      ['Service ceiling', 'ft', 0, (r) => r.ceil.service / FT, OVER_FT],
       ['Cruise L/D', '', 2, (r) => r.cruise.LD],
       ['Range at cruise', 'nm', 0, (r) => r.range.rangeCruise / 1852],
       ['Take-off over 50 ft', 'ft', 0, (r) => r.field.takeoff.total / FT],
@@ -983,8 +1005,8 @@ import { createScene } from './scene3d.js?v=20261226i';
       const vs = load();
       const cols = [{ name: 'Baseline', r: baseResult }, ...vs.map((v, i) => ({ name: v.name, r: resultOf(v), i, preset: v.preset })), { name: 'Current', r: lastRes }];
       let h = '<thead><tr><th scope="col">Quantity</th>' + cols.map((c) => `<th scope="col" class="num">${esc(c.name)}${c.i != null && c.preset !== presetKey ? `<span class="vp">${esc((PRESETS[c.preset] || {}).name || c.preset).replace(/\s*\(.*$/, '')}</span>` : ''}</th>`).join('') + '</tr></thead><tbody>';
-      VM.forEach(([l, u, d, f]) => {
-        h += `<tr><td>${l}${u ? ` <span class="unit">${u}</span>` : ''}</td>` + cols.map((c) => { let v = NaN; try { v = c.r ? f(c.r) : NaN; } catch (e) { /* n/a */ } return `<td class="num">${Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'}</td>`; }).join('') + '</tr>';
+      VM.forEach(([l, u, d, f, over]) => {
+        h += `<tr><td>${l}${u ? ` <span class="unit">${u}</span>` : ''}</td>` + cols.map((c) => { let v = NaN; try { v = c.r ? f(c.r) : NaN; } catch (e) { /* n/a */ } return `<td class="num">${Number.isFinite(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : (v === Infinity && over) || '—'}</td>`; }).join('') + '</tr>';
       });
       if (vs.length) h += '<tr class="vact"><td></td><td></td>' + vs.map((v, i) => `<td class="num"><button type="button" class="lbtn" data-load="${i}">Load</button> <button type="button" class="lbtn" data-del="${i}" aria-label="Delete ${esc(v.name)}">Delete</button></td>`).join('') + '<td></td></tr>';
       else h += `<tr><td colspan="${cols.length + 1}" class="fine">No saved variants yet. Change the design, name it above and save it to compare.</td></tr>`;
@@ -1246,7 +1268,7 @@ import { createScene } from './scene3d.js?v=20261226i';
       ROWS.forEach((row) => {
         if (row.g) { grp = row.g; return; }
         const b = cellVal(row, rb, baseline), c = cellVal(row, r, current);
-        const num = (x) => (row.txt ? row.txt(x) : Number.isFinite(x) ? x.toFixed(row.d) : '');
+        const num = (x) => (row.txt ? row.txt(x) : Number.isFinite(x) ? x.toFixed(row.d) : (x === Infinity && row.over) || '');
         lines.push([grp, row.l, row.u || '', num(b.v), num(c.v), !row.txt && Number.isFinite(b.v) && Number.isFinite(c.v) ? (c.v - b.v).toFixed(row.d) : '']);
       });
       download(`wingwright-datasheet-${slug()}-${stamp()}.csv`, '\ufeff' + lines.map((l) => l.map(q).join(',')).join('\r\n'), 'text/csv');
@@ -1307,7 +1329,7 @@ import { createScene } from './scene3d.js?v=20261226i';
       C.flush();
       const p = PRESETS[presetKey], mods = diff(current, baseline), nm = Object.keys(mods).length;
       let img = ''; try { img = scene ? scene.renderer.domElement.toDataURL('image/png') : ''; } catch (e) { img = ''; }
-      const kp = KPIS.map(([k, f, u, d]) => { const v = f(r), vb = f(rb); const s2 = (x) => (Number.isFinite(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+      const kp = KPIS.map(([k, f, u, d]) => { const v = f(r), vb = f(rb); const s2 = (x) => (Number.isFinite(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : x === Infinity ? OVER_FT : '—');
         return `<tr><td>${k}</td><td class="n">${s2(vb)}</td><td class="n"><b>${s2(v)}</b></td><td class="n">${Number.isFinite(v - vb) && Math.abs(v - vb) >= Math.pow(10, -d) / 2 ? (v > vb ? '+' : '−') + Math.abs(v - vb).toFixed(d) : '·'}</td><td>${u}</td></tr>`; }).join('');
       const modRows = nm ? Object.keys(mods).map((k) => { const f = fieldByK[k]; return `<tr><td>${C.html(f.label)}</td><td>${f.unit || ''}</td><td class="n">${display(f, baseline[k])}</td><td class="n"><b>${display(f, current[k])}</b></td></tr>`; }).join('')
         : '<tr><td colspan="4">None: the design equals the baseline.</td></tr>';

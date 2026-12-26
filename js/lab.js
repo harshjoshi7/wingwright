@@ -4,10 +4,10 @@
  * This file holds what they share: switching, charts, the airfoil network. The numbers come from airfoil.js, lattice.js,
  * structure.js, fuselage.js and analysis.js.
  */
-import { createFoil } from './lab-foil.js?v=20261226i';
-import { createAir } from './lab-air.js?v=20261226i';
-import { createWing } from './lab-wing.js?v=20261226i';
-import { createBody } from './lab-body.js?v=20261226i';
+import { createFoil } from './lab-foil.js?v=20261226j';
+import { createAir } from './lab-air.js?v=20261226j';
+import { createWing } from './lab-wing.js?v=20261226j';
+import { createBody } from './lab-body.js?v=20261226j';
 
 const App = window.WWApp, $ = (id) => document.getElementById(id);
 const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '').replace('-', '−') : 'none');
@@ -25,7 +25,7 @@ function perFrame() { let job = null, raf = 0; return (f) => { job = f; if (f &&
 /** Round tick marks, about n of them. */
 function ticks(a, b, n) {
   const raw = (b - a) / n, p = Math.pow(10, Math.floor(Math.log10(raw))), s = [1, 2, 2.5, 5, 10].map((m) => m * p).find((v) => v >= raw), out = [];
-  for (let v = Math.ceil(a / s - 1e-9) * s; v <= b + 1e-9 * s; v += s) out.push(Math.abs(v) < 1e-9 * s ? 0 : v); return out;
+  for (let v = Math.ceil(a / s - 1e-9) * s, i = 0; v <= b + 1e-9 * s && i < 4 * n; v += s, i++) out.push(Math.abs(v) < 1e-9 * s ? 0 : v); return out;
 }
 
 /**

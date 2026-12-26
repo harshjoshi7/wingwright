@@ -38,6 +38,10 @@ for (const job of J.JOBS) {
   const near = -induced(sh, 1.0, 0, 0).w, far = -induced(sh, 1.0, 0, 60).w;
   ok('downwash at the wing', Math.abs(near / want - 1) < 0.15, `${near.toFixed(4)} against ${want.toFixed(4)}`);
   ok('downwash far behind is twice as large', Math.abs(far / near - 2) < 0.1, (far / near).toFixed(3));
+  // the free build lets any aircraft that leaves the ground try a take-off
+  const weak = Object.assign({}, P.trainer4, { powerSL: 60000, massFront: 300 }), tw = W.analyse(weak).field.takeoff, tn = W.analyse(P.trainer4).field.takeoff;
+  ok('free build: runway for the stock aircraft', J.freeStrip(tn) >= tn.total && J.freeStrip(tn) < tn.total + 101, `${J.freeStrip(tn)} m`);
+  ok('free build: an engine too weak to climb still gets a runway with an end', tw.possible && tw.total === Infinity && J.freeStrip(tw) > tw.groundRoll && J.freeStrip(tw) <= 4000, `${J.freeStrip(tw)} m`);
   ok('upwash outside the tip', induced(sh, 9.5, 0, 10).w > 0);
   ok('air is faster above the wing than below', induced(sh, 2, 0.3, 0).u > 0 && induced(sh, 2, -0.3, 0).u < 0);
   ok('smoke above the wing drifts inwards', induced(sh, 7.5, 0.5, 10).v < 0 && induced(sh, 7.5, -0.5, 10).v > 0);

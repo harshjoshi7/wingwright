@@ -111,12 +111,21 @@
     return out.sort((a, b) => a.extra - b.extra);
   }
 
-  const sample = (pts, out) => {
+  /** Points every 4 px along a line, but only where it runs through the plot: a curve that shoots out of it can be endlessly long. */
+  const sample = (pts, out, box) => {
     for (let i = 1; i < pts.length; i++) {
       const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 4));
-      for (let k = 0; k <= n; k++) out.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+      let a = 0, b = 1; // the part of the line inside the box, from 0 to 1
+      for (const [p, q, lo, hi] of [[x0, x1, box.x - 8, box.x + box.w + 8], [y0, y1, box.y - 8, box.y + box.h + 8]]) {
+        if (p === q) { if (p < lo || p > hi) b = -1; continue; }
+        const s = (lo - p) / (q - p), e = (hi - p) / (q - p);
+        a = Math.max(a, Math.min(s, e)); b = Math.min(b, Math.max(s, e));
+      }
+      for (let k = Math.ceil(a * n); k <= b * n; k++) out.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
     }
   };
+  /** Keeps a position within what a drawing can hold; a million px is far outside any plot. */
+  const held = (v) => Math.max(-1e6, Math.min(1e6, v));
   const ok = (p) => Number.isFinite(p[0]) && Number.isFinite(p[1]);
 
   // ---------------------------------------------------------------- drawing
@@ -148,8 +157,8 @@
     const m = { l: Math.ceil(Math.max(...ytext.map((t) => width(t)))) + 10, r: 18, t: (keys.length ? ky + CH + 8 : 0) + CH + 10, b: 2 * CH + 17 };
     const pw = W - m.l - m.r, H = m.t + H0 + m.b;
     const xd = niceDomain(cfg.x.min ?? Math.min(...xs), cfg.x.max ?? Math.max(...xs), Math.max(3, Math.min(9, Math.floor(pw / 62))));
-    const px = (x) => m.l + (x - xd.min) / (xd.max - xd.min) * pw;
-    const py = (y) => m.t + H0 - (y - yd.min) / (yd.max - yd.min) * H0;
+    const px = (x) => held(m.l + (x - xd.min) / (xd.max - xd.min) * pw);
+    const py = (y) => held(m.t + H0 - (y - yd.min) / (yd.max - yd.min) * H0);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
 
     const lg = el('g', { class: 'key' }, svg);
@@ -175,14 +184,14 @@
     const clip = 'c' + Math.random().toString(36).slice(2, 8), cp = el('clipPath', { id: clip }, svg);
     el('rect', { x: m.l, y: m.t, width: pw, height: H0 }, cp);
     const plot = el('g', { 'clip-path': `url(#${clip})` }, svg), over = el('g', { class: 'labels' }, svg);
-    const ink = [], dots = [], inX = (x) => x >= m.l - 1 && x <= W - m.r + 1, inY = (y) => y >= m.t - 1 && y <= m.t + H0 + 1;
+    const box = { x: m.l, y: m.t, w: pw, h: H0 }, ink = [], dots = [], inX = (x) => x >= m.l - 1 && x <= W - m.r + 1, inY = (y) => y >= m.t - 1 && y <= m.t + H0 + 1;
 
-    (cfg.hlines || []).forEach((h) => { el('line', { x1: m.l, x2: W - m.r, y1: py(h.y), y2: py(h.y), class: 'ref ' + (h.cls || '') }, plot); sample([[m.l, py(h.y)], [W - m.r, py(h.y)]], ink); });
-    (cfg.vlines || []).forEach((v) => { el('line', { x1: px(v.x), x2: px(v.x), y1: m.t, y2: m.t + H0, class: 'ref ' + (v.cls || '') }, plot); sample([[px(v.x), m.t], [px(v.x), m.t + H0]], ink); });
+    (cfg.hlines || []).forEach((h) => { el('line', { x1: m.l, x2: W - m.r, y1: py(h.y), y2: py(h.y), class: 'ref ' + (h.cls || '') }, plot); sample([[m.l, py(h.y)], [W - m.r, py(h.y)]], ink, box); });
+    (cfg.vlines || []).forEach((v) => { el('line', { x1: px(v.x), x2: px(v.x), y1: m.t, y2: m.t + H0, class: 'ref ' + (v.cls || '') }, plot); sample([[px(v.x), m.t], [px(v.x), m.t + H0]], ink, box); });
     series.forEach((s) => {
       s.px = s.pts.map((p) => [px(p[0]), py(p[1])]);
       el('path', { d: s.px.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' '), class: 'series ' + (s.cls || '') }, plot);
-      sample(s.px, ink);
+      sample(s.px, ink, box);
     });
     const marks = (cfg.marks || []).filter((k) => ok([k.x, k.y])).map((k) => ({ ...k, px: px(k.x), py: py(k.y) }));
     marks.forEach((k) => {
@@ -190,7 +199,7 @@
     });
 
     // labels last, the ones tied to a point first
-    const seat = placer({ x: m.l, y: m.t, w: pw, h: H0 }, ink, dots);
+    const seat = placer(box, ink, dots);
     const write = (s, r, cls) => text(s, { x: r.x, y: r.y + 12.5, class: 'note ' + (cls || '') }, over);
     marks.filter((k) => k.label && inX(k.px) && inY(k.py)).forEach((k) => {
       const w = width(k.label), r = seat.put(w, CH, around(k.px, k.py, w, CH, k.anchor));

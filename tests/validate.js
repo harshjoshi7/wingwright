@@ -379,6 +379,13 @@ check('Propulsion', 'Gagg-Ferrar lapse at sea level = 1', W.pistonLapse(1), 1, 1
   check('Dynamics', 'Dutch roll history: dpsi/dt = r', (b1.psi - bm.psi) / (2 * dt), b0.r, 1e-6);
   check('Dynamics', 'Dutch roll history: dy/dt = u0 (psi + beta)', (b1.y - bm.y) / (2 * dt), u0 * (b0.psi + b0.beta), 1e-6);
   check('Dynamics', 'Dutch roll amplitude after one period = exp(sigma T)', Hd(d.dr.period).beta / Hd(0).beta, Math.exp(d.dr.re * d.dr.period), 1e-9);
+  // a tail-heavy aircraft has an eigenvalue above zero: one of the two listed pitch modes must be that one, and miss Level 1
+  for (const xEmpty of [3, 3.2, 3.4]) {
+    const y = W.analyse(Object.assign({}, PRESETS.trainer4, { xEmpty })).dyn, worst = Math.max(...y.lonEig.map((l) => l.re));
+    const key = y.sp.re > y.ph.re ? 'sp' : 'ph';
+    check('Dynamics', `empty CG at ${xEmpty} m: the unstable eigenvalue is a listed mode`, y[key].re, worst, 1e-12);
+    truthy('Dynamics', `empty CG at ${xEmpty} m: and that mode misses Level 1`, !y.fq[key]);
+  }
 })();
 
 // ------------------------------------------------------------ 15. Payload-range

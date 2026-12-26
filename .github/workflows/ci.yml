@@ -24,6 +24,8 @@ jobs:
         run: node tests/missions.js
       - name: Wing sections and flow around them
         run: node tests/airfoil.js && node tests/flow2d.js
+      - name: Bench charts with endless curves
+        run: node tests/charts.js
       - name: Air loads on the whole aircraft
         run: node tests/lattice.js && node tests/body.js
       - name: Pressure, speed and temperature of the air at any height

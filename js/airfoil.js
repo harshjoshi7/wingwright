@@ -42,6 +42,23 @@
     return m;
   }
 
+  /**
+   * The section with its thickness ('t') or camber ('c') scaled to v chords. The open trailing edge keeps its height and a
+   * section without camber starts from the mean line of a 4412, so the first try lands near v and the next ones on it.
+   */
+  function scaled(k, what, v) {
+    const out = Array.from(k);
+    for (let pass = 0; pass < 6; pass++) {
+      const m = measure(out); if (Math.abs(m[what] - v) < 2e-6) break;
+      const th = [], ca = []; for (let i = 0; i < 8; i++) { th.push((out[i] - out[8 + i]) / 2); ca.push((out[i] + out[8 + i]) / 2); }
+      if (what === 't') { const f = v / m.t; for (let i = 0; i < 8; i++) th[i] *= f; }
+      else if (Math.abs(m.c) > (pass ? 1e-5 : 0.002)) { const f = v / m.c; for (let i = 0; i < 8; i++) ca[i] *= f; out[16] *= f; }
+      else { const s = naca('4412'); for (let i = 0; i < 8; i++) ca[i] = (s[i] + s[8 + i]) / 2 * v / 0.04; }
+      for (let i = 0; i < 8; i++) { out[i] = ca[i] + th[i]; out[8 + i] = ca[i] - th[i]; }
+    }
+    return out;
+  }
+
   /** Points of a NACA 4-digit airfoil (open trailing edge, thickness normal to the mean line). */
   function nacaPoints(code, n) {
     const m = +code[0] / 100, p = +code[1] / 10 || 0.5, t = +code.slice(2) / 100, up = [], lo = [];
@@ -184,7 +201,7 @@
     return { clmax: pts[im].cl, aStall: pts[im].alpha, a0: slope / D2R, alphaL0, cm0: near.cm, cdmin: cdmin.cd, clCdmin: cdmin.cl, ldmax: ld.cl / ld.cd, clLdmax: ld.cl, aLdmax: ld.alpha };
   }
 
-  const API = { surface, coords, measure, naca, nacaPoints, normalise, fit, parseDat, unpack, evaluate, polar, summary, BL_X, CLMAX_FACTOR };
+  const API = { surface, coords, measure, scaled, naca, nacaPoints, normalise, fit, parseDat, unpack, evaluate, polar, summary, BL_X, CLMAX_FACTOR };
   root.WWAirfoil = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -3,7 +3,7 @@
  * section on the aircraft and put it on the wing. Forces and boundary layer from airfoil.js, smoke lines from flow2d.js,
  * pressure, speed and temperature of the air at the chosen height from field.js.
  */
-import * as Ink from './contour.js?v=20261226i';
+import * as Ink from './contour.js?v=20261226j';
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, NU = 1.4607e-5, H_TOP = 8000;      // NU: kinematic viscosity at sea level
 
 export function createFoil(ctx) {
@@ -234,12 +234,7 @@ export function createFoil(ctx) {
   function load(w, n) { k = w.slice(); name = n; hover = drag = null; run('end'); document.querySelectorAll('#foil-lib [data-foil]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.foil === ((LIB.find((f) => f.name === n) || {}).id || ''))); }
   const edited = () => { if (!/, reshaped$/.test(name)) name = `${name.slice(0, 29)}, reshaped`; document.querySelectorAll('#foil-lib [aria-pressed=true]').forEach((b) => b.setAttribute('aria-pressed', 'false')); };
   /** Scales thickness or camber to a value in per cent of the chord. */
-  function scaleTo(what, v) {
-    const m = AF.measure(k), th = [], ca = []; for (let i = 0; i < 8; i++) { th.push((k[i] - k[8 + i]) / 2); ca.push((k[i] + k[8 + i]) / 2); } let le = k[16];
-    if (what === 't') { const f = v / 100 / m.t; for (let i = 0; i < 8; i++) th[i] *= f; }
-    else if (Math.abs(m.c) > 0.002) { const f = v / 100 / m.c; for (let i = 0; i < 8; i++) ca[i] *= f; le *= f; } else { const s = AF.naca('4412'); for (let i = 0; i < 8; i++) ca[i] = (s[i] + s[8 + i]) / 2 * v / 4; }
-    for (let i = 0; i < 8; i++) { k[i] = ca[i] + th[i]; k[8 + i] = ca[i] - th[i]; } k[16] = le;
-  }
+  const scaleTo = (what, v) => { k = AF.scaled(k, what, v / 100); };
   /** Moves the surface at x to height y with the smallest change of the weights that act there. */
   function pull(side, x, y) {
     const o = side > 0 ? 0 : 8, B = [1, 7, 21, 35, 35, 21, 7, 1], C = Math.sqrt(x) * (1 - x), phi = B.map((b, i) => C * b * Math.pow(x, i) * Math.pow(1 - x, 7 - i)), e = Math.max(-0.02, Math.min(0.02, y - AF.surface(k, x, side))), s = phi.reduce((a, p) => a + p ** 4, 0), n = k.slice();
