@@ -301,6 +301,7 @@ def shapes(p, found):
     for i, (_, area, t, kind, e, dist) in enumerate(found):
         if len(boxes) >= 7 * 40000: break
         fit = wings(e) if area < 1500 or len(e) < 6 else None
+        near = plan[i].buffer(.6) if kind == 0 else None; row = 8 * (kind == 0 and any(q != i and found[q][2] > t - 3 and near.intersection(plan[q]).area > 1.8 for q in tree.query(near)))    # 8: stands wall to wall with a neighbour
         for k in ((1, .95, .9, .84) if area < 450 else (1,)):      # a house may be drawn a little smaller to keep clear of its neighbour
             if not fit: break
             u = shapely.union_all([shapely.Polygon([(x + math.cos(a) * j * w * k / 2 - math.sin(a) * i2 * d * k / 2, y + math.sin(a) * j * w * k / 2 + math.cos(a) * i2 * d * k / 2) for j, i2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))]) for x, y, w, d, a in fit])
@@ -312,7 +313,7 @@ def shapes(p, found):
                         c, s = math.cos(a), math.sin(a); dx, dy = x0 - x, y0 - y; u0, v0 = c * dx + s * dy, c * dy - s * dx
                         if w >= d and abs(abs(u0) - (w + w0) / 2) < .6: r = w0 / 2 if w0 < d0 else 0; x += math.copysign(r / 2, u0) * c; y += math.copysign(r / 2, u0) * s; w += r
                         elif d > w and abs(abs(v0) - (d + d0) / 2) < .6: r = d0 / 2 if d0 < w0 else 0; x -= math.copysign(r / 2, v0) * s; y += math.copysign(r / 2, v0) * c; d += r
-                    boxes += [round(x * 2), round(y * 2), round(w * k * 10), round(d * k * 10), round(math.remainder(a, math.pi) * 1e4), round(t * 10), kind + 4 * (n > 0)]    # 4: belongs to the box before it
+                    boxes += [round(x * 2), round(y * 2), round(w * k * 10), round(d * k * 10), round(math.remainder(a, math.pi) * 1e4), round(t * 10), kind + row + 4 * (n > 0)]    # 4: belongs to the box before it
                 break
         else: fit = None
         if fit: continue
@@ -321,7 +322,7 @@ def shapes(p, found):
             z = np.round(z * 2).astype(int); z = z[np.any(z != np.roll(z, 1, 0), 1)]
             if len(z) >= 3 and shapely.Polygon(z).is_valid: break
         else: continue
-        polys += [len(z), int(t * 10), kind] + z.ravel().tolist()
+        polys += [len(z), int(t * 10), kind + row] + z.ravel().tolist()
     return boxes, polys
 
 

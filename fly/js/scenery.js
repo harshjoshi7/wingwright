@@ -38,7 +38,7 @@ export class Scenery {
   wallMaterial(instanced) {
     const shape = instanced ? {
       head: "attribute float part; attribute vec4 iPos, iDim; attribute vec3 iWall, iRoof; varying vec4 vW;",
-      main: `float c = cos(iPos.w), s = sin(iPos.w), pitch = fract(iDim.w), rise = pitch > .3 ? min(iDim.y * .42, 5.) : 0., wall = iDim.z - rise * .6;
+      main: `float c = cos(iPos.w), s = sin(iPos.w), pitch = fract(iDim.w), row = step(.6, pitch), rise = pitch > .3 ? min(iDim.y * .42, 5.) * (1. - .3 * row) : 0., wall = iDim.z - rise * .6 * (1. - row);
         vec3 q = vec3(position.x * iDim.x, position.y < 0. ? -4. : position.y > 1.5 ? wall + rise : position.y * wall, position.z * iDim.y);
         vec3 m = part > .5 && part < 1.5 ? normalize(vec3(0., iDim.y * .5, normal.z * rise)) : normal;
         pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z); nor = vec3(c * m.x - s * m.z, m.y, s * m.x + c * m.z);
@@ -61,7 +61,7 @@ export class Scenery {
     const n = Math.min(v.length / 7, this.q.buildings), P = new Float32Array(4 * n), D = new Float32Array(4 * n), W = new Float32Array(3 * n), R = new Float32Array(3 * n), pal = this.colours(), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       const { E, N, mE, mN, w, d, turn, h, kind, pitched } = small(v, 7 * i, this.look.pitched), r = hash(mE, mN), r2 = hash(mN, mE);
-      P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + (pitched ? 0.5 : 0)], 4 * i);
+      P.set([E, this.put(N, E), -N, -turn], 4 * i); D.set([w, d, h, kind + [0, 0.5, 0.75][pitched]], 4 * i);
       const house = kind < 2; c.copy((house ? pal.walls : pal.big)[Math.floor(r * 5)]).multiplyScalar(0.88 + 0.2 * r2); W.set([c.r, c.g, c.b], 3 * i);
       c.copy((house && D[4 * i + 3] % 1 ? pal.roofs : pal.flat)[Math.floor(r2 * 4)]).multiplyScalar(0.85 + 0.3 * r); R.set([c.r, c.g, c.b], 3 * i);
     }
@@ -83,12 +83,12 @@ export class Scenery {
   outlines(v) {                                                                                    // buildings with their true outline, in squares of 1.5 km like the others
     const squares = new Map(), pal = this.colours(), paint = this.wallMaterial(false); paint[0].side = THREE.DoubleSide; let left = this.q.corners ?? Infinity;
     for (let o = 0; o < v.length && left > 0;) {
-      const n = v[o], h = v[o + 1] / 10, type = v[o + 2], kind = Math.max(1, type), pts = []; o += 3; left -= n; let cN = 0, cE = 0;
+      const n = v[o], h = v[o + 1] / 10, type = v[o + 2] & 3, row = v[o + 2] & 8, kind = Math.max(1, type), pts = []; o += 3; left -= n; let cN = 0, cE = 0;
       for (let k = 0; k < n; k++, o += 2) { pts.push(new THREE.Vector2(v[o] / 2, v[o + 1] / 2)); cE += v[o] / 2 / n; cN += v[o + 1] / 2 / n; }
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();                                        // east, north: counter-clockwise
       const key = `${Math.floor(cE / 1500)},${Math.floor(cN / 1500)}`; let q = squares.get(key); if (!q) squares.set(key, q = { pos: [], nor: [], col: [], wall: [], idx: [] }); const { pos, nor, col, wall, idx } = q;
       let reach = Infinity, round = true; for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n], c = pts[(k + 2) % n]; reach = Math.min(reach, ((b.x - a.x) * (cN - a.y) - (b.y - a.y) * (cE - a.x)) / Math.max(a.distanceTo(b), 0.1)); if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) < -0.3 * b.distanceTo(c)) round = false; }
-      const sloped = type < 1 && round && reach > 2 && reach < 9 && hash(cN, cE) < this.look.pitched, rise = sloped ? Math.min(4, reach * 0.55) : 0, top = h - rise * 0.6, y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = (sloped ? pal.roofs : pal.flat)[Math.floor(hash(cN, r) * 4)]; let along = 0;
+      const sloped = type < 1 && round && reach > 2 && reach < 9 && hash(cN, cE) < this.look.pitched, rise = sloped ? Math.min(4, reach * 0.55) * (row ? 0.7 : 1) : 0, top = row ? h : h - rise * 0.6, y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = (sloped ? pal.roofs : pal.flat)[Math.floor(hash(cN, r) * 4)]; let along = 0;
       for (let k = 0; k < n; k++) {
         const a = pts[k], b = pts[(k + 1) % n], l = a.distanceTo(b), base = pos.length / 3, nx = (b.y - a.y) / l, nN = -(b.x - a.x) / l; if (l < 0.1) continue;
         for (const [p, u, yy] of [[a, along, -8], [b, along + l, -8], [b, along + l, top], [a, along, top]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); }

@@ -2,8 +2,8 @@
 // Positions are those of the drawn scenery (scenery.js), so what you see is what you hit. No three.js here: the
 // headless flight tests use the same file.
 const CELL = 64, key = (i, j) => (i + 32768) * 65536 + j + 32768, sq = v => v * v;
-/** Shape of a small building: [walls, roof rise] for its depth, height and type (scenery.js draws the same). */
-export const roof = (d, h, pitched) => { const rise = pitched ? Math.min(d * 0.42, 5) : 0; return [h - rise * 0.6, rise]; };
+/** Shape of a small building: [walls, roof rise] for its depth, height and type (scenery.js draws the same). A house wall to wall with its neighbours (pitched = 2) has its eaves level with their roofs. */
+export const roof = (d, h, pitched) => { const row = pitched > 1, rise = pitched ? Math.min(d * 0.42, 5) * (row ? 0.7 : 1) : 0; return [row ? h : h - rise * 0.6, rise]; };
 
 /** How high a building is over a point [north, east]; 0 beside it. */
 function tall(o, N, E) {
@@ -65,10 +65,10 @@ export function readBuildings(obstacles, buffer, most, pitched, corners = Infini
   for (let i = 0, o = 7 * boxes + polys; i < stands; i++, o += 3) obstacles.airliner(v[o] / 2, v[o + 1] / 2, v[o + 2] / 1e4);
 }
 export const hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
-/** One small building of the file, or one wing of it: a wing (4 added to its kind) follows its main part and has the same height, colours and sort of roof. The ridge runs along the longer side. */
+/** One small building of the file, or one wing of it: a wing (4 added to its kind) follows its main part and has the same height, colours and sort of roof; 8 added: wall to wall with a neighbour. The ridge runs along the longer side. */
 export function small(v, o, pitched) {
-  let m = o; while (v[m + 6] > 3) m -= 7;
-  const E = v[o] / 2, N = v[o + 1] / 2, mE = v[m] / 2, mN = v[m + 1] / 2, kind = v[m + 6]; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4;
+  let m = o; while (v[m + 6] & 4) m -= 7;
+  const E = v[o] / 2, N = v[o + 1] / 2, mE = v[m] / 2, mN = v[m + 1] / 2, kind = v[m + 6] & 3; let w = v[o + 2] / 10, d = v[o + 3] / 10, turn = v[o + 4] / 1e4;
   if (d > w) { [w, d] = [d, w]; turn += Math.PI / 2; }
-  return { E, N, mE, mN, w, d, turn, h: v[o + 5] / 10, kind, pitched: kind === 0 && Math.min(v[m + 2], v[m + 3]) < 160 && Math.max(v[m + 2], v[m + 3]) < 450 && d < 16 && hash(mN, mE) < pitched };
+  return { E, N, mE, mN, w, d, turn, h: v[o + 5] / 10, kind, pitched: kind === 0 && Math.min(v[m + 2], v[m + 3]) < 160 && Math.max(v[m + 2], v[m + 3]) < 450 && d < 16 && hash(mN, mE) < pitched ? (v[m + 6] & 8 ? 2 : 1) : 0 };
 }
