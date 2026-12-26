@@ -22,6 +22,8 @@ import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
 import { Wreck } from "./wreck.js";
 import { phoneScreen } from "./phone.js";
+import { Graphics } from "./graphics.js";
+import { shaded } from "./shade.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const $ = id => document.getElementById(id);
@@ -42,15 +44,13 @@ const AP_SPD = design ? [Math.ceil(1.1 * design.predict.vsEAS / KT), Math.min(de
 const mine = HANGAR.find(a => a.key === (ready ? design?.model : null)) || (design ? null : HANGAR.at(-1)), glider = design?.kind === "glider";     // the one being flown, if it is a ready one
 
 // ------------------------------------------------------------------ renderer and scene
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, powerPreference: "high-performance" }); }
+let renderer, gfx = null;
+try { gfx = new Graphics(matchMedia("(pointer: coarse)").matches); renderer = gfx.renderer; }                                    // quality levels, shadows, sharpness: graphics.js
 catch {                                    // no WebGL: fly on the instruments, with a note where the scenery would be
   renderer = { domElement: document.createElement("div"), getPixelRatio: () => 1, setPixelRatio() {}, setSize() {}, render() {} };
   $("no3d").hidden = false;
 }
-const weak = matchMedia("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) < 4 || renderer.capabilities?.maxTextureSize < 4096;           // phones and small computers: fewer trees and houses, smaller pictures
-const quality = weak ? { small: true, buildings: 9000, trees: 9000, reach: 0.55 } : { small: false, buildings: 34000, trees: 26000, reach: 1 };
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const quality = gfx?.quality ?? { small: true, buildings: 0, trees: 0, reach: 0.5, aniso: 1, photoZ: 0, photos: 0 };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 $("view").appendChild(renderer.domElement);
@@ -58,7 +58,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
-const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane);
+const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
 const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
@@ -84,7 +84,7 @@ function layout() {
   if (phone.on) { const [top, low] = phone.room(); hud.low = low; lift = (low - top) / 2; if (menu.on && innerWidth > innerHeight) aside = -0.21 * innerWidth; }      // held sideways, the menu stands left of the aircraft
   hud.ow = view.w = $("out").clientWidth; hud.oh = view.h = $("out").clientHeight; view.board = innerHeight + innerWidth * 1e4;
   hud.side = $("keys").offsetWidth ? $("keys").offsetWidth + 24 : 0; hud.resize();
-  renderer.setSize(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
+  (gfx ?? renderer).resize?.(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
   camera.setViewOffset(view.w, view.h, aside, lift, view.w, view.h);                     // the middle of the view sits above the instruments
 }
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
@@ -110,7 +110,7 @@ function setAirport(i) {
   S.place = AIRPORTS[i];
   const mid = { lat: (S.place.le.lat + S.place.he.lat) / 2, lon: (S.place.le.lon + S.place.he.lon) / 2 };
   S.frame = new GeoFrame(mid.lat, mid.lon);
-  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality.small); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null; S.obstacles = S.town.obstacles; S.water = (N, E) => S.strip.core(N, E) === null && S.land.water(N, E);
+  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null; S.obstacles = S.town.obstacles; S.water = (N, E) => S.strip.core(N, E) === null && S.land.water(N, E);
   $("end").innerHTML = `<option value="0">Runway ${S.place.le.id}</option><option value="1">Runway ${S.place.he.id}</option>`;
   $("end").value = String(S.end);
   $("apnote").textContent = `${S.place.name}: ${S.place.note}. Runway ${S.place.le.id}/${S.place.he.id}, ${Math.round(S.strip.L)} m x ${Math.round(S.strip.W)} m, elevation ${Math.round(S.strip.hA)} m.`;
@@ -198,6 +198,13 @@ function weather(set) {
 }
 function turnWind() { if (S.off !== null && S.strip) $("wdir").value = ((Math.round((S.course() / D2R + S.off) / 5) * 5) % 360 + 360) % 360; }
 airs.forEach(b => { b.onclick = () => { freeFlight(); weather(b.dataset.air); }; });
+// picture quality: a level, or automatic
+function drawGraphics() {
+  const b = [...document.querySelectorAll("[data-graphics]")]; if (!gfx) return b.forEach(e => { e.disabled = true; }); pressed(b, b.find(e => e.dataset.graphics === (gfx.auto ? "" : gfx.level)));
+  $("graphicsNote").textContent = `${gfx.auto ? `Automatic, now ${gfx.level}` : `${gfx.level[0].toUpperCase()}${gfx.level.slice(1)}`}: ${Math.round(view.w * gfx.ratio)} x ${Math.round(view.h * gfx.ratio)} pixels${gfx.fps ? `, ${gfx.fps} pictures a second` : ""}. The sharpness follows what your device can keep up with.`;
+}
+document.querySelectorAll("[data-graphics]").forEach(b => { b.onclick = () => { gfx?.choose(b.dataset.graphics || null); drawGraphics(); }; });
+if (gfx) gfx.changed = () => { S.land?.renew(); if (S.town) { S.town.ring = S.town.at = null; } };
 document.querySelectorAll("[data-cam]").forEach(b => b.onclick = () => setCam(b.dataset.cam));
 $("btnHelp").onclick = () => $("help").classList.toggle("open");
 $("help").onclick = () => $("help").classList.remove("open");
@@ -573,19 +580,6 @@ function showCounters({ a, nz, agl }) {
   for (const [id, text] of [["btnAirbrake", S.airbrakeOut ? "Speed brake out" : "Speed brake in"], ["btnCam", `View: ${{ cockpit: "cockpit", chase: "behind", tower: "tower", orbit: "orbit" }[S.cam]}`], ["btnPause", S.paused ? "Continue" : "Pause"], ["apAP", S.apOn ? "Autopilot on" : "Autopilot off"]]) if (!hud.touch && $(id).textContent !== text) $(id).textContent = text;
   $("yoke").firstChild.style.transform = `translate(${input.stick[0] * 11}px, ${input.stick[1] * 11}px)`;
 }
-// A computer that cannot keep up draws fewer pixels first, then fewer trees. Every 2 s the average frame is looked at.
-// Down to 1.25 pixels per point it aims for 55 pictures a second, below that sharpness counts more and 38 are enough. A step that gains nothing is taken back.
-const pace = { sum: 0, n: 0, steps: [1.5, 1.25, 1, 0.75], was: 0, sharp: 0, slow: 0 };
-function tune(dt) {
-  if (document.hidden || dt > 1 || !opened) { pace.sum = pace.n = 0; return; }        // out of sight, or loading: says nothing about the computer
-  pace.sum += dt; if (++pace.n < 8 || pace.sum < 2) return;
-  const each = pace.sum / pace.n, ratio = renderer.getPixelRatio(); pace.sum = pace.n = 0;
-  if (pace.was && each > pace.was * 0.96 && each < 1 / 38) { renderer.setPixelRatio(pace.sharp); layout(); pace.was = 0; pace.steps = pace.steps.filter(q => q < 1.25); return; }
-  pace.was = 0; if (each < 1 / (ratio > 1.25 && pace.steps.some(q => q >= 1.25) ? 55 : 38)) { pace.slow = 0; return; }
-  if (++pace.slow < 2) return; pace.slow = 0;      // one slow spell can be the scenery still loading
-  while (pace.steps.length && pace.steps[0] >= ratio) pace.steps.shift();
-  if (pace.steps.length) { pace.was = each; pace.sharp = ratio; renderer.setPixelRatio(pace.steps.shift()); layout(); } else if (quality.reach > 0.3) { quality.reach *= 0.7; S.town.ring = S.town.at = null; }
-}
 function frame(now) {
   requestAnimationFrame(frame);
   const since = (now - last) / 1000, dtReal = Math.min(0.1, since); last = now; phone.before();
@@ -635,7 +629,7 @@ function frame(now) {
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
   if (S.debris && !S.paused) { const d = S.debris, m = d.mesh; d.v.y -= 9.8 * dtReal; d.v.multiplyScalar(1 - 0.35 * dtReal); m.position.addScaledVector(d.v, dtReal); m.rotation.x += d.spin.x * dtReal; m.rotation.y += d.spin.y * dtReal; m.rotation.z += d.spin.z * dtReal; if (m.position.y < displayGround(-m.position.z, m.position.x)) d.v.set(0, 0, 0), d.spin.set(0, 0, 0); }
-  if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, renderer.domElement.height, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
+  if (wreck.on && !S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } }
   if (model) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
@@ -644,25 +638,25 @@ function frame(now) {
   const sh = Math.max(0, -S.x[2] - gh);
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
-  shadow.visible = plane.visible; shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
+  shadow.visible = plane.visible && !gfx?.shade.size; shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
   sky.follow(plane.position);
   lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = plane.visible && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
-  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, renderer.domElement.height / Math.tan(camera.fov * D2R / 2) / 2);
+  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) menuCamera(dtReal); else updateCamera(dtReal);
   tileTimer += dtReal;
   if (tileTimer > 0.15 || !S.land.fine) {
     tileTimer = 0;
     const cN = -camera.position.z, cE = camera.position.x;
-    S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)));
+    S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)), camera);
     const ts = S.land.stats; $("tiles").textContent = S.land.problem ?? (S.land.hMid ? `${ts.loaded} ground tiles${ts.photos ? `, ${ts.photos} with satellite photos` : ""}` : "Loading the scenery");
-    $("tiles").classList.toggle("warn", !!S.land.problem); $("esri").hidden = !ts.photos;
+    $("tiles").classList.toggle("warn", !!S.land.problem); $("esri").hidden = !ts.photos; if (ts.photos && $("esri").dataset.of !== S.place.icao) { $("esri").dataset.of = S.place.icao; $("esri").innerHTML = `. ${S.land.source.credit}`; }
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
-  renderer.render(scene, camera); curtain(); tune(since);
+  S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
   if (hud.touch) drawTouch(); else drawKeys();
-  if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
+  if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; if (!$("panel").classList.contains("collapsed")) drawGraphics(); showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
   // HUD
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;
   const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
@@ -762,4 +756,4 @@ function curtain() {
 }
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks
+window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap;   // for automated checks

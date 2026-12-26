@@ -1,7 +1,7 @@
 // What stands on the ground: buildings, trees, parked airliners and windsocks. Positions come with the airport
 // (scenery/<airport>/, made by tools/build_scenery.py); trees grow where the land-cover map says forest or town.
 import * as THREE from "three";
-import { surface } from "./sky.js";
+import { surface, outline } from "./sky.js";
 import { unzip, NEAR, MID } from "./terrain.js";
 import { curvatureDrop } from "./geo.js";
 import { Obstacles, readBuildings, small, hash } from "./obstacles.js";
@@ -20,7 +20,7 @@ const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Ar
 
 export class Scenery {
   constructor(scene, land, strip, icao, quality) {
-    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.cells = new Map(); this.at = null;
+    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null;
     this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map && this.seen() ? this.cell(i, j) : null);
     this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }
@@ -31,17 +31,20 @@ export class Scenery {
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
   put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
-  add(geo, mat, order = 0) { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = order; this.group.add(m); return m; }
+  add(geo, mat, shape = null) {                                                                     // shape: how the sun sees it, for the shadows
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = !!geo.boundingSphere; this.group.add(m); if (shape) { const c = m.userData.cast = new THREE.Mesh(geo, shape); c.frustumCulled = m.frustumCulled; this.shapes.add(shape); } return m;
+  }
   // ---------------------------------------------------------------- buildings
   wallMaterial(instanced) {
-    return surface(instanced ? {
+    const shape = instanced ? {
       head: "attribute float part; attribute vec4 iPos, iDim; attribute vec3 iWall, iRoof; varying vec4 vW;",
       main: `float c = cos(iPos.w), s = sin(iPos.w), pitch = fract(iDim.w), rise = pitch > .3 ? min(iDim.y * .42, 5.) : 0., wall = iDim.z - rise * .6;
         vec3 q = vec3(position.x * iDim.x, position.y < 0. ? -4. : position.y > 1.5 ? wall + rise : position.y * wall, position.z * iDim.y);
         vec3 m = part > .5 && part < 1.5 ? normalize(vec3(0., iDim.y * .5, normal.z * rise)) : normal;
         pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z); nor = vec3(c * m.x - s * m.z, m.y, s * m.x + c * m.z);
         vC = part > .5 && part < 1.5 ? iRoof : iWall; vW = vec4(abs(normal.x) > .5 ? q.z : q.x, q.y, part > .5 ? -1. : floor(iDim.w), fract(iPos.x * .137 + iPos.z * .071));`,
-    } : { head: "attribute vec3 col; attribute vec4 wall; varying vec4 vW;", main: "pos = position; nor = normal; vC = col; vW = wall;" }, {
+    } : { head: "attribute vec3 col; attribute vec4 wall; varying vec4 vW;", main: "pos = position; nor = normal; vC = col; vW = wall;" };
+    return [surface(shape, {
       head: `varying vec4 vW; float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
       main: `if (vW.z > -.5) {
           vec2 step2 = vW.z > 2.5 ? vec2(1.9, 3.6) : vW.z > 1.5 ? vec2(5.5, 4.4) : vec2(3.1, 2.9), w = vW.xy / step2, id = floor(w), f = fract(w), e = fwidth(w);
@@ -51,7 +54,7 @@ export class Scenery {
           c0 *= .9 + .2 * smoothstep(0., 6., vW.y); c0 = mix(c0, glass, win * .82);
           glow = vec3(1., .72, .38) * win * mix(.35, step(.58, h2(id + vW.w * 97.)), soft) * (1. - uDay) * .85;
         } else c0 *= .92 + .16 * texture2D(uNoise, vW.xy * .07).b;`,
-    });
+    }), outline(shape)];
   }
   colours() { return Object.fromEntries(Object.entries({ walls: this.look.walls, roofs: this.look.roofs, big: BIG, flat: FLAT }).map(([k, l]) => [k, l.map(c => new THREE.Color(c))])); }
   buildings(v) {
@@ -67,8 +70,15 @@ export class Scenery {
     face([[a, -1, a], [a, -1, -a], [a, 1, -a], [a, 1, a]], [1, 0, 0], 0); face([[-a, -1, -a], [-a, -1, a], [-a, 1, a], [-a, 1, -a]], [-1, 0, 0], 0);
     face([[-a, 1, a], [a, 1, a], [a, 2, 0], [-a, 2, 0]], [0, 0, 1], 1); face([[a, 1, -a], [-a, 1, -a], [-a, 2, 0], [a, 2, 0]], [0, 0, -1], 1);
     face([[a, 1, a], [a, 1, -a], [a, 2, 0]], [1, 0, 0], 2); face([[-a, 1, -a], [-a, 1, a], [-a, 2, 0]], [-1, 0, 0], 2);
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("part", new THREE.Float32BufferAttribute(part, 1)); g.setIndex(idx);
-    g.setAttribute("iPos", attr(P, 4)); g.setAttribute("iDim", attr(D, 4)); g.setAttribute("iWall", attr(W, 3)); g.setAttribute("iRoof", attr(R, 3)); g.instanceCount = n; this.add(g, this.wallMaterial(true));
+    // in squares of 1.5 km, so that those behind the camera are not drawn
+    const base = { position: new THREE.Float32BufferAttribute(pos, 3), normal: new THREE.Float32BufferAttribute(nor, 3), part: new THREE.Float32BufferAttribute(part, 1) }, index = new THREE.Uint16BufferAttribute(idx, 1), squares = new Map(), paint = this.wallMaterial(true);
+    for (let i = 0; i < n; i++) { const k = `${Math.floor(P[4 * i] / 1500)},${Math.floor(P[4 * i + 2] / 1500)}`; if (!squares.has(k)) squares.set(k, []); squares.get(k).push(i); }
+    for (const list of squares.values()) {
+      const g = new THREE.InstancedBufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3(); Object.assign(g.attributes, base); g.setIndex(index); g.instanceCount = list.length;
+      for (const [k, a, m] of [["iPos", P, 4], ["iDim", D, 4], ["iWall", W, 3], ["iRoof", R, 3]]) { const own = new Float32Array(m * list.length); list.forEach((i, j) => own.set(a.subarray(m * i, m * i + m), m * j)); g.setAttribute(k, attr(own, m)); }
+      for (const i of list) { v.fromArray(P, 4 * i); box.expandByPoint(v); v.y += D[4 * i + 2]; box.expandByPoint(v); } g.boundingSphere = box.expandByScalar(60).getBoundingSphere(new THREE.Sphere()); this.add(g, ...paint);
+    }
+    this.stamp++;
   }
   outlines(v) {                                                                                    // large buildings with their true outline
     const pos = [], nor = [], col = [], wall = [], idx = [], pal = this.colours();
@@ -86,7 +96,7 @@ export class Scenery {
       for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) idx.push(...t.map(k => base + k));
     }
     const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", pos, 3], ["normal", nor, 3], ["col", col, 3], ["wall", wall, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(idx);
-    const m = this.wallMaterial(false); m.side = THREE.DoubleSide; this.add(g, m);
+    const paint = this.wallMaterial(false); paint[0].side = THREE.DoubleSide; this.add(g, ...paint);
   }
   // ---------------------------------------------------------------- trees around the camera, grown cell by cell
   forest() {
@@ -99,11 +109,10 @@ export class Scenery {
     const kinds = [tree([[0.05, 0, 0], [0.3, 0.13, 0.3], [0.17, 0.55, 0.6], [0, 1, 1.5]]), tree([[0.06, 0, 0], [0.4, 0.38, 0.2], [0.38, 0.75, 1], [0, 1, 3]])], cap = this.q.trees;
     this.crowns = kinds.map(g => {
       const p = attr(new Float32Array(4 * cap), 4), s = attr(new Float32Array(4 * cap), 4); p.setUsage(THREE.DynamicDrawUsage); s.setUsage(THREE.DynamicDrawUsage); g.setAttribute("iPos", p); g.setAttribute("iSee", s); g.instanceCount = 0;
-      const m = surface({ head: `attribute vec4 iPos; attribute vec4 iSee;`,
-        main: `float d = distance(iPos.xyz, cameraPosition), k = iPos.w * (1. - smoothstep(iSee.x * .82, iSee.x, d)), t = iPos.w * 91.7, c = cos(t), s = sin(t);
+      const shape = { head: `attribute vec4 iPos; attribute vec4 iSee;`,
+        main: `float d = distance(iPos.xyz, uEye), k = iPos.w * (1. - smoothstep(iSee.x * .82, iSee.x, d)), t = iPos.w * 91.7, c = cos(t), s = sin(t);
           vec3 q = position * vec3(k, k, k); pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y - .3, s * q.x + c * q.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z);
-          vC = iSee.yzw * (.55 + 1.35 * position.y);` },
-      { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m); return { g, p, s };
+          vC = iSee.yzw * (.55 + 1.35 * position.y);` }, m = surface(shape, { head: "", main: "" }); m.side = THREE.DoubleSide; this.add(g, m, outline(shape)); return { g, p, s };
     });
   }
   /** The trees take their colour from the ground pictures, which can arrive after the map of the trees. */
@@ -135,7 +144,7 @@ export class Scenery {
       for (let q = 0; q < c.length; q += 9) { const see = c[q + 4] * this.q.reach; if (see < d) continue; const w = c[q + 8]; if (n[w] >= cap) continue; const t = this.crowns[w], o = n[w]++; t.p.array[4 * o] = c[q]; t.p.array[4 * o + 1] = c[q + 1]; t.p.array[4 * o + 2] = c[q + 2]; t.p.array[4 * o + 3] = c[q + 3]; t.s.array[4 * o] = see; t.s.array[4 * o + 1] = c[q + 5]; t.s.array[4 * o + 2] = c[q + 6]; t.s.array[4 * o + 3] = c[q + 7]; }
     }
     this.crowns.forEach((c, w) => { c.g.instanceCount = n[w]; c.p.clearUpdateRanges(); c.s.clearUpdateRanges(); c.p.addUpdateRange(0, 4 * n[w]); c.s.addUpdateRange(0, 4 * n[w]); c.p.needsUpdate = c.s.needsUpdate = true; });
-    this.at = p.clone(); if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
+    this.at = p.clone(); this.stamp++; if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
   }
   // ---------------------------------------------------------------- airliners at the gates
   airliners(v) {
@@ -148,8 +157,8 @@ export class Scenery {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("fin", new THREE.Float32BufferAttribute(fin, 1)); g.setIndex(idx);
     const P = [], C = [], c = new THREE.Color(), tails = ["#1f3c78", "#b3242b", "#0f6e6a", "#e0a21b", "#3a3f46", "#5b2d82", "#d5d8da"]; for (let i = 0; i < n; i++) { const E = v[3 * i] / 2, N = v[3 * i + 1] / 2; P.push(E, this.put(N, E), -N, v[3 * i + 2] / 1e4); c.set(tails[Math.floor(hash(E, N) * 7)]); C.push(c.r, c.g, c.b); }
     g.setAttribute("iPos", attr(P, 4)); g.setAttribute("iCol", attr(C, 3)); g.instanceCount = n;
-    const m = surface({ head: "attribute vec4 iPos; attribute vec3 iCol; attribute float fin; varying vec3 vQ;", main: "float c = cos(iPos.w), s = sin(iPos.w); pos = iPos.xyz + vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z); vC = fin > .8 ? iCol : fin > .3 ? vec3(.55) : vec3(.86); vQ = vec3(position.z, position.y, fin);" },
-      { head: "varying vec3 vQ;", main: "if (vQ.z < .1 && abs(vQ.y - 4.15) < .22 && vQ.x > -15.5 && vQ.x < 12. && abs(n.y) < .6) c0 = mix(c0, vec3(.08, .1, .13), step(.45, fract(vQ.x / .55)));" }); m.side = THREE.DoubleSide; this.add(g, m);
+    const shape = { head: "attribute vec4 iPos; attribute vec3 iCol; attribute float fin; varying vec3 vQ;", main: "float c = cos(iPos.w), s = sin(iPos.w); pos = iPos.xyz + vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z); vC = fin > .8 ? iCol : fin > .3 ? vec3(.55) : vec3(.86); vQ = vec3(position.z, position.y, fin);" }, m = surface(shape,
+      { head: "varying vec3 vQ;", main: "if (vQ.z < .1 && abs(vQ.y - 4.15) < .22 && vQ.x > -15.5 && vQ.x < 12. && abs(n.y) < .6) c0 = mix(c0, vec3(.08, .1, .13), step(.45, fract(vQ.x / .55)));" }); m.side = THREE.DoubleSide; this.add(g, m, outline(shape));
   }
   // ---------------------------------------------------------------- windsocks beside both touchdown zones
   socks() {
@@ -163,5 +172,5 @@ export class Scenery {
     this.t += dt; const v = Math.hypot(wind[0], wind[1]), droop = 1.45 * Math.max(0.04, 1 - v / 7.7), to = Math.atan2(wind[1], -wind[0]);
     this.sock.forEach((c, i) => { c.rotation.set(droop + 0.05 * Math.sin(this.t * 5 + i), to + (0.03 + 0.02 * v / 8) * Math.sin(this.t * 2.3 + 2 * i), 0); });
   }
-  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.cells.clear(); }
+  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.cells.clear(); }
 }

@@ -7,7 +7,7 @@ import { AIR, surface } from "./sky.js";
 // Markings after ICAO Annex 14 (simplified), drawn in metres by the shader so that they stay sharp up close:
 // s from the landing threshold in the landing direction, c to the right of the centreline.
 const PAINT = `
-uniform vec4 uSize; uniform sampler2D uIds; varying vec2 vQ;
+uniform vec4 uSize; uniform sampler2D uIds, uDetail; varying vec2 vQ;
 float bar(float v, float a, float b) { float w = fwidth(v) * .7 + 1e-4; return smoothstep(a - w, a + w, v) * (1. - smoothstep(b - w, b + w, v)); }
 float bars(float s, float a, float from, float n) { return bar(s, from, from + 22.5) * bar(mod(a - 9., 3.3), 0., 1.8) * step(8.8, a) * step(a, 7.6 + 3.3 * n); }
 float ending(float s, float c, float disp, float id) {
@@ -39,10 +39,14 @@ export class Runway extends Strip {
       road *= 1. - .18 * bar(mod(c + 3.75, 7.5), 0., .12) - .14 * bar(mod(s, 60.), 0., .15);                                        // paving joints
       float rub = 0.; for (int k = 0; k < 2; k++) { float d = k == 0 ? sA : sB; rub = max(rub, smoothstep(130., 330., d) * (1. - smoothstep(430., 900., d))); }
       float side = (a - 3.2) / 2.6; rub *= exp(-side * side) * (.55 + .7 * blot); road = mix(road, vec3(.022), clamp(rub, 0., .8));                   // tyre rubber
+      float grain = 0.;
+      #ifdef DETAIL
+        grain = (texture2D(uDetail, vQ / 2.6).b - .5) * 1.1 * (1. - smoothstep(10., 80., length(vAir))) + (texture2D(uDetail, vQ.yx / 19.).b - .5) * .7 * (1. - smoothstep(60., 300., length(vAir))); road *= 1. + grain;
+      #endif
       float p = max(ending(sA, c, uSize.z, 0.), ending(sB, -c, uSize.w, 1.));
       p = max(p, bar(a, W * .5 - 1.4, W * .5 - .5) * step(0., s) * step(s, L));
       p = max(p, bar(mod(sA - 84., 50.), 0., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
-      n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)));` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
+      n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear) * (1. + .35 * grain), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)));` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
     // lights: edge (white), threshold (green), runway end (red), PAPI on the left of each aim point; one draw call
     this.lamps = []; const lamp = (p, h, colour, size) => { this.lamps.push([p.E, h - curvatureDrop(p.N, p.E), -p.N, ...new THREE.Color(colour), size]); return this.lamps.length - 1; };

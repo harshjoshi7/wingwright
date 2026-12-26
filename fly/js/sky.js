@@ -59,6 +59,37 @@ export function noiseTexture() {
 export const AIR = {
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
   uSunCol: { value: new THREE.Color() }, uTint: { value: new THREE.Color() }, uDay: { value: 1 }, uHaze: { value: 1 / 42000 }, uTime: { value: 0 }, uCirrus: { value: 0.4 }, uNoise: { value: null },
+  uEye: { value: new THREE.Vector3() }, uDetail: { value: null }, uShadeK: { value: 0 }, uShadeHalf: { value: new THREE.Vector3(1, 1, 1) },                         // where the pilot looks from, also while the sun looks (shade.js)
+  uShade0: { value: null }, uShade1: { value: null }, uShade2: { value: null }, uShadeM0: { value: new THREE.Matrix4() }, uShadeM1: { value: new THREE.Matrix4() }, uShadeM2: { value: new THREE.Matrix4() },
+};
+// What the shaders are built with, as chosen in graphics.js. SHADE: shadows; DETAIL: close-up patterns on the ground;
+// REVERSED: distances are stored from far to near.
+export const LOOK = {
+  defines: {},
+  shade: `
+#ifdef SHADE
+uniform highp sampler2DShadow uShade0, uShade1, uShade2; uniform highp mat4 uShadeM0, uShadeM1, uShadeM2; uniform vec3 uShadeHalf; uniform float uShadeK;
+float sunSees(highp sampler2DShadow map, vec3 q, float off, float r) {
+  float z = clamp(q.z - off / 6000., 0., 1.);
+  #ifdef REVERSED
+    z = 1. - z;
+  #endif
+  return .25 * (texture(map, vec3(q.xy + vec2(-.4, 1.) * r, z)) + texture(map, vec3(q.xy + vec2(1., .4) * r, z)) + texture(map, vec3(q.xy + vec2(.4, -1.) * r, z)) + texture(map, vec3(q.xy + vec2(-1., -.4) * r, z)));
+}
+// how much of the sun reaches the point w; off: how much nearer to the sun something must be to count [m]
+float lightAt(vec3 w, float off) {
+  if (uShadeK <= 0.) return 1.;
+  float light = 1.; vec3 a = (uShadeM1 * vec4(w, 1.)).xyz, b = (uShadeM2 * vec4(w, 1.)).xyz, c = (uShadeM0 * vec4(w, 1.)).xyz; float da = 2. * max(abs(a.x - .5), abs(a.y - .5)), db = 2. * max(abs(b.x - .5), abs(b.y - .5));
+  if (da < .96) light = sunSees(uShade1, a, off * 4. + .1, .16 / uShadeHalf.y);
+  if (da > .84 && db < .99) light = mix(light, mix(sunSees(uShade2, b, off * 12. + 1.5, .7 / uShadeHalf.z), 1., smoothstep(.8, .98, db)), smoothstep(.84, .95, da));
+  float below = (c.z - .5) * 6000.;                                                                   // under the aircraft: the shadow gets softer and fades with height
+  if (max(abs(c.x - .5), abs(c.y - .5)) < .5 && below < 420.) light = min(light, mix(sunSees(uShade0, c, off, (.02 + .0045 * max(below, 0.)) / uShadeHalf.x), 1., smoothstep(90., 420., below)));
+  return mix(1., light, uShadeK);
+}
+#endif
+`,
+  /** Builds every material below root anew with the current choice. */
+  renew(root) { root.traverse(o => [o.material].flat().forEach(m => { if (!m) return; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return; m.needsUpdate = true; })); },
 };
 // inAir: thin is the mean of exp(-y / 2200) between the camera and the point. Written as the difference of the two
 // exponentials over the height difference, it came out negative on an Android phone for everything below the camera, which
@@ -78,11 +109,11 @@ vec3 inAir(vec3 c, vec3 v) {
 }`;
 // Give a built-in material this air instead of three.js' own fog (the material keeps fog: false).
 export function inAir(mat, patch) {
-  mat.fog = false;
+  mat.fog = false; mat.defines = LOOK.defines;
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, AIR); patch?.(sh);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vAir;").replace("#include <fog_vertex>", "vAir = mvPosition.xyz * mat3(viewMatrix);");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vAir;\n${AIR_GLSL}`)
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vAir;\n${AIR_GLSL}${LOOK.shade}`)
       .replace("#include <tonemapping_fragment>", "#include <tonemapping_fragment>\ngl_FragColor.rgb = inAir(gl_FragColor.rgb, vAir);");
   };
   return mat;
@@ -92,19 +123,22 @@ export function inAir(mat, patch) {
 // the normal n and the light it gives off (glow). Sunlight, sky light and distance are added here.
 const LIGHT_GLSL = `vec3 lit(vec3 c, vec3 n) {
   float day = .12 + .88 * uDay, s = max(dot(n, uSun), 0.) * smoothstep(-.02, .1, uSun.y);
+  #ifdef SHADE
+    if (s > 0.) s *= lightAt(cameraPosition + vAir, .1);
+  #endif
   return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay);
 }`;
-export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE.ShaderMaterial({ uniforms: { ...AIR, ...uniforms }, toneMapped: false, ...more,
+export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE.ShaderMaterial({ defines: LOOK.defines, uniforms: { ...AIR, ...uniforms }, toneMapped: false, ...more,
   vertexShader: `#include <common>
     #include <logdepthbuf_pars_vertex>
-    varying vec3 vAir, vN, vC; uniform vec3 uSun; ${vertex.head}
+    varying vec3 vAir, vN, vC; uniform vec3 uSun, uEye; ${vertex.head}
     void main() { vec3 pos, nor; ${vertex.main}
       vN = nor; vec4 mv = viewMatrix * vec4(pos, 1.); vAir = mv.xyz * mat3(viewMatrix); gl_Position = projectionMatrix * mv;
       #include <logdepthbuf_vertex>
     }`,
   fragmentShader: `#include <common>
     #include <logdepthbuf_pars_fragment>
-    varying vec3 vAir, vN, vC; ${AIR_GLSL} ${LIGHT_GLSL} ${fragment.head}
+    varying vec3 vAir, vN, vC; ${AIR_GLSL} ${LOOK.shade} ${LIGHT_GLSL} ${fragment.head}
     void main() {
       #include <logdepthbuf_fragment>
       vec3 c0 = vC, n = normalize(vN), glow = vec3(0.); ${fragment.main}
@@ -112,12 +146,21 @@ export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE
       #include <colorspace_fragment>
     }` });
 
+/** The same shape as the sun sees it: only its distance counts. */
+export const outline = vertex => new THREE.ShaderMaterial({ uniforms: AIR, side: THREE.DoubleSide, colorWrite: false, vertexShader: `#include <common>
+    varying vec3 vC; uniform vec3 uSun, uEye; ${vertex.head}
+    void main() { vec3 pos, nor; ${vertex.main} gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.); }`, fragmentShader: "void main() { gl_FragColor = vec4(1.); }" });
+
 const PUFFS = 4000;                                              // at most this many soft quads in all clouds together
 export class SkySystem {
   constructor(scene, renderer) {
     this.scene = scene; this.renderer = renderer; AIR.uNoise.value = noiseTexture();
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 24), new THREE.ShaderMaterial({ uniforms: AIR, side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false,
-      vertexShader: "varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); }",
+      vertexShader: `varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
+        #ifdef BEHIND
+          gl_Position.z = 0.;                                     // as far away as can be (REVERSED): only the pixels that nothing else covers are painted
+        #endif
+      }`,
       fragmentShader: `varying vec3 vD; ${AIR_GLSL}
         float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         void main() {
@@ -133,11 +176,8 @@ export class SkySystem {
           #include <colorspace_fragment>
         }` }));
     this.dome.frustumCulled = false; this.dome.renderOrder = -1e6; scene.add(this.dome);
+    this.plain = this.dome.material; if (LOOK.defines.REVERSED) { this.dome.material = this.dome.material.clone(); Object.assign(this.dome.material, { uniforms: AIR, defines: { BEHIND: 1 }, depthTest: true }); this.dome.renderOrder = 1e6; }
     this.sun = new THREE.DirectionalLight(0xffffff, 2.5);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const sc = this.sun.shadow.camera; sc.left = sc.bottom = -14; sc.right = sc.top = 14; sc.near = 1; sc.far = 200;
-    this.sun.shadow.bias = -0.0005;
     scene.add(this.sun); scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x6b5a45, 0.9); scene.add(this.hemi);
     this.dir = new THREE.Vector3(); this.terrainTint = AIR.uTint.value;
@@ -160,11 +200,11 @@ export class SkySystem {
   /** What paint and glass reflect: this sky, with grey-green ground below it. Made anew for each time of day. */
   reflections() {
     this.mirror ??= { scene: new THREE.Scene(), maker: new THREE.PMREMGenerator(this.renderer), ground: new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthTest: false, depthWrite: false, toneMapped: false }) };
-    const m = this.mirror; if (!m.scene.children.length) { const low = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 12, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2), m.ground); low.renderOrder = 1; const dome = this.dome.clone(); dome.renderOrder = 0; m.scene.add(dome, low); }
+    const m = this.mirror; if (!m.scene.children.length) { const low = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 12, 0, 2 * Math.PI, Math.PI / 2, Math.PI / 2), m.ground); low.renderOrder = 1; const dome = this.dome.clone(); dome.material = this.plain; dome.renderOrder = 0; m.scene.add(dome, low); }
     m.ground.color.setRGB(0.2, 0.22, 0.17).multiply(AIR.uTint.value).multiplyScalar(0.1 + 0.9 * AIR.uDay.value);
     const old = m.made; m.made = m.maker.fromScene(m.scene, 0, 0.1, 200); old?.dispose(); return m.made.texture;
   }
-  follow(pos) {          // keep the shadow camera around the aircraft
+  follow(pos) {          // the sunlight comes from the same side wherever the aircraft is
     this.sun.position.copy(pos).addScaledVector(this.dir, 100);
     this.sun.target.position.copy(pos);
   }
@@ -216,7 +256,7 @@ export class SkySystem {
   }
   // each frame: time for water and cirrus; the clouds are sorted again when the camera has moved
   update(dt, camera) {
-    AIR.uTime.value += dt; const p = camera.position;
+    AIR.uTime.value += dt; const p = camera.position; AIR.uEye.value.copy(p);
     if (!this.list.length) { this.clouds.geometry.instanceCount = 0; return; }
     if (p.distanceToSquared(this.sortAt) < 60 * 60) return;
     this.sortAt.copy(p); const L = this.list; for (const c of L) c.d = (c[0] - p.x) ** 2 + (c[1] - p.y) ** 2 + (c[2] - p.z) ** 2;
