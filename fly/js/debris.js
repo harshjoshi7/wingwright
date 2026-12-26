@@ -7,7 +7,7 @@
 // aircraft, 246 to 447 ft for fighters, 1,440 ft for airliners.
 import { AIRFRAME_POINTS, GEAR, dcm, quatFromEuler } from "./physics.js";
 
-const G = 9.81, STEP = 1 / 240, LOOK = 1 / 60, MU = 0.65;
+const G = 9.81, STEP = 1 / 240, LOOK = 1 / 60, MU = 0.65, FLAT = [0, 1, 0], CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].map(o => [o & 1 ? 1 : -1, o & 2 ? 1 : -1, o & 4 ? 1 : -1]);
 export const rnd = (a, b) => a + Math.random() * (b - a);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** v turned by the quaternion q = [x, y, z, w]; back = -1 turns it the other way. */
@@ -29,38 +29,43 @@ export class Part {
   give(r, d) { const t = turned(this.q, cross(r, d), -1); return 1 + t[0] * t[0] / this.I[0] + t[1] * t[1] / this.I[1] + t[2] * t[2] / this.I[2]; }
 
   /**
-   * field: ground(x, z) is the height there; wind; top(p): the roof of the building at p, or null; wood(p): inside a tree; water(x, z).
+   * field: ground(x, z) is the height there; wind; top(p): height of the roof above or below p, or null where no building stands;
+   * wood(p): inside a tree; water(x, z).
    * hard: the hardest blow of this call [m/s]; touch: on the ground.
    */
   update(dt, field) { this.hard = 0; for (let t = dt; t > 1e-6 && !this.still; t -= LOOK) this.look(Math.min(t, LOOK), field); }
   look(dt, field) {
-    const was = [...this.x]; this.age += dt; this.touch = false; let s = sheet(field.ground, this.x[0], this.x[2]);
-    const wet = field.water?.(this.x[0], this.x[2]) && this.x[1] < s.h + 1.5, roof = field.top?.(this.x) ?? null;
-    if (roof !== null && this.x[1] > roof - 1.5) s = { x: 0, z: 0, h: roof, a: 0, b: 0, n: [0, 1, 0] };
+    const was = [...this.x]; this.age += dt; this.touch = false; const s = sheet(field.ground, this.x[0], this.x[2]);
+    const wet = field.water?.(this.x[0], this.x[2]) && this.x[1] < s.h + 1.5, roof = field.top?.(this.x) ?? null, on = roof !== null && this.x[1] > roof - 1.5;
+    // each corner may stand on a roof: so a part lies on a house, or tips over the edge and falls
+    const roofs = !field.top || wet ? null : CORNERS.map(c => { const r = turned(this.q, c.map((k, i) => k * this.half[i])), t = field.top([this.x[0] + r[0], 0, this.x[2] + r[2]], true) ?? null; return t !== null && (on || this.x[1] > t) ? t : null; });
     if (field.wood?.(this.x)) { const k = Math.exp(-dt * (0.4 + this.speed / 14)); this.v = this.v.map(v => v * k); this.w = this.w.map(v => v * Math.exp(-dt * 2)); }      // crowns and trunks give way over some 14 m
-    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h) : this.step(h, s, field.wind);
+    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h) : this.step(h, s, field.wind, roofs, on);
     if (roof === null) {      // into a wall: it stops there and drops
-      const at = field.top?.(this.x) ?? null; if (at !== null && this.x[1] < at - 1.5) { const V = Math.hypot(this.v[0], this.v[2]); this.hard = Math.max(this.hard, V); this.x[0] = was[0]; this.x[2] = was[2]; this.v[0] *= -0.12; this.v[2] *= -0.12; this.w = this.w.map(v => v * 0.6); }
+      const at = field.top?.(this.x) ?? null; if (at !== null && this.x[1] < at - 0.3) { const V = Math.hypot(this.v[0], this.v[2]); this.hard = Math.max(this.hard, V); this.x[0] = was[0]; this.x[2] = was[2]; this.v[0] *= -0.12; this.v[2] *= -0.12; this.w = this.w.map(v => v * 0.6); }
     }
     const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (this.calm > 0.3) this.still = true;
   }
-  step(h, s, wind = [0, 0, 0]) {
+  step(h, s, wind = [0, 0, 0], roofs = null, on = false) {
     const { x, v, w } = this; v[1] -= G * h;
     const air = [0, 1, 2].map(i => v[i] - (wind[i] || 0)), k = 1 / (1 + 0.6125 * Math.hypot(...air) / this.load * h); for (let i = 0; i < 3; i++) v[i] = (wind[i] || 0) + air[i] * k;
     const W = Math.hypot(...w), hold = Math.exp(-h * 0.35) * (W > 12 ? 12 / W : 1); for (let i = 0; i < 3; i++) { w[i] *= hold; x[i] += v[i] * h; }
     this.roll(h); const q = this.q;
     // the corners below the ground push back
-    const [A, B, C] = this.half, n = s.n, low = []; let deep = 0;
-    for (let o = 0; o < 8; o++) { const r = turned(q, [o & 1 ? A : -A, o & 2 ? B : -B, o & 4 ? C : -C]), d = (s.h + s.a * (x[0] + r[0] - s.x) + s.b * (x[2] + r[2] - s.z) - x[1] - r[1]) * n[1]; if (d > 0) { low.push(r); deep = Math.max(deep, d); } }
+    const low = []; let deep = 0, high = 0;
+    for (let o = 0; o < 8; o++) {
+      const r = turned(q, CORNERS[o].map((k, i) => k * this.half[i])), t = roofs?.[o] ?? null, up = t === null ? 0 : t - x[1] - r[1]; if (up > 0 && (on || up < 1.2)) { low.push([r, FLAT]); high = Math.max(high, Math.min(up, 0.3)); continue; }
+      const d = (s.h + s.a * (x[0] + r[0] - s.x) + s.b * (x[2] + r[2] - s.z) - x[1] - r[1]) * s.n[1]; if (d > 0) { low.push([r, s.n]); deep = Math.max(deep, d); }
+    }
     if (!low.length) return; this.touch = true;
     const mu = MU * (1 + Math.max(0, this.age - 8) / 6);      // whatever still slides after some seconds has dug itself in
-    for (let turn = 0; turn < 3; turn++) for (const r of low) {
+    for (let turn = 0; turn < 3; turn++) for (const [r, n] of low) {
       const u = cross(w, r), g = [v[0] + u[0], v[1] + u[1], v[2] + u[2]], into = dot(g, n); if (into >= 0) continue;
       if (into < -1) this.hard = Math.max(this.hard, -into); const back = into < -1.5 ? 0.3 / (1 - into / 8) : 0, N = -(1 + back) * into / this.give(r, n) / (turn ? 1 : Math.sqrt(low.length));
       const t = g.map((k, i) => k - into * n[i]), T = Math.hypot(...t), P = n.map(k => k * N); if (T > 1e-4) { const d = t.map(k => -k / T), F = Math.min(mu * N, T / this.give(r, d)); for (let i = 0; i < 3; i++) P[i] += d[i] * F; }
       for (let i = 0; i < 3; i++) v[i] += P[i]; this.spin(r, P);
     }
-    const V = this.speed, dig = 1 / (1 + V * h / Math.max(5, 0.25 * this.load)); for (let i = 0; i < 3; i++) { v[i] *= dig; w[i] *= Math.exp(-h * 1.2); x[i] += n[i] * Math.max(0, deep - 0.02) * 0.25; }      // ploughing: the faster, the more earth it moves
+    const V = this.speed, dig = 1 / (1 + V * h / Math.max(5, 0.25 * this.load)); for (let i = 0; i < 3; i++) { v[i] *= dig; w[i] *= Math.exp(-h * 1.2); x[i] += (s.n[i] * Math.max(0, deep - 0.02) + FLAT[i] * Math.max(0, high - 0.02)) * 0.25; }      // ploughing: the faster, the more earth it moves
   }
   /** The attitude after h seconds of turning. */
   roll(h) { const q = this.q, [a, b, c] = this.w.map(o => o * h / 2), [i, j, l, m] = q; q[0] += a * m + b * l - c * j; q[1] += b * m + c * i - a * l; q[2] += c * m + a * j - b * i; q[3] -= a * i + b * j + c * l; const Q = Math.hypot(...q); for (let o = 0; o < 4; o++) q[o] /= Q; }

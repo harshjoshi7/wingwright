@@ -128,9 +128,9 @@ export class Wreck {
 
   /** What stands around a part: looked up again when it has moved on. O: obstacles.js. */
   around(O, water, wind) {
-    const seen = { x: 1e9, z: 0, list: [] }, find = p => { if (!O) return null; const N = -p[2], E = p[0]; if (Math.hypot(p[0] - seen.x, p[2] - seen.z) > 10) { seen.x = p[0]; seen.z = p[2]; seen.list = O.within(N, E, 26); } return O.hit(N, E, p[1] + curvatureDrop(N, E), seen.list); };
+    const seen = { x: 1e9, z: 0, list: [], built: [] }, look = p => { if (O && Math.hypot(p[0] - seen.x, p[2] - seen.z) > 10) { seen.x = p[0]; seen.z = p[2]; seen.list = O.within(-p[2], p[0], 26); seen.built = seen.list.filter(o => !o.tree); } }, find = p => { look(p); return O ? O.hit(-p[2], p[0], p[1] + curvatureDrop(-p[2], p[0]), seen.list) : null; };
     const pool = { N: 1e9, E: 0, is: false }, wet = (N, E) => { if (Math.abs(N - pool.N) + Math.abs(E - pool.E) > 1.5) { pool.N = N; pool.E = E; pool.is = !!water?.(N, E); } return pool.is; };      // asking the map is slow: once for each 1.5 m
-    return { ground: this.field.ground, wind, wet, water: (x, z) => wet(-z, x), top: p => { const o = find(p); return o && !o.tree ? o.base + o.wall - curvatureDrop(-p[2], p[0]) : null; }, wood: p => !!find(p)?.tree, near: (p, r) => { find(p); return seen.list.filter(o => o.tree && Math.hypot(o.E - p[0], o.N + p[2]) < r && p[1] + curvatureDrop(o.N, o.E) < o.base + o.wall); } };
+    return { ground: this.field.ground, wind, wet, water: (x, z) => wet(-z, x), top: (p, corner) => { if (!corner) look(p); if (!seen.built.length) return null; const h = O.roof(-p[2], p[0], seen.built); return h === null ? null : h - curvatureDrop(-p[2], p[0]); }, wood: p => !!find(p)?.tree, near: (p, r) => { find(p); return seen.list.filter(o => o.tree && Math.hypot(o.E - p[0], o.N + p[2]) < r && p[1] + curvatureDrop(o.N, o.E) < o.base + o.wall); } };
   }
   /** Trees in the way of a heavy, fast part are knocked over, and each one takes some of its speed. */
   through(p) {
@@ -150,7 +150,7 @@ export class Wreck {
   start(plane, x, how, { lost = 0, skip = null, obstacles = null, water = null, runway = null, fell = null, wind = [0, 0, 0], fuel = true, load = 100 } = {}) {
     this.clear(); this.on = true; this.kind = how.kind; this.runway = runway; this.fell = fell; const vel = new THREE.Vector3(how.v[1], -how.v[2], -how.v[0]);
     if (!how.violent) { this.belly = { part: null }; this.slide = this.belly.part = new Slide({ v: how.v, up: -how.v[2], e: eulerFromQuat(x), load }); const mine = this.around(obstacles, water, wind); this.way = { ground: (N, E) => this.ground(N, E) + curvatureDrop(N, E), water: mine.wet, runway, hit: (N, E, h) => { const p = [E, h - curvatureDrop(N, E), -N];      // its state counts heights without the curve of the earth
-      return mine.wood(p) ? "tree" : mine.top(p) !== null ? "building" : null; } }; return; }
+      return mine.wood(p) ? "tree" : (mine.top(p) ?? -1e9) > p[1] ? "building" : null; } }; return; }
     const [nose, tail, left] = AIRFRAME_POINTS, half = Math.abs(left[1]), r = Math.max(0.8, 0.13 * half), x1 = 0.42 * nose[0], x2 = 0.45 * tail[0], sink = how.kind === "water", fast = how.V > 85, mid = (r + half) / 2;
     // each piece: the box of the aircraft it keeps, [x from, to, y from, to], the side it is on, and how heavy it is for its size
     const cut = [[x1, 99, -r, r, 0, 1.4], [x2, x1, -r, r, 0, 1.1], [-99, x2, -99, 99, 0, 0.45], ...[1, -1].flatMap(s => (fast ? [[r, mid], [mid, 99]] : [[r, 99]]).map(([a, b]) => [x2, 99, ...(s > 0 ? [a, b] : [-b, -a]), s, 0.25]))];
