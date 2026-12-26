@@ -36,6 +36,7 @@ async function lost(browser, base) {
     await p.evaluate(([a, b]) => { for (const [id, v] of [['airport', a], ['end', b]]) { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event('change')); } __sim.paused = true; }, [i, end]);
     for (const [N, E, hdg] of [[900, 2500, 10], [-9000, 7000, 200], [26000, -31000, 95], [-60000, 60000, 300]]) {
       await put(p, N, E, hdg); await p.waitForTimeout(210); await frames(p); n++;
+      await p.waitForFunction(() => [1.5, 3, 6, 12, 24, 36, 60].includes(__map.range / 1852), null, { timeout: 15000 });      // the range glides to its new value, slowly on a slow computer
       const s = await p.evaluate(() => {
         const S = __sim, id = S.end ? S.place.he : S.place.le, away = S.end ? S.strip.L - S.strip.dispB - 300 : S.strip.dispA + 300, t = S.strip.point(away, 0), m = S.strip.point(S.strip.L / 2, 0), dN = t.N - S.x[0], dE = t.E - S.x[1];
         return { text: document.querySelector('#mini b').textContent + ' ' + document.querySelector('#mini i').textContent, want: `Runway ${id.id} ${(Math.hypot(dN, dE) / 1852).toFixed(1)} nm, heading ${String(Math.round(Math.atan2(dE, dN) * 180 / Math.PI + 360) % 360).padStart(3, '0')}°`, share: Math.hypot(m.N - S.x[0], m.E - S.x[1]) / __map.range, place: S.place.icao };
