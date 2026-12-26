@@ -1,9 +1,0 @@
-# Not needed by the site itself. The licences and sources that the pages link to stay in.
-.github
-docs
-flight-model
-tests
-tools
-DESIGN.md
-README.md
-!fly/aircraft/*/README.md
