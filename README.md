@@ -115,7 +115,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 
 ![The C-101 on approach over the Inn valley](docs/c101.jpg)
 
-- **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper Esri photos are laid on top.
+- **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper photos are laid on top.
 - **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
 - **Start where you like:** on the runway, on a three-mile final, or at the design's cruise height and speed. The glider starts after the tow, 600 m above the runway.
 - **Automatic landing:** the autopilot flies the approach, touches down and brakes to a stop. It adds speed for gusts. Each aircraft has a wind limit, 23 kt or 12 kt from the side for the Cessna 172P. In more wind, in rough air or where the runway is too short, the start page says why it is not on offer.

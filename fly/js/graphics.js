@@ -1,0 +1,131 @@
+// How good the picture is, and how it reaches the screen. Four levels, or automatic. On computers the world is drawn into a
+// picture of its own, whose sharpness follows what the graphics card can keep up with, up as well as down; then darker
+// corners where things meet, and sharpening, are added. Phones draw straight to the screen, which costs them least.
+import * as THREE from "three";
+import { LOOK, AIR } from "./sky.js";
+import { Shade } from "./shade.js";
+
+// ratio: pixels drawn per point of the screen, from and to; samples: per pixel at edges; shade: pixels across a shadow map; corners: darker where things meet;
+// photoZ, fine, photos: sharpest level of the aerial photos, four at once, how many are kept; detail: grass and soil close up; reach: how far trees are drawn
+const LEVELS = {
+  low: { ratio: [0.7, 1], samples: 4, shade: 0, corners: 0, photoZ: 17, fine: false, photos: 400, detail: false, aniso: 4, reach: 0.6 },
+  medium: { ratio: [0.85, 1.5], samples: 4, shade: 1024, corners: 0, photoZ: 18, fine: false, photos: 500, detail: true, aniso: 4, reach: 0.8 },
+  high: { ratio: [1, 2], samples: 4, shade: 2048, corners: 8, photoZ: 19, fine: true, photos: 260, detail: true, aniso: 8, reach: 1 },
+  ultra: { ratio: [1.5, 3], samples: 8, shade: 4096, corners: 14, photoZ: 19, fine: true, photos: 420, detail: true, aniso: 16, reach: 1.6 },
+};
+const PHONE = {
+  low: { ratio: [0.75, 1.25], photoZ: 17, photos: 300, detail: false, reach: 0.4 }, medium: { ratio: [0.75, 2], photoZ: 17, photos: 400, detail: false, reach: 0.55 },
+  high: { ratio: [1, 2], photoZ: 18, photos: 400, detail: true, reach: 0.7 }, ultra: { ratio: [1.5, 3], photoZ: 19, photos: 400, detail: true, reach: 1 },
+};
+export const NAMES = Object.keys(LEVELS);
+const KEY = "sixdof-graphics", ROOM = 11.5, FULL = 14;              // work for the graphics card per picture [ms]: below ROOM there is some to spare, above FULL it is too much for 60 a second
+
+const pass = (fragment, uniforms) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: "varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }", fragmentShader: `varying vec2 vUv; ${fragment}` });
+
+export class Graphics {
+  constructor(phone) {
+    this.phone = phone; let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* starts afresh */ }
+    this.auto = !NAMES.includes(kept.pick); this.level = this.auto ? NAMES.includes(kept.level) && kept.level !== "ultra" ? kept.level : phone ? "medium" : "high" : kept.pick; if (phone && this.auto && this.level === "high") this.level = "medium";
+    // Distances stored from far to near need no correction in every pixel, so the card can skip what is hidden. Where that is missing: the way it was.
+    let reversed = false; if (!phone) { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
+    this.renderer = new THREE.WebGLRenderer({ antialias: phone, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
+    const gl = this.gl = this.renderer.getContext(); if (reversed) { const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1); LOOK.defines.REVERSED = 1; }      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
+    this.reversed = reversed; this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
+    this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
+    this.quality = { small: phone, buildings: phone ? 9000 : 34000, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
+    new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
+    if (!phone) this.passes();
+  }
+  get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
+  get top() { const [lo, hi] = this.L.ratio; return Math.max(lo, Math.min(hi, devicePixelRatio * (this.level === "ultra" && !this.phone ? 1.5 : 1))); }
+  get low() { return Math.min(this.top, this.L.ratio[0]); }
+  /** The person's choice: a level, or null for automatic. */
+  choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.set(); this.keep(); }
+  keep() { try { localStorage.setItem(KEY, JSON.stringify({ pick: this.auto ? "auto" : this.level, level: this.level })); } catch { /* not kept */ } }
+  set(ratio = this.top) {
+    const { photoZ, fine, photos, aniso, reach } = this.L; Object.assign(this.quality, { photoZ, fine, photos, aniso, reach }); this.shade.resize(this.L.shade); this.ratio = ratio; this.spent.sum = this.spent.n = this.spent.slow = 0; this.took.length = 0;
+    this.defines(); this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size(); this.changed?.();
+  }
+  defines() {
+    const want = { SHADE: this.L.shade > 0, DETAIL: this.L.detail && !!this.detail }; let other = false; for (const [k, on] of Object.entries(want)) if (on !== k in LOOK.defines) { other = true; if (on) LOOK.defines[k] = 1; else delete LOOK.defines[k]; }
+    if (other && this.scene) LOOK.renew(this.scene);
+  }
+  resize(w, h) { this.w = Math.max(1, w); this.h = Math.max(1, h); this.size(true); }
+  /** Pixels from top to bottom of the drawn world. */
+  get pixels() { return this.phone ? this.renderer.domElement.height : this.target?.height ?? 1; }
+  size(window = false) {
+    if (this.phone) { if (window || this.renderer.getPixelRatio() !== this.ratio) { this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(this.w, this.h); } return; }
+    if (window) { this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); this.renderer.setSize(this.w, this.h); }
+    const w = Math.max(1, Math.floor(this.w * this.ratio)), h = Math.max(1, Math.floor(this.h * this.ratio)); if (this.target?.width === w && this.target.height === h) return;
+    if (!this.target) {
+      const depthTexture = new THREE.DepthTexture(w, h, this.reversed ? THREE.FloatType : THREE.UnsignedIntType), most = this.gl.getParameter(this.gl.MAX_SAMPLES);
+      this.target = new THREE.WebGLRenderTarget(w, h, { samples: Math.min(most, this.L.samples), depthTexture, resolveDepthBuffer: this.corners && this.L.corners > 0 });
+      // the finished colours of the screen go into it, as if it were the screen itself
+      this.target.isXRRenderTarget = true; this.target.texture.colorSpace = THREE.SRGBColorSpace; this.target.texture.internalFormat = "RGBA8";
+    } else this.target.setSize(w, h);
+    const a = Math.max(1, w >> 1), b = Math.max(1, h >> 1); if (this.corners) (this.nook ??= new THREE.WebGLRenderTarget(a, b, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false })).setSize(a, b);
+  }
+  passes() {
+    const near = `uniform sampler2D uDepth; uniform vec2 uK; float away(vec2 uv) { float z = texture2D(uDepth, uv).r; ${this.reversed ? "return uK.x / (z + uK.y);" : "return exp2(z * uK.x) - 1.;"} }`;
+    this.uniforms = { uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 } };
+    // How much of the open sky the things close by hide from each point, from the distances in the picture. Out: light left, distance.
+    this.nooks = pass(`${near} uniform vec2 uPx; uniform vec4 uLens; uniform float uMany;
+      vec3 at(vec2 uv) { float d = away(uv); return vec3((uv * 2. - 1. + uLens.zw) / uLens.xy, -1.) * d; }
+      void main() {
+        vec3 p = at(vUv); float d = -p.z; if (d > 1500.) { gl_FragColor = vec4(1., 1500., 0., 1.); return; }
+        vec3 l = p - at(vUv - vec2(uPx.x, 0.)), r = at(vUv + vec2(uPx.x, 0.)) - p, b = p - at(vUv - vec2(0., uPx.y)), t = at(vUv + vec2(0., uPx.y)) - p;
+        vec3 n = cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t); n /= max(length(n), 1e-12);
+        float R = min(d * .2, .7 + d * .016), px = min(R / d * uLens.y * .5, .12), turn = mod(floor(gl_FragCoord.x), 4.) * 4. + mod(floor(gl_FragCoord.y) * 7., 16.), hid = 0.;
+        for (float i = 0.; i < 14.; i++) {
+          if (i >= uMany) break; float a = i * 2.39996 + turn * .3927, s = sqrt((i + .5) / uMany) * px; vec3 v = at(vUv + vec2(cos(a) * uPx.x / uPx.y, sin(a)) * s) - p; float q = dot(v, v) / (R * R);
+          hid += max(0., dot(v, n) / (length(v) + 1e-4) - .12) * max(0., 1. - q);
+        }
+        gl_FragColor = vec4(1. - smoothstep(0., 1., hid / uMany * 1.5) * (1. - smoothstep(400., 1500., d)), d, 0., 1.);
+      }`, this.uniforms);
+    this.last = pass(`${near} uniform sampler2D uPic, uNook; uniform vec2 uPx; uniform float uOn, uSharp;
+      void main() {
+        vec3 c = texture2D(uPic, vUv).rgb, a = texture2D(uPic, vUv + vec2(uPx.x, 0.)).rgb, b = texture2D(uPic, vUv - vec2(uPx.x, 0.)).rgb, d = texture2D(uPic, vUv + vec2(0., uPx.y)).rgb, e = texture2D(uPic, vUv - vec2(0., uPx.y)).rgb;
+        vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e))); c = clamp(c + (c * 4. - a - b - d - e) * uSharp * .5, lo, hi);      // sharper, without bright rims
+        if (uOn > .5) {
+          float z = away(vUv), sum = 0., all = 0.;
+          for (int i = 0; i < 4; i++) { vec2 q = texture2D(uNook, vUv + vec2(i < 2 ? -2. : 2., (i & 1) == 0 ? -2. : 2.) * uPx).rg; float w = 1. / (.03 + abs(q.y - min(z, 1500.)) / z); sum += q.x * w; all += w; }
+          c *= sum / all;
+        }
+        gl_FragColor = vec4(c, 1.);
+      }`, this.uniforms);
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.sheet = new THREE.Mesh(g, this.last); this.sheet.frustumCulled = false; this.wall = new THREE.Scene(); this.wall.add(this.sheet); this.eye = new THREE.Camera();
+  }
+  render(scene, camera) {
+    this.scene = scene; const R = this.renderer; this.clock(true);
+    if (this.phone) R.render(scene, camera);
+    else {
+      const u = this.uniforms, t = this.target, { near: n, far: f, projectionMatrix: { elements: m } } = camera, nooks = this.corners && this.L.corners > 0; R.setRenderTarget(t); R.render(scene, camera);
+      u.uPic.value = t.texture; u.uDepth.value = t.depthTexture; u.uPx.value.set(1 / t.width, 1 / t.height); u.uLens.value.set(m[0], m[5], m[8], m[9]); u.uK.value.set(...(this.reversed ? [n * f / (f - n), n / (f - n)] : [Math.log2(f + 1), 0])); u.uOn.value = nooks ? 1 : 0; u.uMany.value = this.L.corners; u.uSharp.value = 0.2;
+      if (nooks) { this.sheet.material = this.nooks; R.setRenderTarget(this.nook); R.render(this.wall, this.eye); u.uNook.value = this.nook.texture; }
+      this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = null;
+    }
+    this.clock(false);
+  }
+  /** How long the graphics card works on a picture, where the browser tells. */
+  clock(start) {
+    const e = this.timer, gl = this.gl; if (!e) return;
+    if (start) { this.count = (this.count || 0) + 1; if (this.count % 6 || this.asked.length > 3) return; this.running = gl.createQuery(); gl.beginQuery(e.TIME_ELAPSED_EXT, this.running); return; }
+    if (this.running) { gl.endQuery(e.TIME_ELAPSED_EXT); this.asked.push(this.running); this.running = null; }
+    while (this.asked.length && gl.getQueryParameter(this.asked[0], gl.QUERY_RESULT_AVAILABLE)) { const q = this.asked.shift(), ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; if (!gl.getParameter(e.GPU_DISJOINT_EXT) && ms > 0 && ms < 1000) this.took.push(ms); gl.deleteQuery(q); }
+  }
+  /** since: time since the last picture [s]; idle: nothing to be learned from it (loading, out of sight). Sharpness first, then the level if that is automatic. */
+  tune(since, idle) {
+    const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; return; }
+    s.sum += since; if (++s.n < 8 || s.sum < 1.5) return; const each = s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[this.took.length >> 1] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
+    const { low, top } = this, slow = each > 1 / 52 && (work === null || work > ROOM) || work > FULL && each > 1 / 58;                  // a slow page with an idle graphics card gains nothing from a blurred picture
+    if (slow) {
+      s.calm = 0; if (++s.slow < 2) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
+      const to = this.ratio * (work ? Math.min(0.92, Math.max(0.7, Math.sqrt(ROOM / work))) : 0.85);
+      if (this.ratio > low * 1.02) this.ratio = Math.max(low, to), this.size(); else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; this.changed?.(); }
+      return;
+    }
+    s.slow = 0; if (now < s.wait) return; const up = Math.min(top, this.ratio * 1.12);
+    if (this.ratio < top * 0.98) { if (work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57 && ++s.calm > 4) { s.calm = 0; s.up = work === null; this.ratio = up; this.size(); } return; }
+    s.up = false; if (this.auto && !this.phone && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(); this.keep(); }
+  }
+}

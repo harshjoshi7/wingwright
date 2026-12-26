@@ -1,15 +1,18 @@
 // The ground: a quadtree of Web-Mercator tiles refined around the camera, each a 32 x 32 grid with skirts that hide
 // cracks between levels. Heights and pictures come with the simulator (scenery/<airport>/, made by
-// tools/build_scenery.py). Where the internet allows, sharper satellite photos from Esri are laid over them.
+// tools/build_scenery.py). Where the internet allows, sharper aerial photos are laid over them near the camera, and
+// scenery/detail.webp (tools/ground_detail.py) adds grass, soil and asphalt close up.
 // The flight model takes its heights from the same data (raw), so wheels touch what is drawn.
 import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
-import { AIR, inAir } from "./sky.js";
+import { AIR, LOOK, inAir } from "./sky.js";
 
-const SEG = 32, MAX_Z = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 8;
+const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 export const FIELD = 2048, FAR = 61440; const N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
-const PHOTO = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; basemap: photos of basemap.at, which photos.js cleans up.
+const ESRI = { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", from: ROOT_Z, to: 17, credit: "Close-up photos © Esri, Maxar, Earthstar Geographics" };
+const PHOTOS = { LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, basemap: true, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' } };
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
@@ -30,10 +33,10 @@ vec3 groundPicture(vec2 p) {
 }`;
 
 export class Terrain {
-  constructor(scene, frame, heightFilter, icao, small = false) {
-    this.scene = scene; this.frame = frame; this.filter = heightFilter; this.small = small; // filter(N, E, h) -> h
+  constructor(scene, frame, heightFilter, icao, quality) {
+    this.scene = scene; this.frame = frame; this.filter = heightFilter; this.small = quality.small; this.q = quality; this.source = PHOTOS[icao] ?? ESRI; // filter(N, E, h) -> h
     this.group = new THREE.Group(); scene.add(this.group); this.tiles = new Map(); this.frameNo = 0; this.disposed = false;
-    this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0 };
+    this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0, waiting: new Map(), come: [] };
     const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
     this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none } }; this.blank = [grey, none];
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
@@ -50,7 +53,7 @@ export class Terrain {
       let img = await createImageBitmap(blob, opt); if (img.width > max) { const big = img; img = await createImageBitmap(big, { resizeWidth: max, resizeHeight: max, resizeQuality: "high" }); big.close(); }
       if (this.disposed) return img.close();
       const u = this.uniforms[k], old = u.value, sharper = !(img.width < old.image.width); if (!sharper) return img.close();
-      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 8; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; u.value = t; if (!this.blank.includes(old)) { old.dispose(); old.image.close?.(); }
+      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.q.aniso; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; u.value = t; if (!this.blank.includes(old)) { old.dispose(); old.image.close?.(); }
       await new Promise(r => setTimeout(r, 60));                                     // one big picture to the graphics card at a time
     };
     // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
@@ -73,25 +76,39 @@ export class Terrain {
     const w = Math.min(1, Math.max(0, (MID - Math.max(Math.abs(N), Math.abs(E))) / 1500));
     return this.filter(N, E, (w > 0 ? w * at(this.hMid, MID, N_MID) : 0) + (w < 1 ? (1 - w) * at(this.hFar, FAR, N_FAR) : 0));
   }
-  material(map) {
+  /** The ground's paint. part: which piece of the photo this square shows, as [size, x, y] (all of it, or a piece of a wider photo until its own arrives). */
+  material(map, part = [1, 0, 0]) {
     const m = inAir(new THREE.MeshBasicMaterial({ map }), sh => {
-      Object.assign(sh.uniforms, this.uniforms);
+      Object.assign(sh.uniforms, this.uniforms, { uPart: { value: new THREE.Vector3(...part) } });
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN;${GROUND_GLSL}
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail;${GROUND_GLSL}
         vec2 slope(vec2 p, vec2 dx, vec2 dy) { float a = textureGrad(uNoise, p, dx, dy).g; return vec2(a - textureGrad(uNoise, p + vec2(.006, 0.), dx, dy).g, a - textureGrad(uNoise, p + vec2(0., .006), dx, dy).g); }`)
         .replace("#include <map_fragment>", `
         float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
         #ifdef USE_MAP
-          vec3 g = texture2D(map, vMapUv).rgb;
+          vec4 photo = texture2D(map, vMapUv * uPart.x + uPart.yz); vec3 g = photo.rgb; if (photo.a < .99) g = mix(groundPicture(p), g, smoothstep(.9, .99, photo.a));
         #else
           vec3 g = groundPicture(p);
         #endif
-        float n1 = texture2D(uNoise, p / 11.).b - .5, n2 = texture2D(uNoise, p / 83.).r - .5, n3 = texture2D(uNoise, p.yx / 260.).b - .5;
-        g *= 1. + n1 * .5 * (1. - smoothstep(30., 420., dist)) + n2 * .3 * (1. - smoothstep(300., 2600., dist)) + n3 * .55 * (1. - smoothstep(700., 5000., dist));
+        if (dist < 5000.) {
+          vec3 n0 = vec3(textureGrad(uNoise, p / 11., px / 11., py / 11.).b, textureGrad(uNoise, p / 83., px / 83., py / 83.).r, textureGrad(uNoise, p.yx / 260., px.yx / 260., py.yx / 260.).b) - .5;
+          g *= 1. + n0.x * .5 * (1. - smoothstep(30., 420., dist)) + n0.y * .3 * (1. - smoothstep(300., 2600., dist)) + n0.z * .55 * (1. - smoothstep(700., 5000., dist));
+        }
+        #ifdef DETAIL
+          if (dist < 260.) {                                                                          // the colour of the photo says what grows or lies there
+            float hi = max(g.r, max(g.g, g.b)), lo = min(g.r, min(g.g, g.b)), green = smoothstep(.02, .14, (g.g - max(g.r, g.b)) / (hi + .01)), grey = (1. - green) * (1. - smoothstep(.16, .34, (hi - lo) / (hi + .01))); vec3 what = vec3(green, 1. - green - grey, grey);
+            vec2 q = vec2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8), qx = vec2(px.x * .8 - px.y * .6, px.x * .6 + px.y * .8), qy = vec2(py.x * .8 - py.y * .6, py.x * .6 + py.y * .8);
+            float near = dot(what, textureGrad(uDetail, p / 3.2, px / 3.2, py / 3.2).rgb) - .5, wide = dot(what, textureGrad(uDetail, q / 17., qx / 17., qy / 17.).rgb) - .5;
+            g *= max(.15, 1. + (near * 1.5 * (1. - smoothstep(15., 90., dist)) + wide * .9 * (1. - smoothstep(60., 260., dist))) * dot(what, vec3(1., .9, .55)));
+          }
+        #endif
         vec3 n = normalize(vN); g *= mix(1., clamp((.45 + max(dot(n, uSun), 0.)) / (.45 + max(uSun.y, 0.)), .35, 1.6), .75 * uDay);
         g *= uTint;
-        vec3 cov = vec3(texture2D(uCover, p / ${2 * FAR}. + .5).r, texture2D(uCover, p / ${2 * NEAR}. + .5).g, texture2D(uCover, p / ${2 * MID}. + .5).b);
-        float wet = mix(cov.g, mix(cov.b, cov.r, step(${MID}., far)), step(${NEAR}., far)); wet = smoothstep(.35, .65, wet);
+        #ifdef SHADE
+          if (dist < 2200.) g *= mix(vec3(.32, .37, .49), vec3(1.), mix(1., lightAt(cameraPosition + vAir, 0.), uDay));                    // in the shade the light of the blue sky is left
+        #endif
+        vec3 pick = far < ${NEAR}. ? vec3(0., 1., 0.) : far < ${MID}. ? vec3(0., 0., 1.) : vec3(1., 0., 0.); float across = 2. * dot(pick, vec3(${FAR}., ${NEAR}., ${MID}.));
+        float wet = smoothstep(.35, .65, dot(textureGrad(uCover, p / across + .5, px / across, py / across).rgb, pick));
         if (wet > .01) {
           float calm = smoothstep(100., 4000., dist); vec3 v = vAir / dist;
           vec2 s = slope(p / 61. + uTime * .012, px / 61., py / 61.) + slope(p.yx / 190. - uTime * .006, px.yx / 190., py.yx / 190.) * 1.4 + slope(p / 1700. + uTime * .001, px / 1700., py / 1700.) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
@@ -102,12 +119,13 @@ export class Terrain {
           g = mix(g, w, wet);
         }
         if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
-          float town = texture2D(uTown, p / ${2 * MID}. + .5).b * step(far, ${MID}.) * (1. - wet); vec2 q = p / 42. + (texture2D(uNoise, p / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = fwidth(q.x) + fwidth(q.y);
+          vec2 t = p / ${2 * MID}., q = p / 42. + (textureGrad(uNoise, p / 2600., px / 2600., py / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float town = textureGrad(uTown, t + .5, px / ${2 * MID}., py / ${2 * MID}.).b * step(far, ${MID}.) * (1. - wet);
+          float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = (abs(px.x) + abs(py.x) + abs(px.y) + abs(py.y)) / 42.;
           float lamp = step(.45, h) * ((1. - smoothstep(.01, .09 + e, length(f))) * 1.5 + .06 * (1. - smoothstep(0., .5, length(f))));
           g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * (1. - smoothstep(.1, .7, uDay));
         }
         diffuseColor.rgb = g;`)
-        .replace("#include <colorspace_fragment>", `{ vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }
+        .replace("#include <colorspace_fragment>", `if (far > 50000.) { vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }
         #include <colorspace_fragment>`);
     });
     m.toneMapped = false; return m;
@@ -125,14 +143,14 @@ export class Terrain {
   }
   children(t) { return [0, 1, 2, 3].map(i => this.tile(t.z + 1, 2 * t.x + (i & 1), 2 * t.y + (i >> 1))); }
   build(t) {
-    const n = SEG + 1, pos = [], uv = [], nor = [], idx = [], k = Math.max(1, Math.ceil(25 / (t.size / SEG))), m = n + 2 * k, H = new Float32Array(m * m), P = new Float32Array(2 * m * m);
+    const SEG = points(t.z), n = SEG + 1, pos = [], uv = [], nor = [], idx = [], k = Math.max(1, Math.ceil(25 / (t.size / SEG))), m = n + 2 * k, H = new Float32Array(m * m), P = new Float32Array(2 * m * m);
     for (let j = 0; j < m; j++) {                                // the grid with a margin of k points, for the slopes at the edges
       const lat = tileLat(t.y + (j - k) / SEG, t.z);
       for (let i = 0; i < m; i++) { const { N, E } = this.frame.toLocal(lat, t.lon0 + (t.lon1 - t.lon0) * (i - k) / SEG), q = j * m + i; H[q] = this.raw(N, E); P[2 * q] = N; P[2 * q + 1] = E; }
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const q = (j + k) * m + i + k, N = P[2 * q], E = P[2 * q + 1], sE = (H[q + k] - H[q - k]) / (P[2 * (q + k) + 1] - P[2 * (q - k) + 1]), sN = (H[q - k * m] - H[q + k * m]) / (P[2 * (q - k * m)] - P[2 * (q + k * m)]), l = Math.hypot(sE, sN, 1);
-      pos.push(E, H[q] - curvatureDrop(N, E), -N); uv.push(i / SEG, 1 - j / SEG); nor.push(-sE / l, 1 / l, sN / l);
+      pos.push(E, H[q] - curvatureDrop(N, E), -N); uv.push(i / SEG, j / SEG); nor.push(-sE / l, 1 / l, sN / l);
     }
     for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
     // skirts: a lowered copy of the boundary ring
@@ -147,49 +165,73 @@ export class Terrain {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx); geo.computeBoundingSphere();
-    t.mesh = new THREE.Mesh(geo, this.mat); t.mesh.visible = false; t.mesh.renderOrder = -t.z; this.stats.loaded++; this.group.add(t.mesh);
+    t.mesh = new THREE.Mesh(geo, this.mat); t.mesh.visible = false; t.mesh.renderOrder = -t.z; this.stats.loaded++; this.group.add(t.mesh); this.paintTile(t);
   }
   // ---------------------------------------------------------------- sharper photos over the built-in picture
-  photo(t, prio) { t.prio = prio; if (t.photo || !this.photos.on) return; t.photo = "queued"; this.photos.queue.push(t); }
+  /** Shows a square with its own photo, or with its piece of the next wider one, or with the built-in picture. */
+  paintTile(t) {
+    if (!t.mesh) return; let from = t, part = [1, 0, 0]; while (from && !from.tex && from.z > this.source.from) { part = [part[0] / 2, (part[1] + (from.x & 1)) / 2, (part[2] + (from.y & 1)) / 2]; from = this.tiles.get(`${from.z - 1}/${from.x >> 1}/${from.y >> 1}`); }
+    const tex = from?.tex ?? null; if (t.shows === tex) return; if (t.shows) { t.mesh.material.dispose(); this.release(t.shows); }
+    t.shows = tex; if (tex) tex.users++; t.mesh.material = tex ? this.material(tex, part) : this.mat;
+  }
+  get fineOnes() { return !!(this.q.fine && this.source.fine); }
+  release(tex) { if (--tex.users <= 0) { tex.dispose(); tex.image.close?.(); } }
+  photo(t, prio) { t.prio = prio; if (t.photo || !this.photos.on || t.z < this.source.from || t.z > this.source.to) return; t.photo = "queued"; this.photos.queue.push(t); }
   pump() {
     const P = this.photos; P.queue.sort((a, b) => a.prio - b.prio);
     while (P.on && P.active < PHOTOS_AT_ONCE && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
-      if (this.frameNo - t.lastUsed > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
-      P.active++; t.photo = "loading"; const done = tex => {
-        P.active--; if (!tex) { t.photo = "none"; if (++P.failed >= 4 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
-        P.ok++; if (this.disposed || !t.mesh) { tex.dispose(); t.photo = null; return; }
-        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; t.mesh.material = this.material(tex); t.photo = "shown"; this.stats.photos++;
-      };
-      (this.loader ??= new THREE.TextureLoader().setCrossOrigin("anonymous")).load(PHOTO(t.z, t.x, t.y), done, undefined, () => done(null));
+      if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
+      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, basemap, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, basemap, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
     }
   }
+  get worker() {
+    return this.hand ??= Object.assign(new Worker(new URL("./photos.js", import.meta.url)), { onmessage: ({ data: { id, picture } }) => {
+      const P = this.photos, t = P.waiting.get(id); P.waiting.delete(id); P.active--;
+      if (!picture) { if (t) t.photo = "none"; if (++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
+      P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; } P.come.push([t, picture]);
+    } });
+  }
+  /** Every picture: hands over at most two photos, because each takes the graphics card a moment. */
+  deliver() {
+    for (let k = 0; k < 2 && this.photos.come.length; k++) {
+      const [t, img] = this.photos.come.shift(); if (!t.mesh) { img.close(); t.photo = null; continue; }
+      const tex = new THREE.Texture(img); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.q.aniso; tex.needsUpdate = true; tex.users = 1;
+      t.tex = tex; t.photo = "shown"; this.stats.photos++; this.repaint(t);
+    }
+  }
+  repaint(t) { this.paintTile(t); if (t.z < FINEST + 2) for (let i = 0; i < 4; i++) { const k = this.tiles.get(`${t.z + 1}/${2 * t.x + (i & 1)}/${2 * t.y + (i >> 1)}`); if (k && !k.tex) this.repaint(k); } }
+  forgetPhoto(t) { if (t.photo !== "loading") t.photo = null; if (!t.tex) return; const old = t.tex; t.tex = null; this.stats.photos--; this.repaint(t); this.release(old); }
+  /** After another choice of quality: photos of the other sharpness are fetched as the squares come into view. */
+  renew() { for (const t of this.tiles.values()) if (t.fine !== undefined && t.fine !== this.fineOnes) this.forgetPhoto(t); this.photos.queue = []; }
   // ---------------------------------------------------------------- level of detail
-  update(camN, camE, camH) {
-    if (!this.hMid) return;
+  update(camN, camE, camH, camera) {
+    if (!this.hMid) return; const deepest = Math.min(this.source.to, Math.max(FINEST, this.q.photoZ - (this.fineOnes ? 1 : 0))); if (camera) (this.eye ??= new THREE.Frustum()).setFromProjectionMatrix((this.eyeM ??= new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.frameNo++; const start = performance.now(), rush = this.fine ? BUILD_MS : 60; let vis = 0; this.fine = false;     // hurry until the ground below is drawn in full detail
     for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = false;
     const dist = t => Math.hypot(Math.max(Math.abs(camN - t.cN) - t.size / 2, 0), Math.max(Math.abs(camE - t.cE) - t.size / 2, 0), camH);
+    const seen = t => dist(t) < t.size * 0.6 || !this.eye || this.eye.intersectsSphere(t.mesh.geometry.boundingSphere);
     const visit = t => {
       t.lastUsed = this.frameNo; const d = dist(t); if (!t.mesh) this.build(t);
-      if (t.z < MAX_Z && d < SPLIT * t.size) {
+      if (t.z < deepest && d < SPLIT * t.size) {
         const kids = this.children(t).sort((a, b) => dist(a) - dist(b)); let all = true;
         for (const k of kids) { k.lastUsed = this.frameNo; if (!k.mesh) { if (performance.now() - start < rush) this.build(k); else all = false; } }
+        if (all && t.z === 16 && !t.tex && seen(t)) { t.lastSeen = this.frameNo; this.photo(t, -1); }     // one wider photo first: it covers all the squares inside it until theirs arrive
         if (all) return kids.forEach(visit);                                                      // until then the parent covers the area
       }
-      t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z === MAX_Z || d >= SPLIT * t.size)) this.fine = true; this.photo(t, d / t.size);
+      t.mesh.visible = true; vis++; if (d <= camH * 1.01 && (t.z >= deepest || d >= SPLIT * t.size)) this.fine = true; if (seen(t)) { t.lastSeen = this.frameNo; this.photo(t, d / t.size - (t.z < 15 ? 2 : 0)); }
     };
     this.roots.forEach(visit); this.stats.visible = vis; this.pump(); if (this.fine && this.painted) this.there = true;
     if (this.tiles.size > 900) for (const [k, t] of this.tiles) if (this.frameNo - t.lastUsed > 600 && t.z > ROOT_Z) { this.drop(t); this.tiles.delete(k); }
+    if (this.stats.photos > this.q.photos) [...this.tiles.values()].filter(t => t.tex && t.lastSeen !== this.frameNo && !(t.z === 16 && t.lastUsed === this.frameNo)).sort((a, b) => a.lastSeen - b.lastSeen).slice(0, this.stats.photos - this.q.photos + 20).forEach(t => this.forgetPhoto(t));      // the graphics memory is not endless
   }
   drop(t) {
-    if (!t.mesh) return;
-    t.mesh.geometry.dispose(); if (t.mesh.material !== this.mat) { t.mesh.material.map.dispose(); t.mesh.material.dispose(); this.stats.photos--; }
-    this.group.remove(t.mesh); t.mesh = t.photo = null; this.stats.loaded--;
+    if (!t.mesh) return; if (t.tex) { this.release(t.tex); t.tex = null; this.stats.photos--; } if (t.shows) { t.mesh.material.dispose(); this.release(t.shows); t.shows = null; }
+    t.mesh.geometry.dispose(); this.group.remove(t.mesh); t.mesh = t.photo = null; this.stats.loaded--;
   }
   dispose() {
     files.forget(this.dir);
-    this.disposed = true; this.photos.on = false;                                    // loads still running see this and stop
+    this.disposed = true; this.photos.on = false; this.hand?.terminate(); this.photos.come.forEach(([, img]) => img.close());                                    // loads still running see this and stop
     for (const t of this.tiles.values()) this.drop(t);
     this.scene.remove(this.group); this.tiles.clear(); this.mat.dispose(); for (const u of Object.values(this.uniforms)) { u.value.image?.close?.(); u.value.dispose(); }
   }

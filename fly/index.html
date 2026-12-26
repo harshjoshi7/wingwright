@@ -36,6 +36,7 @@
 <link rel="modulepreload" href="js/flight.js">
 <link rel="modulepreload" href="js/flighttest.js">
 <link rel="modulepreload" href="js/geo.js">
+<link rel="modulepreload" href="js/graphics.js">
 <link rel="modulepreload" href="js/hud.js">
 <link rel="modulepreload" href="js/map.js">
 <link rel="modulepreload" href="js/obstacles.js">
@@ -44,6 +45,7 @@
 <link rel="modulepreload" href="js/places.js">
 <link rel="modulepreload" href="js/ready.js">
 <link rel="modulepreload" href="js/runway.js">
+<link rel="modulepreload" href="js/shade.js">
 <link rel="modulepreload" href="js/scenery.js">
 <link rel="modulepreload" href="js/sky.js">
 <link rel="modulepreload" href="js/sound.js">
@@ -58,7 +60,7 @@
   <p id="no3d" role="status" hidden>This browser cannot show the scenery because WebGL is off. The aircraft still flies: use the instruments below.</p>
   <canvas id="hud"></canvas>
 </div>
-<div id="attrib">Contains modified Copernicus Sentinel data 2025, 2026. © OpenStreetMap contributors, Overture Maps Foundation. <a href="scenery/LICENCE.md">All sources</a><span id="esri" hidden>. Close-up photos © Esri, Maxar, Earthstar Geographics</span></div>
+<div id="attrib">Contains modified Copernicus Sentinel data 2025, 2026. © OpenStreetMap contributors, Overture Maps Foundation. <a href="scenery/LICENCE.md">All sources</a><span id="esri" hidden></span></div>
 <div id="board">
   <div id="instr">
     <canvas id="dials" role="img" aria-label="Airspeed, artificial horizon, altitude, turn and slip, heading and climb"></canvas>
@@ -152,6 +154,9 @@
     <button class="b" data-cam="cockpit">Cockpit</button><button class="b" data-cam="chase">Behind</button>
     <button class="b" data-cam="tower">Tower</button><button class="b" data-cam="orbit">Orbit</button>
   </div>
+  <label id="graphicsL">Picture quality</label>
+  <div class="row" role="group" aria-labelledby="graphicsL"><button class="b" data-graphics="">Auto</button><button class="b" data-graphics="low">Low</button><button class="b" data-graphics="medium">Medium</button><button class="b" data-graphics="high">High</button><button class="b" data-graphics="ultra">Ultra</button></div>
+  <div class="note" id="graphicsNote"></div>
   <label for="time">Local solar time <span id="timeLbl"></span></label>
   <input type="range" id="time" min="4" max="21" step="0.05" value="10.5" aria-label="Local solar time">
   <label for="clouds">Cloud cover <span id="cloudLbl"></span></label>

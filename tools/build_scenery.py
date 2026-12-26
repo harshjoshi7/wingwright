@@ -87,7 +87,7 @@ def sample(url, la, lo, res):
 
 def mosaic(p, half, n):
     import mgrs
-    m = mgrs.MGRS(); la, lo = p.grid(half, n); q = np.linspace(0, n - 1, 9).astype(int)
+    m = mgrs.MGRS(); la, lo = p.grid(half, n); q = np.linspace(0, n - 1, 41).astype(int)     # close together: some squares are narrow strips
     ts = [m.toMGRS(la[i, j], lo[i, j], MGRSPrecision=0) for i in q for j in q]; home = m.toMGRS(p.lat, p.lon, MGRSPrecision=0)
     months = (1, 2, 3, 11, 12) if p.lat < 0 else (5, 6, 7, 8, 9)
     out = np.zeros((n, n, 3), "u1"); have = np.zeros((n, n), bool); day = None
@@ -98,7 +98,7 @@ def mosaic(p, half, n):
             if have.all(): break
             o = sample(SENTINEL + s[1], la, lo, 2 * half / n)
             if o is None: break
-            v = o.max(-1) > 0; new, lap = v & ~have, v & have
+            v = cv2.erode((o.max(-1) > 0).astype('u1'), np.ones((5, 5))) > 0; new, lap = v & ~have, v & have            # without its rim, which fades to black
             if new.sum() < 50: continue
             if lap.sum() > 4000: o = np.clip(o * np.clip(out[lap].astype("f4").mean(0) / np.maximum(o[lap].astype("f4").mean(0), 1), .7, 1.4), 0, 255).astype("u1")   # match colours
             out[new] = o[new]; have |= v; day = day or s[2].split("_")[2][:8]

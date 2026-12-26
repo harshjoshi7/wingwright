@@ -59,7 +59,7 @@ opening the file directly:
 
 Then open http://127.0.0.1:8767/fly/ in Edge or Chrome. The live version is at
 https://wingwrightaero.vercel.app/fly/.
-The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper Esri photos are laid on top. Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
+The scenery around each airport is in `fly/scenery/` and needs no internet. With a connection, sharper photos are laid on top (basemap.at at Innsbruck, Esri elsewhere). Press `H` in the simulator for the controls; phones and tablets get an on-screen stick, throttle and rudder.
 
 **Check the browser flight model against Python** (needs Node.js; also run by pytest):
 
@@ -463,7 +463,8 @@ Derived from the assumed engine (information only): maximum level speed at sea l
 | Runways | [OurAirports](https://ourairports.com/data/) `runways.csv` (public domain), retrieved 10 Dec 2026 | Threshold coordinates, elevations, true headings, width and displaced thresholds for LOWI, KSFO (10R/28L), LXGB, NZQN and EGLC |
 | Fields, roads, water, buildings, trees | [Sentinel-2](https://registry.opendata.aws/sentinel-2-l2a-cogs/) pictures, [Overture Maps](https://overturemaps.org/), ESA WorldCover | Made by `tools/build_scenery.py`; licences in [`fly/scenery/LICENCE.md`](../fly/scenery/LICENCE.md) |
 | Elevation | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (open data; sources include SRTM, GMTED2010, NED and ETOPO1) | Stored in `height.bin` for each airport. Sea level is clamped at 0 m (no bathymetry). The terrain is blended to the runway elevation within 300 m of the strip |
-| Close-up photos, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
+| Close-up photos at Innsbruck, when online | [basemap.at](https://basemap.at) orthophoto | CC BY 4.0, attribution shown in the app |
+| Close-up photos elsewhere, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
 | Sky | Own colour model that follows the height of the sun (`fly/js/sky.js`), sun position from date, latitude and local solar time | Sun position accurate to about 1 deg |
 | Runway markings, lights, PAPI | Drawn by the app to the ICAO Annex 14 layout (simplified). PAPI units are set at 2.50, 2.83, 3.17 and 3.50 deg | |
 
@@ -554,4 +555,4 @@ pyproject.toml         package metadata (pip install -e .) and pytest settings
 
 ## Licence
 
-MIT, see [LICENSE](../LICENSE). It does not cover the scenery in `fly/scenery/`, the C-101 models in `fly/aircraft/c101/` or the Esri photos that the simulator loads when online. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`fly/fonts/`).
+MIT, see [LICENSE](../LICENSE). It does not cover the scenery in `fly/scenery/`, the C-101 models in `fly/aircraft/c101/` or the photos that the simulator loads when online. The terrain and runway data and three.js keep their own terms, and the typeface Hanken Grotesk is under the SIL Open Font License (`fly/fonts/`).
