@@ -7,7 +7,7 @@
 #lab-cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .lab-top { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; } .lab-more { flex: none; height: 46px; } .lab-more[aria-expanded=true] { background: var(--deep); color: #fff; }
 .stations { display: flex; gap: 2px; background: var(--rule); border-radius: 23px; padding: 3px; }
-.stations button { border: 0; background: none; height: 40px; padding: 0 18px; border-radius: 20px; font-weight: 600; color: var(--deep); white-space: nowrap; } .stations button:hover { background: #fff; } .stations button[aria-pressed=true] { background: var(--primer); }
+.stations button { border: 0; background: none; height: 40px; padding: 0 18px; border-radius: 20px; font-weight: 600; color: var(--deep); white-space: nowrap; } .stations button:hover { background: #fff; } .stations button[aria-pressed=true] { background: var(--primer); } .stations .short { display: none; }
 .lab .tag-card { max-height: calc(100% - 290px); overflow: auto; } .lab .t-read { margin-top: 10px !important; } .t-second { margin-top: 1px !important; font-size: 13.5px; line-height: 1.3; }
 .lab .fix button[aria-pressed=true] { background: var(--deep); color: #fff; }
 
@@ -20,7 +20,7 @@
 .lab-chart .dot { stroke: #f4f5ef; stroke-width: 2; }
 .lab-chart .l.new { stroke: #c62f1d; } .lab-chart .dot.new { fill: #c62f1d; } .lab-side i.new { border-color: #c62f1d; }
 .lab-chart .l.old { stroke: #1d6fae; } .lab-chart .dot.old { fill: #1d6fae; } .lab-side i.old { border-color: #1d6fae; }
-.lab-chart .dot.here { fill: none; stroke: var(--deep); stroke-width: 2.5; r: 7.5px; } #wing-lay { cursor: pointer; } .wing-lay-t { margin-bottom: 16px !important; }
+.lab-chart .dot.here { fill: none; stroke: var(--deep); stroke-width: 2.5; r: 7.5px; } :is(#wing-lay, #body-lay) { cursor: pointer; } .wing-lay-t { margin-bottom: 16px !important; }
 .lab-chart .l.third { stroke: #8a6d00; } .lab-chart .dot.third { fill: #8a6d00; } .lab-side i.third { border-color: #8a6d00; }
 .tip { position: absolute; z-index: 3; min-width: 150px; background: var(--deep); color: #fff; padding: 7px 10px 8px; font-size: 13.5px; pointer-events: none; } .tip p { font-weight: 600; } .tip li { display: flex; align-items: center; gap: 8px; } .tip b { margin-left: auto; font-variant-numeric: tabular-nums; } .tip i.old { border-color: #7fb4dc; } .tip i.new { border-color: #ff7a55; } .tip i.third { border-color: #ffd34d; }
 
@@ -41,7 +41,7 @@
 
 @media (max-width: 1280px) { .foil-own label { display: none; } .lab-side { width: 290px; } }
 @media (max-width: 900px), (max-height: 620px) {
-  .lab-top { left: 10px; right: 10px; top: 58px; transform: none; } .stations { flex: 1; justify-content: space-between; } .stations button { flex: 1; padding: 0 6px; font-size: 14px; height: 38px; }
+  .lab-top { left: 10px; right: 10px; top: 58px; transform: none; } .stations { flex: 1; justify-content: space-between; } .stations button { flex: 1; padding: 0 6px; font-size: 14px; height: 38px; } .stations span { display: none; } .stations .short { display: inline; }
   .lab .tag-card { top: 110px; } .lab .tag-card .t-read { display: none; } .lab .tag-act { margin-top: 8px; }
   .lab.charts .lab-side { display: block; left: 10px; right: 10px; top: 110px; width: auto; max-height: none; bottom: 176px; z-index: 3; }
   .lab-more { height: 44px; padding: 0 12px; font-size: 14px; }
@@ -68,7 +68,8 @@
 .lab-side .wing-scale { background: #fff; margin: 6px 0 14px; } .wing-scale button { flex: 1; padding: 0 6px; white-space: nowrap; }
 @media (pointer: coarse) { .wing-top button { min-height: 40px; align-items: center; } }
 @media (min-width: 901px) and (min-height: 621px) { .lab .tag-card { max-height: calc(100% - 96px - var(--tray, 200px)); } }
-@media (min-width: 901px) and (min-height: 621px) and (max-height: 800px) { .lab[data-st=wing] .t-read div { padding: 3px 0; } .lab[data-st=wing] .t-score { margin-top: 10px; } }
+@media (min-width: 901px) and (min-height: 621px) and (max-height: 940px) { .lab[data-st=body] .t-read div { padding: 4px 0; } }
+@media (min-width: 901px) and (min-height: 621px) and (max-height: 800px) { .lab:is([data-st=wing], [data-st=body]) .t-read div { padding: 3px 0; } .lab:is([data-st=wing], [data-st=body]) .t-score { margin-top: 10px; } .lab[data-st=body] .t-read div { padding: 1px 0; } .lab[data-st=body] .t-fault { margin: 4px 0; } }
 .wing-peak { position: absolute; left: 0; top: 0; z-index: 0; width: 0; height: 0; pointer-events: none; font-size: 13.5px; color: #fff; } .wing-peak[hidden] { display: none; }
 .wing-peak::before { content: ''; position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--deep); } .wing-peak::after { content: ''; position: absolute; left: -1px; top: -40px; width: 2px; height: 34px; background: var(--deep); }
 .wing-peak p { position: absolute; left: -1px; bottom: 38px; white-space: nowrap; background: var(--deep); padding: 4px 9px 5px; line-height: 1.25; } .wing-peak.low::after { top: 6px; } .wing-peak.low p { bottom: auto; top: 38px; } .wing-peak b { display: block; font-weight: 600; }
@@ -101,3 +102,7 @@
   .lab-tray { display: flex; align-items: end; gap: 20px; overflow-x: auto; scrollbar-width: none; padding-top: 8px; } .lab-tray > * { flex: none; margin: 0; } .lab-tray > .lab-dials { order: -1; overflow: visible; } .foil-lib { overflow: visible; }
 }
 @media (max-width: 520px) { .air-grip:not(.on, :focus, :focus-within) span { opacity: 0; pointer-events: none; } }   /* on a phone the label waits until the handle is touched */
+
+/* station 4: names on the loads that act on the body */
+.body-force { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; white-space: nowrap; background: rgb(31 42 27 / .82); color: #fff; font-size: 13px; line-height: 1.2; padding: 3px 8px 4px; transition: opacity .15s; } .body-force b { font-weight: 600; font-variant-numeric: tabular-nums; } .body-force[hidden] { display: none; }
+.wing-peak.left p { left: auto; right: -1px; }

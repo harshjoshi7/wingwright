@@ -124,7 +124,7 @@ function ground(look, seed) {
     for (let i = 0; i < 420; i++) { const x = R() * w, y = R() * h, r = 12 + R() * 60; k.copy(a).lerp(b, R()); for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) { const q = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); q.addColorStop(0, '#' + k.getHexString() + '66'); q.addColorStop(1, '#' + k.getHexString() + '00'); c.fillStyle = q; c.fillRect(x + dx - r, y + dy - r, 2 * r, 2 * r); } }
     for (let i = 0; i < 9000; i++) { c.fillStyle = `rgba(${R() < 0.5 ? '20,30,10' : '255,255,230'},.07)`; c.fillRect(R() * w, R() * h, 2, 2); }
   }, 140, 140);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(11000, 11000), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(11000, 11000, 44, 44), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; return m;
 }
 function hills(look, kind, seed) {
   const R = rand(seed), g = new THREE.Group(), snow = kind === 'alps';

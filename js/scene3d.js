@@ -89,80 +89,7 @@ function liftingSurface(loop, stations, vertical, colors) {
   return g;
 }
 
-/*
- * Cessna 172-style fuselage. Stations are my own estimates from published C172S
- * overall dimensions (length 8.28 m, cabin width ~1.1 m, height 2.72 m), given in metres
- * for the 8.28 m / 1.12 m baseline and scaled by the length and width inputs.
- * Columns: z aft of spinner tip, half-width, top, bottom (y up from thrust line), squareness.
- */
-const FUS0 = { L: 8.28, W: 1.12, zNose: 0.30 };
-const STATIONS = [
-  [0.30, 0.17, 0.16, -0.18, 2.0],
-  [0.42, 0.32, 0.25, -0.34, 2.3],
-  [0.70, 0.40, 0.32, -0.44, 2.5],
-  [1.10, 0.46, 0.38, -0.50, 2.7],
-  [1.37, 0.51, 0.42, -0.53, 2.8],
-  [1.72, 0.55, 0.73, -0.55, 2.9],
-  [2.05, 0.56, 0.92, -0.56, 2.9],
-  [2.60, 0.56, 0.95, -0.56, 2.9],
-  [3.20, 0.55, 0.95, -0.53, 2.9],
-  [3.75, 0.52, 0.93, -0.44, 2.8],
-  [4.40, 0.41, 0.72, -0.29, 2.6],
-  [5.20, 0.31, 0.53, -0.15, 2.5],
-  [6.20, 0.22, 0.43, -0.03, 2.4],
-  [7.30, 0.14, 0.37, 0.07, 2.3],
-  [8.05, 0.09, 0.33, 0.13, 2.2],
-  [8.28, 0.04, 0.28, 0.18, 2.0],
-];
-
-/** Monotone (Fritsch-Carlson) cubic through (xs, ys): no overshoot between stations. */
-function monotone(xs, ys) {
-  const n = xs.length, d = [], m = new Array(n).fill(0);
-  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
-  m[0] = d[0]; m[n - 1] = d[n - 2];
-  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
-  for (let i = 0; i < n - 1; i++) {
-    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
-    const al = m[i] / d[i], be = m[i + 1] / d[i], s = al * al + be * be;
-    if (s > 9) { const k = 3 / Math.sqrt(s); m[i] = k * al * d[i]; m[i + 1] = k * be * d[i]; }
-  }
-  return (x) => {
-    if (x <= xs[0]) return ys[0];
-    if (x >= xs[n - 1]) return ys[n - 1];
-    let i = 0; while (x > xs[i + 1]) i++;
-    const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
-    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
-  };
-}
-const col = (k) => STATIONS.map((r) => r[k]);
-const F = { hw: monotone(col(0), col(1)), top: monotone(col(0), col(2)), bot: monotone(col(0), col(3)), sq: monotone(col(0), col(4)) };
-
-function fuselageShape(L, W) {
-  const sz = L / FUS0.L, sw = W / FUS0.W;
-  const base = (z) => z / sz; // baseline station for a scaled z
-  const spinR = 0.17 * sw, spinL = FUS0.zNose * sz;
-  const hwZ = (z) => (z < spinL ? spinR * Math.sqrt(Math.max(0, 1 - Math.pow(1 - z / spinL, 2))) : F.hw(base(z)) * sw);
-  const topZ = (z) => (z < spinL ? hwZ(z) : F.top(base(z)) * sw);
-  const botZ = (z) => (z < spinL ? -hwZ(z) : F.bot(base(z)) * sw);
-  const s = {
-    sz, sw, spinR, spinL, hwZ, topZ, botZ,
-    sqZ: (z) => F.sq(base(z)),
-    hw: (t) => hwZ(t * L), top: (t) => topZ(t * L), bottom: (t) => botZ(t * L),
-    yc: (t) => (topZ(t * L) + botZ(t * L)) / 2,
-  };
-  /** Surface point at station z and section angle a (a = pi/2 is the top), pushed out by off. */
-  s.point = (z, a, off = 0) => {
-    const w = hwZ(z), tp = topZ(z), bt = botZ(z), c = (tp + bt) / 2, h = (tp - bt) / 2;
-    const e = 2 / s.sqZ(z), ca = Math.cos(a), sa = Math.sin(a);
-    const tumble = sa > 0 ? 1 - 0.08 * sa : 1;
-    const x = w * tumble * Math.sign(ca) * Math.pow(Math.abs(ca), e);
-    const y = c + h * Math.sign(sa) * Math.pow(Math.abs(sa), e);
-    if (!off) return [x, y, z];
-    const r = Math.hypot(x, y - c) || 1;
-    return [x + off * x / r, y + off * (y - c) / r, z];
-  };
-  return s;
-}
+const fuselageShape = window.WWFuselage.shape;      // one shape for the picture and for the structure
 
 /** Grid surface over z in [z0, z1] and angle in [a0, a1] (functions of fraction allowed). */
 function surfacePatch(shape, z0, z1, a0, a1, off, nz = 24, na = 16) {
@@ -259,7 +186,7 @@ function buildAircraft(a, res, opts) {
   const add = (m) => { m.castShadow = true; grp.add(m); return m; };
 
   // fuselage skin
-  add(new THREE.Mesh(fuselageGeom(a.fusLength, S), bodyMat));
+  const zone = { hull: [add(new THREE.Mesh(fuselageGeom(a.fusLength, S), bodyMat))] }, since = (n) => grp.children.slice(n); let mark = grp.children.length;      // parts by place, for the test lab
 
   // glazing: windscreen, door and rear-side windows, rear (omni-vision) window
   const Z = (z) => z * sz, off = 0.006;
@@ -284,6 +211,7 @@ function buildAircraft(a, res, opts) {
     G(0.50, 7.95, ...r(-0.03, 0.0), accentMat);
   });
 
+  zone.trim = since(mark); mark = grp.children.length;
   // spinner and propeller
   const prop = new THREE.Group();
   const prof = [];
@@ -312,6 +240,7 @@ function buildAircraft(a, res, opts) {
     m.scale.set(0.1 * sw, 0.07 * sw, 0.03); m.position.set(sd * 0.21 * sw, 0.02 * sw, Z(0.40)); grp.add(m);
   });
 
+  zone.nose = since(mark);
   // wing (its section, linear taper and washout from the inputs) with optional lift colouring
   const NS = 48, wingStations = [], colors = [];
   const llt = res.model.llt;
@@ -359,6 +288,7 @@ function buildAircraft(a, res, opts) {
     const l1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(segs), hingeMat); grp.add(l1); wingParts.push(l1);
   });
 
+  mark = grp.children.length;
   // tailplane (symmetric section, rounded-off tips); the elevator ends where the rounding starts
   const tLoop = nacaLoop('00' + String(Math.round(a.hTc * 100)).padStart(2, '0'), 20), tCut = cutAt(tLoop, 1 - size.elevChord), hst = [];
   const tailAt = (e) => {
@@ -393,6 +323,7 @@ function buildAircraft(a, res, opts) {
   const bandMat = std(opts.paint || COL.mod, 0.4, 0.1), bCut = cutAt(nacaLoop('0010', 16), 1 - size.rudChord), band = (loop) => liftingSurface(loop, finBand, true).scale(1.25, 1, 1), at = movers.rud.position;
   grp.add(new THREE.Mesh(band(bCut.box), bandMat)); movers.rud.add(new THREE.Mesh(band(bCut.flap).translate(-at.x, -at.y, -at.z), bandMat));
 
+  zone.tail = since(mark); mark = grp.children.length;
   // landing gear: spring-steel mains with wheel fairings, nose oleo
   if (a.gearDA > 0.02) {
     const gy = Lo.groundY, rM = 0.19 * sw, rN = 0.16 * sw;
@@ -413,6 +344,7 @@ function buildAircraft(a, res, opts) {
     wheel(0, zn, rN); pant(0, zn, rN);
     add(rod([0, S.botZ(zn) + 0.03, zn + 0.08], [0, gy + rN * 1.5, zn], 0.035, darkMat));
   }
+  zone.gear = since(mark);
   // aerofoil-section wing struts
   if (a.struts && a.wingMount !== 'low') {
     const zs = a.xWing + 0.12;
@@ -436,7 +368,7 @@ function buildAircraft(a, res, opts) {
     tail(s, u, side, off) { const st = between(hst, s); return new THREE.Vector3(s, st.h + side * (symmetric(a.hTc)(u) * st.chord + off), st.zLE + u * st.chord); },
     fin(s, u, side, off) { const st = between(vst, s); return new THREE.Vector3(side * (symmetric(a.vTc)(u) * st.chord + off), Lo.finBase + s, st.zLE + u * st.chord); },
   };
-  return { grp, Lo, prop, wingParts, skin, movers, size };
+  return { grp, Lo, prop, wingParts, zone, skin, movers, size };
 }
 
 /** Dashed outline of the baseline aircraft (planform, tail, fin, fuselage plan and side). */

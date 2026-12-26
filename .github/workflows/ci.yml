@@ -30,6 +30,8 @@ jobs:
         run: node tests/field.js
       - name: Wing structure
         run: node tests/structure.js && node tests/surfaces.js
+      - name: Fuselage structure
+        run: node tests/fuselage.js
       - name: Aircraft data files are what their scripts write
         run: node tools/c101.js && node tools/ready.js && git diff --exit-code -- fly/aircraft/*.json
   flight-model:

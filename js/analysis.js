@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   const node = typeof module !== 'undefined' && module.exports, G0 = 9.80665, RHO0 = 1.225;
-  const W = node ? require('./physics.js') : root.WW, AF = node ? require('./airfoil.js') : root.WWAirfoil, L = node ? require('./lattice.js') : root.WWLattice, S = node ? require('./structure.js') : root.WWStructure;
+  const W = node ? require('./physics.js') : root.WW, AF = node ? require('./airfoil.js') : root.WWAirfoil, L = node ? require('./lattice.js') : root.WWLattice, S = node ? require('./structure.js') : root.WWStructure, B = node ? require('./fuselage.js') : root.WWFuselage;
 
   /** Kulfan weights of the wing section. */
   const shapes = {};
@@ -120,6 +120,11 @@
     }
   }
 
+  /** What the body needs from the rest of the aircraft: tail load at the manoeuvring speed against load factor, and the mass of the wing. */
+  function bodyLoads(ac, r, o) {
+    const lat = (o && o.lat) || lattice(ac, r), st = (o && o.st) || structure(ac, r), n = r.vn.nPos, a = B.tailLoad(ac, lat, L.trim, r.vn.va, 1), b = (B.tailLoad(ac, lat, L.trim, r.vn.va, n) - a) / (n - 1); return { tail: [a - b, b], wing: 2 * st.mass.total };
+  }
+
   /**
    * What the simulator needs: derivatives at the cruise point in the simulator's (Nelson's) signs, the same set for
    * W.dynamicModes, and the strength of the wing. Load factors are for the mass that is flown (the wing breaks at a load, not at a g).
@@ -132,7 +137,7 @@
       struct: { limit: [v.nPos * k, v.nNeg * k], breaks: [up.n * k, down.n * k], where: [up.what, down.what], vd: v.vd, vf: Math.min(dyn.vf || Infinity, dyn.vd || Infinity), hz: dyn.modes[0].hz, tip: tip / (up.n * k), wing: 2 * st.mass.total } };
   }
 
-  const API = { sectionOf, lattice, structure, loadCase, corners, envelope, toBreak, breaking, dynamics, size, layouts, forFlight };
+  const API = { sectionOf, lattice, structure, loadCase, corners, envelope, toBreak, breaking, dynamics, size, layouts, bodyLoads, forFlight };
   root.WWAnalysis = API;
   if (node) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

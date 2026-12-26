@@ -462,9 +462,9 @@
    * landing (fuel burned down to the reserve) and zero fuel.
    */
   function weightBalance(ac, mac, xLeMac) {
-    const wingDelta = wingMassDelta(ac);
+    const wingDelta = wingMassDelta(ac), body = ac.bdMass || 0;                    // body: another fuselage structure, from the test lab
     const items = [
-      { k: 'empty', m: ac.massEmpty, x: ac.xEmpty },
+      { k: 'empty', m: ac.massEmpty + body, x: body ? (ac.massEmpty * ac.xEmpty + body * 0.42 * ac.fusLength) / (ac.massEmpty + body) : ac.xEmpty },
       { k: 'front', m: ac.massFront, x: ac.xFront },
       { k: 'rear', m: ac.massRear, x: ac.xRear },
       { k: 'bag', m: ac.massBag, x: ac.xBag },
@@ -494,7 +494,7 @@
     const to = check(sum(items));
     const landing = check(sum(items.map((i) => (i.k === 'fuel' ? { k: 'fuel', m: i.m - burn, x: i.x } : i))));
     const zfm = check(sum(items.filter((i) => i.k !== 'fuel')));
-    const mLow = Math.min(ac.massFwdBreak, zfm.m, ac.massEmpty + wingDelta) * 0.95;
+    const mLow = Math.min(ac.massFwdBreak, zfm.m, ac.massEmpty + body + wingDelta) * 0.95;
     const envelope = [[ac.cgFwdLight, mLow], [ac.cgFwdLight, Math.min(ac.massFwdBreak, ac.mtow)], [ac.cgFwdMtow, ac.mtow],
       [ac.cgAft, ac.mtow], [ac.cgAft, mLow], [ac.cgFwdLight, mLow]];
     return { items, wingDelta, to, landing, zfm, burn, fwdLimitAt, envelope, pct, mtowMargin: ac.mtow - to.m, xLeMac, mac };
@@ -841,7 +841,7 @@
    */
   function payloadRange(ac, n) {
     n = n || 8;
-    const oew = ac.massEmpty + wingMassDelta(ac), cap = ac.fuelCap != null ? ac.fuelCap : ac.massFuel, res = Math.min(ac.massReserve, cap);
+    const oew = ac.massEmpty + (ac.bdMass || 0) + wingMassDelta(ac), cap = ac.fuelCap != null ? ac.fuelCap : ac.massFuel, res = Math.min(ac.massReserve, cap);
     const pNow = ac.massFront + ac.massRear + ac.massBag;
     const share = pNow > 0 ? [ac.massFront / pNow, ac.massRear / pNow, ac.massBag / pNow] : [1, 0, 0];
     const rangeAt = (payload, fuel) => {

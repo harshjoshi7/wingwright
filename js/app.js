@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261226d';
+import { createScene } from './scene3d.js?v=20261226e';
 
 (function () {
   'use strict';
@@ -103,6 +103,12 @@ import { createScene } from './scene3d.js?v=20261226d';
     { k: 'stSpars', label: 'Wing structure: spars', unit: '', min: 1, max: 5 }, { k: 'stRibs', label: 'Wing structure: ribs a side (0: from their spacing)', unit: '', min: 0, max: 40 },
     { k: 'stFront', label: 'Wing structure: front spar', unit: '% chord', min: 10, max: 45, scale: 0.01 }, { k: 'stRear', label: 'Wing structure: rear spar', unit: '% chord', min: 50, max: 80, scale: 0.01 },
     { k: 'stStrut', label: 'Wing structure: strut area', unit: 'mm²', min: 50, max: 6000 }, { k: 'stK', label: 'Wing structure: mass over the original', unit: '', min: 0.2, max: 8 },
+    { k: 'bdMat', label: 'Fuselage: material', text: true, ok: (v) => Object.keys(window.WWStructure.MATERIALS).includes(v), show: (v) => window.WWStructure.MATERIALS[v].name },
+    { k: 'bdSkin', label: 'Fuselage: skin thickness', unit: 'mm', min: 0.3, max: 6 }, { k: 'bdStr', label: 'Fuselage: stringers', unit: '', min: 0, max: 48 },
+    { k: 'bdStrA', label: 'Fuselage: stringer area', unit: 'mm²', min: 0, max: 400 }, { k: 'bdFrames', label: 'Fuselage: frames', unit: '', min: 5, max: 60 },
+    { k: 'bdFrame', label: 'Fuselage: frame depth', unit: 'mm', min: 10, max: 300 }, { k: 'bdCap', label: 'Fuselage: cap area of the strong frames', unit: 'mm²', min: 10, max: 5000 },
+    { k: 'bdGear', label: 'Landing gear: travel', unit: 'm', min: 0.05, max: 1 }, { k: 'bdPress', label: 'Cabin pressure above the outside air', unit: 'kPa', min: 0, max: 100 },
+    { k: 'bdMass', label: 'Fuselage: mass over the original', unit: 'kg', min: -300, max: 3000 },
   ];
 
   // ------------------------------------------------------------------ state

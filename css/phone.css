@@ -5,7 +5,7 @@ button, a, label, select { touch-action: manipulation; -webkit-tap-highlight-col
 @media (orientation: portrait) {
   .vtools { flex-wrap: wrap; overflow: visible; gap: 6px; } .vtools .seg button { padding: 0 8px; font-size: 13.5px; } .vtools .chk { padding: 0 9px; font-size: 13.5px; } .vtools .modectl { font-size: 13.5px; } .viewport { height: 70vh; }
   .lab-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .lab-row > * { flex: none; } .lab-row .fix button { padding: 0 9px; font-size: 13.5px; } .lab-row .lab-sel { font-size: 0; } .lab-row .lab-sel select { margin: 0; width: 164px; font-size: 14px; }
-  .lab #wing-comp { flex: 0 1 auto; } .lab .tag-act:has(#wing-comp) { flex-wrap: nowrap; } .lab .tag-act:has(#wing-comp) button { padding: 4px 10px; font-size: 15px; line-height: 1.1; }
+  .lab :is(#wing-comp, #body-comp) { flex: 0 1 auto; } .lab .tag-act:has(:is(#wing-comp, #body-comp)) { flex-wrap: nowrap; } .lab .tag-act:has(:is(#wing-comp, #body-comp)) button { padding: 4px 10px; font-size: 15px; line-height: 1.1; }
   .lab-ck .see { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; scrollbar-width: none; } .lab .lab-ck .see button { padding: 0 12px; min-height: 36px; }
   .home { top: 56px; box-shadow: 0 -56px 0 rgb(31 42 27 / .62); } .home-head { padding-top: 12px; } .home h2 { font-size: 36px; } .home-head p { margin-top: 8px !important; line-height: 1.32; } .doors { gap: 8px; padding-block: 14px; } .door { padding: 12px 18px 12px; } .door span { margin-top: 6px; line-height: 1.34; } .door i { padding-top: 5px; }
 }

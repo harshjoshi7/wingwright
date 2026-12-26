@@ -1,6 +1,6 @@
 # Wingwright
 
-Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and its wing structure in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
+Design a light aircraft in the browser, analyse it, then fly it. Shape it in the hangar, test its airfoil, its air loads and the structure of its wing and fuselage in the test lab, and take it up in a six-degree-of-freedom flight simulator over real terrain. The aircraft you fly has the stability, the stall and the strength that the analysis found, so a wing you made too weak will come off. Eleven ready aircraft, from a Piper Cub to an F-16, are there for comparison.
 
 **[Open Wingwright](https://wingwrightaero.vercel.app/)** · **[Go straight to the simulator](https://wingwrightaero.vercel.app/fly/)** · **[Pick a ready aircraft](https://wingwrightaero.vercel.app/fly/#choose)**
 
@@ -17,7 +17,7 @@ It is plain HTML, CSS and JavaScript with no build step. The only library is [th
 | Part | What it does | Where |
 |---|---|---|
 | Hangar and engineering bench | Shape the aircraft, compare it with the original and run six test jobs | [`index.html`](index.html), [`js/`](js/), [`css/`](css/) |
-| Test lab | Airfoil in a smoke tunnel, air loads on the whole aircraft, wing structure loaded until it breaks | [`js/lab*.js`](js/), [`js/airfoil.js`](js/airfoil.js), [`js/lattice.js`](js/lattice.js), [`js/structure.js`](js/structure.js) |
+| Test lab | Airfoil in a smoke tunnel, air loads on the whole aircraft, wing and fuselage loaded until they break | [`js/lab*.js`](js/), [`js/airfoil.js`](js/airfoil.js), [`js/lattice.js`](js/lattice.js), [`js/structure.js`](js/structure.js), [`js/fuselage.js`](js/fuselage.js) |
 | Flight simulator | Fly the design or one of eleven ready aircraft from real runways, with wind, turbulence, an autopilot and a landing score | [`fly/`](fly/) |
 | Flight model in Python | The reference the simulator is checked against, with validation and a 150-run autoland study | [`flight-model/`](flight-model/README.md) |
 
@@ -56,7 +56,7 @@ What is a game rule and what is calculated: the aircraft results come from the p
 
 ## The test lab
 
-Switch to **Test lab** at the top. It has three stations, and all of them work on the aircraft you have in the hangar.
+Switch to **Test lab** at the top. It has four stations, and all of them work on the aircraft you have in the hangar.
 
 ### Airfoil
 
@@ -84,13 +84,30 @@ Choose how the wing is built: one to five spars and where they stand, the number
 
 **Compare layouts** sizes 21 wings for the same loads, with one, two or three spars and 6 to 31 ribs, and plots what they weigh. A click on a point builds that wing. For the four-seat trainer the lightest has one spar and 20 ribs: 99 kg for both wings, against 111 kg as it starts. With few ribs the stringers bow early because nothing holds them in between. The wing can then still stand on its spars, so the card gives both loads.
 
+### Fuselage structure
+
+![Lengthwise stress in the fuselage at 3.8 g, pulled along the back and pressed along the belly](docs/lab-fuselage.jpg)
+
+The fuselage is a thin skin held in shape by ring frames and stiffened by stringers that run from nose to tail. You choose how many of each, their sizes, the skin and the material, and load the body in three tests:
+
+- **Pull-up:** the wing lifts, the tail pushes, and engine, cabin and tail resist with their own weight times the load factor. The worst moment counts: the start of the pull, holding it, or stopping it.
+- **Hard landing:** the aircraft drops onto its main wheels while the wing still carries two thirds of the weight. More gear travel makes a softer landing.
+- **Cabin pressure:** for a body with a pressure cabin. Light aircraft have none, so the station offers to fit one.
+
+Each test can be taken up to the break, with arrows for the loads and the same contours as the wing, plus lengthwise and hoop stress. **Size it** finds the lightest skin, stringers and frames for the layout you chose, and **Compare layouts** weighs 18 bodies with 8, 14 or 20 stringers and 9 to 32 frames.
+
+![Frames and stringers inside the fuselage in a hard landing, with the weight of 18 layouts in a chart](docs/lab-frames.jpg)
+
+For the four-seat trainer the lightest has 8 stringers and 11 frames: 52 kg, against 67 kg as it starts. Fewer frames leave the stringers long enough to buckle, more frames weigh more than they save. With a pressure cabin of 23 kPa the starting layout needs 110 kg at its lightest, because pressure bends the frames of an oval cabin. That is why airliners are round.
+
 | Station | Method | Checked against |
 |---|---|---|
 | Airfoil | [NeuralFoil](https://github.com/peterdsharpe/NeuralFoil) by Peter Sharpe, a neural network trained on XFOIL, rewritten in JavaScript. Smoke lines from a source and vortex panel method | The Python package at 240 points: lift coefficient within 0.003. NACA 2412: zero-lift angle −2.2° (tunnel −2.0°), pitching moment −0.053 (tunnel −0.047) |
 | Whole aircraft | Vortex lattice of wing, tailplane and fin with the airfoil curves on top for drag and stall, as in AVL and XFLR5. Fuselage by slender-body theory | Bertin and Smith's swept wing within 0.2 %. Eleven Cessna 172 derivatives from the UIUC flight-dynamics model: lift slope, elevator and pitch damping within 5 %, the others within 17 % |
 | Wing structure | Finite elements: 4-node panels for skin, webs and ribs, rods for caps, stringers and strut. Yield, stringers that bow between the ribs, skin that wrinkles and passes its load on. Flutter by strip theory with unsteady lift | Beam theory within 4 % for 1, 2, 3 and 5 spars with 4 to 21 ribs. Flutter of the Goland wing: 137.4 m/s against 137.2 |
+| Fuselage structure | Beam theory on the real cross-sections: bending and shear flow in skin and stringers, buckled skin by effective width and diagonal tension, frames as elastic rings held by the skin. Loads from the light-aircraft rules (14 CFR 23 before Amendment 64) | Closed formulas for rings, tubes, cones, buckling, hoop stress and Shanley's frame stiffness: within 2.5 %. Raymer's statistics give 83 kg for the trainer's fuselage with doors and windows |
 
-Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, the holes in the ribs are only drawn, and it covers the wing only. Contour values are carried from the middle of each panel to its corners; the strength check uses the middle. Where the skin has wrinkled, the stress shown is the mean across the panel. The wing structures of the four starting aircraft are sized by this program; they are not the makers' own.
+Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, and the holes in the ribs are only drawn. The fuselage model takes doors and windows as closed skin and does not show the local stress around them or where the wing is joined on. Rudder loads, twisting and fatigue are left out. Contour values are carried from the middle of each panel to its corners; the strength check uses the middle. Where the skin has wrinkled, the stress shown is the mean across the panel. The structures of the four starting aircraft come from this program; they are not the makers' own.
 
 ## The simulator
 
@@ -310,7 +327,7 @@ Passing these checks shows that the equations are implemented correctly and that
 - Trim assumes the thrust line passes through the CG and neglects the fuselage pitching moment and flap pitching moment; the tail incidence and elevator chord are assumed. The trim and stall calculations use the take-off CG throughout the flight.
 - Dynamic stability is linear, controls fixed, at the cruise condition only. The mode animations show each mode on its own (a pure eigenvector solution), not the mixed response to a real disturbance; the free-response chart shows that. Derivatives are textbook estimates; propeller effects (normal force, slipstream), I_xz, control-free (stick-free) behaviour and aeroelasticity are not modelled. The default radii of gyration come from one Cessna 172 dataset and are applied to every preset; enter better ones when known.
 - The neutral point leaves out the fuselage, nacelle and propeller contributions, which usually move it forward by several % MAC. The static margin shown is therefore optimistic.
-- Only the wing's weight reacts to a modification, through a statistical equation, not a structural calculation. It was fitted to general-aviation aircraft as a group: it does not know about the C172's wing strut and does not include stiffness or flutter, so treat it as a rough estimate, least reliable for large span changes. The test lab calculates the wing's structural weight separately and does not feed it back into the empty mass. It puts the C172S wing at 145 kg; I found no published wing weight to check that against. The added mass is placed on the wing, but the original wing's mass stays in the entered empty CG when the wing is moved. Tail, fuselage, engine and propeller changes still need their mass and CG entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for; the test lab checks the wing against them. Tail, fuselage and engine mount are not checked.
+- Only the wing's weight reacts to a modification, through a statistical equation, not a structural calculation. It was fitted to general-aviation aircraft as a group: it does not know about the C172's wing strut and does not include stiffness or flutter, so treat it as a rough estimate, least reliable for large span changes. The test lab calculates the wing's structural weight separately and does not feed it back into the empty mass. It puts the C172S wing at 111 kg for both sides; I found no published wing weight to check that against. The fuselage is different: a body you change in the test lab changes the empty mass by the difference to the one the aircraft came with. The added mass is placed on the wing, but the original wing's mass stays in the entered empty CG when the wing is moved. Tail, engine and propeller changes still need their mass and CG entered by hand. Only the normal category is modelled; the C172S utility category (2,200 lb, CG 35.0–40.5 in) is recorded in `js/c172s_poh.js` but not checked. Baggage-area weight limits and the start/taxi fuel allowance are not checked. The V-n diagram gives the load factors the structure must be designed for; the test lab checks wing and fuselage against them. Tail and engine mount are not checked.
 - The propeller blade section, chord distribution and constant-pitch twist are generic. Only the chord and zero-lift angle are calibrated, and only for the C172S. Compressibility and the effect of the propeller slipstream on the airframe are not modelled. Engine power ignores mixture setting and temperature deviation.
 - Climb is computed with level-flight drag plus trim. Extra cooling drag and slipstream effects in the climb are not modelled, which is probably why climb rates still come out high.
 - Only still-air ISA conditions are covered: no wind, runway slope, temperature deviation, turns or soft-field surfaces. Take-off and landing are short-field technique at the aircraft mass entered, on a dry paved runway; the flap settings (10° take-off, 30° landing), flap chord and span, and the wing height above the runway are fixed assumptions, not inputs. The V-n diagram is for the normal category at sea level; negative C_L,max is an assumed −0.6 × clean C_L,max.
@@ -328,6 +345,7 @@ node tests/airfoil.js
 node tests/flow2d.js
 node tests/lattice.js
 node tests/structure.js
+node tests/fuselage.js
 node tests/surfaces.js
 node tests/field.js
 node tests/body.js
@@ -345,7 +363,7 @@ The simulator is at `/fly/` on the same server. Its Python model and checks are 
 
 The site needs no build, so any static host will do. The live one runs on Vercel: [`vercel.json`](vercel.json) sets the cache times and [`.vercelignore`](.vercelignore) leaves out the tests, tools and the Python model.
 
-Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js` and `js/lab-wing.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js`, `js/body.js`, `js/field.js` and `js/structure.js` the analyses behind them, `js/contour.js` the drawing of the contours, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
+Files: `js/physics.js` holds the physics core (shared by the page and the tests), `js/presets.js` the starting aircraft, `js/c172s_poh.js` the transcribed Cessna 172S handbook tables, `js/validation.js` the model-versus-handbook comparison, `js/scene3d.js` the procedural 3D aircraft, `js/missions.js` the six jobs, `js/hangar.js`, `js/world.js` and `js/smoke.js` the hangar, its scenery and the smoke lines, `js/lab.js` the test lab with its stations `js/lab-foil.js`, `js/lab-air.js`, `js/lab-wing.js` and `js/lab-body.js`, `js/airfoil.js`, `js/flow2d.js`, `js/lattice.js`, `js/body.js`, `js/field.js`, `js/structure.js` and `js/fuselage.js` the analyses behind them, `js/contour.js` the drawing of the contours, `js/analysis.js` what joins them, `js/charts.js` the SVG charts, `js/openflight.js` and `js/flysim.js` the simulator exports, `js/app.js` the interface, `tests/validate.js` the validation, `tools/calibrate_c172.js` the three-parameter calibration, and `vendor/three/` the three.js library and its licence.
 
 ## Credit
 

@@ -16,6 +16,9 @@
  * and applied to every preset.
  * st*: wing structure for js/structure.js (material, skin and web thickness mm, front spar cap mm2, stringers a side and their
  * mm2, rib spacing m, strut mm2). Not published values: found by analysis.js size(), the lightest that carries the CS-23 loads.
+ * bd*: fuselage structure for js/fuselage.js (material, skin mm, stringers and their mm2, frames and their depth mm, caps of the
+ * strong frames mm2, gear travel m, cabin pressure kPa). Not published values either: picked by hand near the lightest body that
+ * carries the loads. bdMass: mass a changed body adds to the empty aircraft, kg.
  */
 (function (root) {
   'use strict';
@@ -46,6 +49,7 @@
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2438.4, cruiseTAS: 61.2, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 184, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
+      bdMat: 'al2024', bdSkin: 0.6, bdStr: 14, bdStrA: 40, bdFrames: 16, bdFrame: 40, bdCap: 100, bdGear: 0.32, bdPress: 0, bdMass: 0,
     },
     trainer2: {
       name: 'Two-seat high-wing trainer (C152-class)',
@@ -65,6 +69,7 @@
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2000, cruiseTAS: 52, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 60, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
+      bdMat: 'al2024', bdSkin: 0.5, bdStr: 12, bdStrA: 35, bdFrames: 15, bdFrame: 40, bdCap: 60, bdGear: 0.3, bdPress: 0, bdMass: 0,
     },
     motorglider: {
       name: 'Touring motor-glider (illustrative)',
@@ -84,6 +89,7 @@
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 3000, cruiseTAS: 55, fieldElev: 0,
       stMat: 'carbon', stSkin: 0.5, stWeb: 0.57, stCap: 3724, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
+      bdMat: 'carbon', bdSkin: 0.6, bdStr: 10, bdStrA: 40, bdFrames: 14, bdFrame: 30, bdCap: 100, bdGear: 0.3, bdPress: 0, bdMass: 0,
     },
     tourer: {
       name: 'Fast retractable tourer (illustrative)',
@@ -103,6 +109,7 @@
       rgx: 0.202, rgy: 0.319, rgz: 0.332,
       altitude: 2500, cruiseTAS: 80, fieldElev: 0,
       stMat: 'al2024', stSkin: 0.5, stWeb: 0.5, stCap: 875, stStr: 5, stStrA: 40, stRib: 0.35, stRibs: 0, stSpars: 2, stFront: 0.25, stRear: 0.7, stStrut: 480,
+      bdMat: 'al2024', bdSkin: 0.8, bdStr: 16, bdStrA: 45, bdFrames: 18, bdFrame: 50, bdCap: 130, bdGear: 0.25, bdPress: 0, bdMass: 0,
     },
   };
   // Wing-weight estimate: on by default, measured from each preset's own wing (included in its empty mass).

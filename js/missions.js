@@ -20,7 +20,7 @@
     ailChord: 60, ailIn: 40, elevChord: 40, rudChord: 30, elevMax: 0.3, ailMax: 0.3, rudMax: 0.3,
   };
   const HOURS_PER_KG_TANK = 0.06, HOURS_SECTION = 25, HOURS_STRUCTURE = 15;      // from the test lab: another wing section, another wing structure
-  const STRUCTURE = ['stMat', 'stSkin', 'stWeb', 'stCap', 'stStr', 'stStrA', 'stRib', 'stRibs', 'stSpars', 'stFront', 'stRear', 'stStrut'];
+  const STRUCTURE = ['stMat', 'stSkin', 'stWeb', 'stCap', 'stStr', 'stStrA', 'stRib', 'stRibs', 'stSpars', 'stFront', 'stRear', 'stStrut', 'bdMat', 'bdSkin', 'bdStr', 'bdStrA', 'bdFrames', 'bdFrame', 'bdCap', 'bdGear', 'bdPress'];
 
   /** Hours spent turning design `from` into design `to`. */
   function hours(from, to) {

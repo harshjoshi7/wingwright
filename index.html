@@ -6,31 +6,31 @@
   <title>Wingwright: design, analyse and fly an aircraft</title>
   <meta property="og:type" content="website">
   <meta property="og:title" content="Wingwright: design, analyse and fly an aircraft">
-  <meta property="og:description" content="Shape an aircraft in the hangar, test its airfoil, air loads and wing structure, then fly it over real terrain. All in the browser.">
+  <meta property="og:description" content="Shape an aircraft in the hangar, test its airfoil, its air loads and its structure, then fly it over real terrain. All in the browser.">
   <link rel="canonical" href="https://wingwrightaero.vercel.app/">
   <meta property="og:url" content="https://wingwrightaero.vercel.app/">
   <meta property="og:image" content="https://wingwrightaero.vercel.app/preview.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="description" content="Shape an aircraft in the hangar, test its airfoil, air loads and wing structure, then fly it over real terrain. All in the browser.">
+  <meta name="description" content="Shape an aircraft in the hangar, test its airfoil, its air loads and its structure, then fly it over real terrain. All in the browser.">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1f2a1b">
-  <link rel="stylesheet" href="css/style.css?v=20261226d">
-  <link rel="stylesheet" href="css/hangar.css?v=20261226d">
-  <link rel="stylesheet" href="css/lab.css?v=20261226d">
-  <link rel="stylesheet" href="css/phone.css?v=20261226d" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
+  <link rel="stylesheet" href="css/style.css?v=20261226e">
+  <link rel="stylesheet" href="css/hangar.css?v=20261226e">
+  <link rel="stylesheet" href="css/lab.css?v=20261226e">
+  <link rel="stylesheet" href="css/phone.css?v=20261226e" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
   <link rel="modulepreload" href="vendor/three/three.module.min.js">
   <link rel="modulepreload" href="vendor/three/three.core.min.js">
   <link rel="modulepreload" href="vendor/three/OrbitControls.js">
-  <link rel="modulepreload" href="js/world.js?v=20261226d">
-  <link rel="modulepreload" href="js/smoke.js?v=20261226d">
-  <link rel="modulepreload" href="js/scene3d.js?v=20261226d">
-  <link rel="modulepreload" href="js/lab-foil.js?v=20261226d">
-  <link rel="modulepreload" href="js/lab-air.js?v=20261226d">
-  <link rel="modulepreload" href="js/lab-wing.js?v=20261226d">
+  <link rel="modulepreload" href="js/world.js?v=20261226e">
+  <link rel="modulepreload" href="js/smoke.js?v=20261226e">
+  <link rel="modulepreload" href="js/scene3d.js?v=20261226e">
+  <link rel="modulepreload" href="js/lab-foil.js?v=20261226e">
+  <link rel="modulepreload" href="js/lab-air.js?v=20261226e">
+  <link rel="modulepreload" href="js/lab-wing.js?v=20261226e">
 </head>
 <body class="hangar">
   <div id="splash" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b><p>Opening the hangar</p></div>
@@ -167,7 +167,7 @@
       <div class="lab" id="lab" hidden>
         <canvas id="lab-cv" role="img" aria-label="Wind tunnel"></canvas>
         <div class="lab-top"><div class="stations" id="stations" role="group" aria-label="Test">
-          <button type="button" data-st="foil">Airfoil</button><button type="button" data-st="air">Whole aircraft</button><button type="button" data-st="wing">Wing structure</button>
+          <button type="button" data-st="foil">Airfoil</button><button type="button" data-st="air"><span>Whole aircraft</span><span class="short">Aircraft</span></button><button type="button" data-st="wing">Wing<span> structure</span></button><button type="button" data-st="body">Fuselage<span> structure</span></button>
         </div><button type="button" class="b-smoke lab-more" id="lab-more" aria-expanded="false" aria-controls="lab-side">Charts</button></div>
         <div class="tag-card" id="lab-tag"><span class="hole" aria-hidden="true"></span><button type="button" class="fold" data-fold aria-label="Fold this card"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 10.500 8 5.500l5 5" fill="none" stroke="currentColor" stroke-width="2.200"/></svg></button><div id="lab-read" aria-live="polite"></div><div class="tag-act" id="lab-act"></div></div>
         <div class="lab-ck" id="lab-key" hidden></div>
@@ -175,7 +175,7 @@
         <div class="tray lab-tray" id="lab-tray"></div>
       </div>
       <div class="home" id="home" hidden>
-        <div class="home-head"><h2>Design an aircraft, then fly it.</h2><p>Shape it in the hangar, test its air loads and wing structure, and take it up over real terrain. It all runs in your browser.</p></div>
+        <div class="home-head"><h2>Design an aircraft, then fly it.</h2><p>Shape it in the hangar, test its air loads and its structure, and take it up over real terrain. It all runs in your browser.</p></div>
         <div class="doors">
           <button type="button" class="door" id="door-job"><b>Take a job</b><span>Six jobs, from a short farm strip to the North Atlantic. Reshape the aircraft until it can do the work, and win bronze, silver or gold.</span><i>See the jobs</i></button>
           <button type="button" class="door" id="door-free"><b>Design freely</b><span>Pull the wing, the tail and the control surfaces into shape and watch the numbers follow. Test the result in the lab.</span><i>Open the hangar</i></button>
@@ -342,7 +342,8 @@
       <div><dt>Performance and stability</dt><dd>Lifting-line wing, blade-element propeller, drag build-up and linear stability equations. Checked against the Cessna 172S handbook in the Validation tab of the bench.</dd></div>
       <div><dt>Airfoil</dt><dd>NeuralFoil by Peter Sharpe, a neural network trained on XFOIL.</dd></div>
       <div><dt>Whole aircraft</dt><dd>Vortex lattice with the airfoil's drag and stall on top.</dd></div>
-      <div><dt>Wing structure</dt><dd>Finite elements for skin, spars, ribs and strut, with buckling and flutter. Within 3 % of beam theory.</dd></div>
+      <div><dt>Wing structure</dt><dd>Finite elements for skin, spars, ribs and strut, with buckling and flutter. Within 4 % of beam theory.</dd></div>
+      <div><dt>Fuselage structure</dt><dd>Beam theory on the real cross-sections, with buckling skin, stringers and ring frames. Within 2.5 % of textbook formulas.</dd></div>
       <div><dt>Simulator</dt><dd>Six degrees of freedom, 240 steps a second, over terrain from Copernicus Sentinel-2, OpenStreetMap and Overture Maps.</dd></div>
     </dl>
     <p><b>These are conceptual-design estimates. Do not use them for flight planning, building or certification.</b></p>
@@ -352,25 +353,26 @@
 
   <article id="report" class="report" aria-hidden="true"></article>
 
-  <script src="js/physics.js?v=20261226d"></script>
+  <script src="js/physics.js?v=20261226e"></script>
   <script>setTimeout(() => { if (!document.body.classList.contains('loaded')) document.querySelector('#splash p').innerHTML = 'This takes longer than usual. Check the connection, then <a href="">load the page again</a>.'; }, 15000);</script>
-  <script src="js/presets.js?v=20261226d"></script>
-  <script src="js/airfoils.js?v=20261226d"></script>
-  <script src="js/airfoil.js?v=20261226d"></script>
-  <script src="js/flow2d.js?v=20261226d"></script>
-  <script src="js/field.js?v=20261226d"></script>
-  <script src="js/body.js?v=20261226d"></script>
-  <script src="js/lattice.js?v=20261226d"></script>
-  <script src="js/structure.js?v=20261226d"></script>
-  <script src="js/analysis.js?v=20261226d"></script>
-  <script src="js/openflight.js?v=20261226d"></script>
-  <script src="js/flysim.js?v=20261226d"></script>
-  <script src="js/charts.js?v=20261226d"></script>
-  <script src="js/c172s_poh.js?v=20261226d"></script>
-  <script src="js/validation.js?v=20261226d"></script>
-  <script src="js/missions.js?v=20261226d"></script>
-  <script type="module" src="js/app.js?v=20261226d"></script>
-  <script type="module" src="js/hangar.js?v=20261226d"></script>
-  <script type="module" src="js/lab.js?v=20261226d"></script>
+  <script src="js/presets.js?v=20261226e"></script>
+  <script src="js/airfoils.js?v=20261226e"></script>
+  <script src="js/airfoil.js?v=20261226e"></script>
+  <script src="js/flow2d.js?v=20261226e"></script>
+  <script src="js/field.js?v=20261226e"></script>
+  <script src="js/body.js?v=20261226e"></script>
+  <script src="js/lattice.js?v=20261226e"></script>
+  <script src="js/structure.js?v=20261226e"></script>
+  <script src="js/fuselage.js?v=20261226e"></script>
+  <script src="js/analysis.js?v=20261226e"></script>
+  <script src="js/openflight.js?v=20261226e"></script>
+  <script src="js/flysim.js?v=20261226e"></script>
+  <script src="js/charts.js?v=20261226e"></script>
+  <script src="js/c172s_poh.js?v=20261226e"></script>
+  <script src="js/validation.js?v=20261226e"></script>
+  <script src="js/missions.js?v=20261226e"></script>
+  <script type="module" src="js/app.js?v=20261226e"></script>
+  <script type="module" src="js/hangar.js?v=20261226e"></script>
+  <script type="module" src="js/lab.js?v=20261226e"></script>
 </body>
 </html>

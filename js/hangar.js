@@ -3,9 +3,9 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261226d';
-import { createSmoke } from './smoke.js?v=20261226d';
-import { createFraming } from './framing.js?v=20261226d';
+import { createWorld } from './world.js?v=20261226e';
+import { createSmoke } from './smoke.js?v=20261226e';
+import { createFraming } from './framing.js?v=20261226e';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -356,11 +356,16 @@ function start() {
     if (!body.classList.contains('hangar')) return;
     if (!job) begin = App.baseline;
     refresh();
-    // the balance markers matter when the balance is wrong or being changed
-    const w = App.result.model.wb, off = !(w.to.ok && w.landing.ok && w.zfm.ok) || App.result.model.stab.SM < 0.05, m = !runNow && (off || !!(drag && ['move', 'tail', 'arm'].includes(drag.h.id)));
-    const mod = Object.keys(begin).some((k) => begin[k] !== App.current[k]) && !runNow; if (mod !== ghostOn) { ghostOn = mod; view.setOption('ghost', mod); }
-    if (m !== marksOn) { marksOn = m; view.setOption('markers', m); body.classList.toggle('marks', m); }
+    aids();
   });
+  document.addEventListener('ww:station', () => { if (body.classList.contains('hangar') && begin && App.result) aids(); });
+  /** Balance markers and the outline of the aircraft before the changes; neither belongs to the bare fuselage in the test lab. */
+  function aids() {
+    // the balance markers matter when the balance is wrong or being changed
+    const w = App.result.model.wb, off = !(w.to.ok && w.landing.ok && w.zfm.ok) || App.result.model.stab.SM < 0.05, body3 = !!window.WWLab && WWLab.station === 'body', m = !runNow && !body3 && (off || !!(drag && ['move', 'tail', 'arm'].includes(drag.h.id)));
+    const mod = Object.keys(begin).some((k) => begin[k] !== App.current[k]) && !runNow && !body3; if (mod !== ghostOn) { ghostOn = mod; view.setOption('ghost', mod); }
+    if (m !== marksOn) { marksOn = m; view.setOption('markers', m); body.classList.toggle('marks', m); }
+  }
   let marksOn = null, ghostOn = null;
 
   function enter() {
