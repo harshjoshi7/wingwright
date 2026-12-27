@@ -4,7 +4,7 @@ Design a light aircraft in the browser, analyse it, then fly it. Shape it in the
 
 **[Open Wingwright](https://wingwrightaero.vercel.app/)** · **[Go straight to the simulator](https://wingwrightaero.vercel.app/fly/)** · **[Pick a ready aircraft](https://wingwrightaero.vercel.app/fly/#choose)**
 
-The current version is 1.2.1. The [releases](https://github.com/harshjoshi7/wingwright/releases) list what each version added, from the first modification bench to the flight simulator.
+The current version is 1.3.0. The [releases](https://github.com/harshjoshi7/wingwright/releases) list what each version added, from the first modification bench to the flight simulator.
 
 ![The start screen in the hangar: take a job, design freely or fly now](docs/start.jpg)
 
@@ -116,6 +116,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 ![The C-101 on approach over the Inn valley](docs/c101.jpg)
 
 - **Places:** Innsbruck, San Francisco, Gibraltar, Queenstown and London City. Fields, woods, rivers and buildings come from Sentinel-2 satellite pictures, ESA land cover and Overture Maps. With an internet connection, sharper photos are laid on top.
+- **Graphics:** Low, Medium, High or Ultra in the settings. Auto picks the level your computer can keep up with.
 - **Steering help:** on by default. The aircraft keeps its attitude when you let go, stays clear of the stall, holds the runway line in a crosswind and softens the touchdown. Press T to switch it off and move the surfaces yourself.
 - **Start where you like:** on the runway, on a three-mile final, or at the design's cruise height and speed. The glider starts after the tow, 600 m above the runway.
 - **Automatic landing:** the autopilot flies the approach, touches down and brakes to a stop. It adds speed for gusts. Each aircraft has a wind limit, 23 kt or 12 kt from the side for the Cessna 172P. In more wind, in rough air or where the runway is too short, the start page says why it is not on offer.
@@ -125,6 +126,7 @@ Wind tunnels measure about 11 % less peak lift than the network gives, so the ai
 - **On a phone:** the throttle is under the left thumb and the stick under the right, upright or sideways. Flaps, gear, brakes and view are next to them; everything else is behind the menu button at the top left, which pauses the flight.
 - **Map:** the small round map is always on the screen, with your heading at the top. Its range grows with the distance, so the runway stays on it. Press M or click it for the large map: the whole scenery, 66 nautical miles across, with towns, distances from the runway and the way you have flown. The flight waits while it is open. A flag marks the runway in the view, and a message gives the heading back before the scenery ends.
 - **Collisions:** buildings, trees, parked airliners and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
+- **Menu:** Esc opens it at any time, also after a crash. Drag with the mouse to turn the view.
 
 ![The large map over the Inn valley: the way flown in amber, the line back to the runway in pink](docs/map.jpg)
 
