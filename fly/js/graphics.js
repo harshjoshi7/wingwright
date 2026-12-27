@@ -32,7 +32,7 @@ export class Graphics {
     const gl = this.gl = this.renderer.getContext(); if (reversed) { const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1); LOOK.defines.REVERSED = 1; }      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
     this.reversed = reversed; this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
-    this.quality = { small: phone, buildings: phone ? 9000 : 34000, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
+    this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
     if (!phone) this.passes();
   }
