@@ -69,7 +69,8 @@ async function motions(browser, base, size, list, phone) {
 async function played(browser, base) {
   const { p, errors, close } = await open(browser, base, { viewport: { width: 1081, height: 839 } });
   for (const m of MODES) {
-    await p.selectOption('#mode-sel', m); await p.waitForTimeout(1300);
+    await p.selectOption('#mode-sel', m); await p.waitForTimeout(300);
+    await p.evaluate(async () => { const c = WWHangar.view.camera.position, a = c.clone(); for (let i = 0, still = 0; i < 80 && still < 3; i++) { await new Promise((ok) => setTimeout(ok, 250)); still = c.distanceTo(a) < 1e-3 ? still + 1 : 0; a.copy(c); } });      // the camera has arrived, also on a slow computer
     const r = await p.evaluate(async () => { const wrong = [], w = WWHangar.world, t0 = document.getElementById('mp-note').textContent; let moved = 0, last = null; for (let i = 0; i < 12; i++) { await new Promise((ok) => setTimeout(ok, 120)); const o = __drawn(), c = w.at; if (last) moved += Math.hypot(c.x - last.x, c.y - last.y); last = c; if (!o.in || !(o.above > 300) || o.over.length) wrong.push(`${o.box} ${o.above} ${o.over}`); } return { wrong, moved, ran: document.getElementById('mp-note').textContent !== t0 }; });
     say(!r.wrong.length && r.moved > 0 && r.ran, `${m} played: in the picture all the time, and the land flows by${r.wrong.length ? ': ' + r.wrong[0] : r.moved ? '' : ', but the land stands still'}`);
   }
