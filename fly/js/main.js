@@ -69,6 +69,7 @@ const sky = new SkySystem(scene, renderer);
 const drops = gfx ? new Precipitation(scene) : null, seat = new Seat();
 const mirror = gfx?.L.mirror !== undefined ? new Mirror(renderer, sky) : null; let rainfall = 0;
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
+if (drawn && gfx) { const art = new Set(); drawn.traverse(o => { if (o.material?.userData?.paint && o.material.map) art.add(o.material.map); }); art.forEach(t => renderer.initTexture(t)); }      // the painted pictures go to the graphics card while loading, not in flight
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
 finishAircraft(plane, drawn ? design?.model : null, AC.b);
 const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
