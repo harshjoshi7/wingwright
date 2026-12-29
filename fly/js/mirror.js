@@ -19,7 +19,15 @@ export class Mirror {
     c.position.copy(this.at); c.up.copy(this.up); c.lookAt(this.to); c.updateMatrix(); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert(); c.near = camera.near; c.far = camera.far; c.projectionMatrix.copy(camera.projectionMatrix); c.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
     AIR.uMirrorM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     const R = this.renderer, alpha = R.getClearAlpha(); R.getClearColor(this.colour); plane.updateMatrixWorld(); extras.forEach(o => o.updateMatrixWorld()); this.lights.forEach(o => o.updateMatrixWorld());
-    this.scene.children = [...this.lights, plane, ...extras]; R.setClearColor(0, 0); R.setRenderTarget(this.rt); R.render(this.scene, c); R.setRenderTarget(null); R.setClearColor(this.colour, alpha); this.scene.children = [];
+    const hidden = this.small(plane).filter(o => o.visible); hidden.forEach(o => { o.visible = false; });
+    this.scene.children = [...this.lights, plane, ...extras]; R.setClearColor(0, 0); R.setRenderTarget(this.rt); R.render(this.scene, c); R.setRenderTarget(null); hidden.forEach(o => { o.visible = true; }); R.setClearColor(this.colour, alpha); this.scene.children = [];
     AIR.uMirror.value = t;
+  }
+  /** Parts under 60 cm across: nobody finds them in a puddle, and each one costs time. */
+  small(plane) {
+    let n = 0; plane.traverse(() => n++); if (this.of === plane && this.n === n) return this.tiny;
+    this.of = plane; this.n = n; this.tiny = []; const v = new THREE.Vector3();
+    plane.traverse(o => { if (!o.isMesh || o.children.length) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere && g.boundingSphere.radius * v.setFromMatrixScale(o.matrixWorld).length() / Math.sqrt(3) < 0.3) this.tiny.push(o); });
+    return this.tiny;
   }
 }
