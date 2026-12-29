@@ -103,7 +103,11 @@ const coating = `
       outgoingLight = mix(outgoingLight,vec3(.74,.85,.91)*(.07+.95*wwDay)*(.94+.28*grain),frost*wwIce);
     }
     float sheen = clamp((1. - roughnessFactor) * 1.18, .12, .82);
-    float fresnel = (.085 + .68 * grazing) * sheen;
+    #ifdef WW_ART
+      float fresnel = (.022 + .42 * grazing) * sheen;      // designs from the hangar: a black coat stays black under a blue sky
+    #else
+      float fresnel = (.085 + .68 * grazing) * sheen;
+    #endif
     float ao = mix(.73, 1., smoothstep(-.36,.6,wn.y));
     vec3 bounce = (wwSky * .09 + wwHorizon * .095) * (.34 + .66 * wwDay);
     outgoingLight += diffuseColor.rgb * bounce * ao;
@@ -154,7 +158,7 @@ function coat(m, role, sheet = false) {
   if (role === "paint") m.roughness = THREE.MathUtils.clamp(m.roughness * .59, .27, .54);
   if (role === "glass") m.roughness = .16;
   const cockpit = role === "panel" || role === "lens";
-  const mode = (sheet ? "#define WW_SHEET\n" : "") + (role === "glass" ? "#define WW_GLASS\n" : role === "lens" ? "#define WW_LENS\n" : "");
+  const art = !!m.userData.paint, mode = (sheet ? "#define WW_SHEET\n" : "") + (art ? "#define WW_ART\n" : "") + (role === "glass" ? "#define WW_GLASS\n" : role === "lens" ? "#define WW_LENS\n" : "");
   m.onBeforeCompile = function(sh, renderer) {
     before.call(this, sh, renderer);
     Object.assign(sh.uniforms, common);
@@ -163,7 +167,7 @@ function coat(m, role, sheet = false) {
     sh.fragmentShader = mode + header + sh.fragmentShader.replace("#include <opaque_fragment>",
       (cockpit ? panel : coating) + "\n#include <opaque_fragment>");
   };
-  m.customProgramCacheKey = () => key + "|finish-" + role + (sheet ? "-sheet" : "");
+  m.customProgramCacheKey = () => key + "|finish-" + role + (sheet ? "-sheet" : "") + (art ? "-art" : "");
   m.needsUpdate = true;
 }
 

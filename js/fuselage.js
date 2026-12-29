@@ -129,6 +129,8 @@
     }
     return fit;
   }
+  /** Smallest wing position that leaves the propeller 0.1 m free in front of the wing. */
+  const leastXWing = (a) => Math.ceil(100 * (0.25 * 2 * a.area / (a.span * (1 + a.taper)) + 0.75 * FUS0.zNose * a.fusLength / FUS0.L + 0.1)) / 100;
   const bodyOf = (a, cr) => shape(a.fusLength, a.fusWidth, fitOf(a, cr));
   /**
    * The wing on the body, at the centre line: y is the height of its quarter chord. The roof ends inside a high wing, half way
@@ -467,7 +469,7 @@
     return out;
   }
 
-  const API = { shape, bodyOf, fitOf, layout, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
+  const API = { shape, bodyOf, fitOf, leastXWing, layout, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
   root.WWFuselage = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -119,11 +119,10 @@ function surfacePatch(shape, z0, z1, a0, a1, off, nz = 24, na = 16) {
 
 /** Skin of the fuselage from z0 to z1, joined at the belly, with the places of its points in the picture of the paint. */
 function hullPatch(shape, z0, z1, nz, na) {
-  const g = surfacePatch(shape, z0, z1, -Math.PI / 2, 1.5 * Math.PI, 0, nz, na), p = g.attributes.position, uv = [], n = na + 1, N = 240;
+  const g = surfacePatch(shape, z0, z1, -Math.PI / 2, 1.5 * Math.PI, 0, nz, na), P = g.attributes.position.array, uv = [], n = na + 1, half = na / 2;
   for (let i = 0; i <= nz; i++) {
-    const z = z0 + (z1 - z0) * i / nz, way = [0]; let was = shape.point(z, -Math.PI / 2);      // way round the skin from the belly to the crown
-    for (let k = 1; k <= N; k++) { const q = shape.point(z, Math.PI * (k / N - 0.5)); way.push(way[k - 1] + Math.hypot(q[0] - was[0], q[1] - was[1])); was = q; }
-    for (let j = 0; j < n; j++) uv.push(shape.share(p.getZ(i * n + j)), way[Math.round(N * (1 - Math.abs(2 * j / na - 1)))] / way[N]);
+    const way = [0], o = 3 * i * n; for (let j = 1; j <= half; j++) { const k = o + 3 * j; way.push(way[j - 1] + Math.hypot(P[k] - P[k - 3], P[k + 1] - P[k - 2])); }      // way round the skin from the belly to the crown
+    for (let j = 0; j < n; j++) uv.push(shape.share(P[o + 2]), way[half - Math.abs(j - half)] / way[half]);
   }
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g;
 }
@@ -156,13 +155,13 @@ function wingRoot(Lo, rise) {
 
 let wrap = null;
 /** The pictures of a paint job for an aircraft of this size. They are kept until another paint or a clearly different size is asked for. */
-function pictures(job, size) {
-  const step = (v) => Math.exp(Math.round(Math.log(v) / 0.05) * 0.05), dims = Object.entries(size).map(([k, [w, h]]) => [k, step(w), step(h)]), key = JSON.stringify([job.theme, job.colors, job.tip, dims]);
+function pictures(job, size, quick) {
+  const step = (v) => Math.exp(Math.round(Math.log(v) / 0.05) * 0.05), dims = Object.entries(size).map(([k, [w, h]]) => [k, step(w), step(h)]), fine = quick ? 0.5 : window.matchMedia('(pointer: coarse)').matches ? 1 : 2, key = JSON.stringify([job.theme, job.colors, job.tip, dims, fine]);
   if (wrap && wrap.key === key) return wrap.maps;
   if (wrap) Object.values(wrap.maps).forEach((t) => t.dispose());
-  const fine = window.matchMedia('(pointer: coarse)').matches ? 1 : 2, maps = {};
+  const maps = {}, low = Math.min(1, fine);
   for (const [part, w, h] of dims) {
-    const body = part === 'body', c = document.createElement('canvas'); c.width = (part === 'body' || part === 'wing' ? 2048 : 512) * fine; c.height = part === 'body' || part === 'wing' ? 1024 : 512;
+    const body = part === 'body', c = document.createElement('canvas'); c.width = (part === 'body' || part === 'wing' ? 2048 : 512) * fine; c.height = part === 'body' || part === 'wing' ? 1024 * low : 512 * low;
     const g = c.getContext('2d'), sx = c.width / w, sy = (body ? 1 : 0.5) * c.height / h;
     if (body) { g.scale(sx, sy); draw(g, job, part, w, h); } else for (const side of [-1, 1]) { g.setTransform(sx, 0, 0, side * sy, 0, c.height / 2); draw(g, job, part === 'wing' && side > 0 ? 'under' : part, w, h); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; maps[part] = t;
@@ -214,7 +213,7 @@ function bladeGeom(R0, R, chord, thick) {
 
 /**
  * a: the design inputs. res.model: geom (cr, ct: wing chords), wb.to.x (centre of gravity) and, to colour the lift, llt and stall.
- * opts: paint (a paint job, see livery.js), liftMode ('off' shows the paint), halves (the wing in two groups, one a
+ * opts: paint (a paint job, see livery.js), quick (coarse pictures, while a colour is being chosen), liftMode ('off' shows the paint), halves (the wing in two groups, one a
  * side, that can bend and break off).
  */
 export function buildAircraft(a, res, opts) {
@@ -223,8 +222,8 @@ export function buildAircraft(a, res, opts) {
   const dihedral = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const std = (color, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal, side: THREE.DoubleSide }, extra || {}));
   const job = paintJob(opts.paint), [, rough, metal] = FINISHES[job.finish], plain = theme(job).metalSpinner, b2 = a.span / 2, meanC = geom.cr * (1 + a.taper) / 2;
-  const maps = pictures(job, { body: [S.L, 2.4 * sw], wing: [b2, meanC], tail: [a.hSpan / 2, 0.8 * Lo.crh], fin: [a.vHeight, 0.78 * Lo.cv] });
-  const paint = (extra) => std(0xffffff, rough, metal, extra), bodyMat = paint({ map: maps.body, shadowSide: THREE.BackSide }), skinMat = paint({ map: maps.wing }), tailMat = paint({ map: maps.tail }), finMat = paint({ map: maps.fin });
+  const maps = pictures(job, { body: [S.L, 2.4 * sw], wing: [b2, meanC], tail: [a.hSpan / 2, 0.8 * Lo.crh], fin: [a.vHeight, 0.78 * Lo.cv] }, opts.quick);
+  const paint = (extra) => { const m = std(0xffffff, rough, metal, extra); m.userData.paint = true; return m; }, bodyMat = paint({ map: maps.body, shadowSide: THREE.BackSide }), skinMat = paint({ map: maps.wing }), tailMat = paint({ map: maps.tail }), finMat = paint({ map: maps.fin });
   const baseMat = paint({ color: job.colors[0] }), tipMat = paint({ color: tipColour(job) });
   const liftMat = std(0xffffff, 0.5, 0.05, { vertexColors: true });
   const glassMat = std(0x22374a, 0.12, 0.55, { polygonOffset: true, polygonOffsetFactor: -2 });
