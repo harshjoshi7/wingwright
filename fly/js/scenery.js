@@ -19,9 +19,9 @@ const BIG = ["#e2e1da", "#c9ccca", "#b9b6ac", "#d8cfbd", "#9aa1a4"], FLAT = ["#a
 
 const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Array ? a : new Float32Array(a), n);
 
-export class Scenery {
+export class Scenery {                                              // drawn before the ground (renderOrder), so that no ground is painted where a house or a tree covers it
   constructor(scene, land, strip, icao, quality) {
-    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
+    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); this.group.renderOrder = -1; scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
     this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map && this.seen() ? this.cell(i, j) : null);
     this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }

@@ -93,6 +93,8 @@ jobs:
         run: python -m pytest -q
       - name: Browser flight model vs Python
         run: node tests/js/check_model.mjs
+      - name: Even motion at every screen rate
+        run: node tests/js/check_motion.mjs
       - name: Wingwright designs flown headless
         run: node tests/js/check_design.mjs
       - name: Any design the hangar can build is accepted and flown

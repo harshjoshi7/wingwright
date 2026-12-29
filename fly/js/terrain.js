@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
 import { AIR, LAMPS_GLSL, LOOK, inAir } from "./sky.js";
 
-const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
+const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 2.5, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 export const FIELD = 2048, FAR = 61440; const N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
 // Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; look: colours and empty places, for photos.js.
@@ -30,9 +30,14 @@ function decode(bytes, at, n, step) {
 
 export const GROUND_GLSL = `
 uniform sampler2D uField, uNear, uMid, uFar, uCover, uTown, uBuilt;
-vec3 groundPicture(vec2 p) {
-  float m = max(abs(p.x), abs(p.y)); vec3 f = texture2D(uField, p / ${2 * FIELD}. + .5).rgb, a = texture2D(uNear, p / ${2 * NEAR}. + .5).rgb, b = texture2D(uMid, p / ${2 * MID}. + .5).rgb, c = texture2D(uFar, p / ${2 * FAR}. + .5).rgb;
-  return mix(f, mix(a, mix(b, c, smoothstep(18000., 20400., m)), smoothstep(5400., 6100., m)), smoothstep(1800., 2040., m));
+// Only the pictures that count at this place are read: reading all four everywhere cost more than the rest of a distant hill.
+vec3 groundPicture(vec2 p, vec2 dx, vec2 dy) {
+  float m = max(abs(p.x), abs(p.y)); vec3 g = vec3(0.);
+  if (m > 18000.) g = textureGrad(uFar, p / ${2 * FAR}. + .5, dx / ${2 * FAR}., dy / ${2 * FAR}.).rgb;
+  if (m < 20400. && m > 5400.) g = mix(textureGrad(uMid, p / ${2 * MID}. + .5, dx / ${2 * MID}., dy / ${2 * MID}.).rgb, g, smoothstep(18000., 20400., m));
+  if (m < 6100. && m > 1800.) g = mix(textureGrad(uNear, p / ${2 * NEAR}. + .5, dx / ${2 * NEAR}., dy / ${2 * NEAR}.).rgb, g, smoothstep(5400., 6100., m));
+  if (m < 2040.) g = mix(textureGrad(uField, p / ${2 * FIELD}. + .5, dx / ${2 * FIELD}., dy / ${2 * FIELD}.).rgb, g, smoothstep(1800., 2040., m));
+  return g;
 }`;
 
 export class Terrain {
@@ -117,9 +122,9 @@ export class Terrain {
         .replace("#include <map_fragment>", `
         float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
         #ifdef USE_MAP
-          vec4 photo = texture2D(map, vMapUv * uPart.x + uPart.yz); vec3 g = photo.rgb; if (photo.a < .99) g = mix(groundPicture(p), g, smoothstep(.9, .99, photo.a));
+          vec4 photo = texture2D(map, vMapUv * uPart.x + uPart.yz); vec3 g = photo.rgb; if (photo.a < .99) g = mix(groundPicture(p, px, py), g, smoothstep(.9, .99, photo.a));
         #else
-          vec3 g = groundPicture(p);
+          vec3 g = groundPicture(p, px, py);
         #endif
         if (dist < 5000.) {
           vec3 n0 = vec3(textureGrad(uNoise, p / 11., px / 11., py / 11.).b, textureGrad(uNoise, p / 83., px / 83., py / 83.).r, textureGrad(uNoise, p.yx / 260., px.yx / 260., py.yx / 260.).b) - .5;
@@ -302,7 +307,7 @@ export class Terrain {
   // ---------------------------------------------------------------- level of detail
   update(camN, camE, camH, camera) {
     if (!this.hMid) return; const deepest = Math.min(this.source.to, Math.max(FINEST, this.q.photoZ - (this.fineOnes ? 1 : 0))); if (camera) (this.eye ??= new THREE.Frustum()).setFromProjectionMatrix((this.eyeM ??= new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    this.frameNo++; const start = performance.now(), rush = this.fine ? BUILD_MS : 60; let vis = 0; this.fine = false;     // hurry until the ground below is drawn in full detail
+    this.frameNo++; const start = performance.now(), rush = this.fine ? BUILD_MS : 60; let vis = 0; this.fine = this.more = false;     // hurry until the ground below is drawn in full detail
     for (const t of this.tiles.values()) if (t.mesh) t.mesh.visible = false;
     const dist = t => Math.hypot(Math.max(Math.abs(camN - t.cN) - t.size / 2, 0), Math.max(Math.abs(camE - t.cE) - t.size / 2, 0), camH);
     const seen = t => dist(t) < t.size * 0.6 || !this.eye || this.eye.intersectsSphere(t.mesh.geometry.boundingSphere);
@@ -310,7 +315,7 @@ export class Terrain {
       t.lastUsed = this.frameNo; const d = dist(t); if (!t.mesh) this.build(t);
       if (t.z < deepest && d < SPLIT * t.size) {
         const kids = this.children(t).sort((a, b) => dist(a) - dist(b)); let all = true;
-        for (const k of kids) { k.lastUsed = this.frameNo; if (!k.mesh) { if (performance.now() - start < rush) this.build(k); else all = false; } }
+        for (const k of kids) { k.lastUsed = this.frameNo; if (!k.mesh) { if (performance.now() - start < rush) this.build(k); else { all = false; this.more = true; } } }
         if (all && t.z === 16 && !t.tex && seen(t)) { t.lastSeen = this.frameNo; this.photo(t, -1); }     // one wider photo first: it covers all the squares inside it until theirs arrive
         if (all) return kids.forEach(visit);                                                      // until then the parent covers the area
       }

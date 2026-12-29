@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { AC, gearForces, aero, thrust, isa, dcm, eulerFromQuat, maxLift, stallAngle } from "./physics.js";
 import { Flight, DT, tas } from "./flight.js";
+import { Between, Follower } from "./motion.js";
 import { GeoFrame, curvatureDrop } from "./geo.js";
 import { Terrain } from "./terrain.js";
 import { Runway } from "./runway.js";
@@ -526,12 +527,15 @@ $("scoreClose").onclick = () => { $("score").hidden = true; };
 
 // ------------------------------------------------------------------ rendering helpers
 const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const between = new Between(), follow = new Follower(5);
+/** The state of the aircraft that this picture shows (motion.js). */
+const inPicture = () => S.crashed ? S.x : between.at(S.x, S.acc / DT);
 function planePos(out = new THREE.Vector3()) {
-  const [N, E, D] = S.x, h = S.strip?.core(N, E) ?? null, lift = h === null ? 0 : 0.08 * Math.max(0, Math.min(1, 2 - (-D - h) / 4));      // the runway is drawn 8 cm above the ground (runway.js)
+  const [N, E, D] = inPicture(), h = S.strip?.core(N, E) ?? null, lift = h === null ? 0 : 0.08 * Math.max(0, Math.min(1, 2 - (-D - h) / 4));      // the runway is drawn 8 cm above the ground (runway.js)
   return out.set(E, -D - curvatureDrop(N, E) + lift, -N);
 }
 function planeQuat(out = new THREE.Quaternion()) {
-  const C = dcm(S.x);
+  const C = dcm(inPicture());
   // M = P C^T, P maps NED to three.js (x = E, y = Up, z = -N)
   _m.set(C[1], C[4], C[7], 0, -C[2], -C[5], -C[8], 0, -C[0], -C[3], -C[6], 0, 0, 0, 0, 1);
   return out.setFromRotationMatrix(_m);
@@ -539,7 +543,7 @@ function planeQuat(out = new THREE.Quaternion()) {
 const camBody = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(0, 0, -1, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 1));
 function placeCameraBehind() {
   if (!S.x) return;
-  const psi = eulerFromQuat(S.x)[2], p = planePos();
+  const psi = eulerFromQuat(inPicture())[2], p = planePos();
   const [back, up] = behind(); camera.position.set(p.x - Math.sin(psi) * back, p.y + up, p.z + Math.cos(psi) * back);
 }
 /** How far behind the aircraft the camera follows, and how far above it [m]. */
@@ -557,12 +561,11 @@ function updateCamera(dt) {
     camera.quaternion.copy(q).multiply(camBody)
       .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (plane.userData.parts.tilt?.[inCabin() ? 0 : 1] ?? (inCabin() ? 0.27 : 0.1)), S.look[0], 0, "YXZ")));
   } else if (S.cam === "chase") {
-    const psi = eulerFromQuat(S.x)[2] + S.look[0];
+    const psi = eulerFromQuat(inPicture())[2] + S.look[0];
     const [back, up] = behind(), want = new THREE.Vector3(p.x - Math.sin(psi) * back * Math.cos(S.look[1]), p.y + up + back * Math.sin(-S.look[1]), p.z + Math.cos(psi) * back * Math.cos(S.look[1]));
-    const k = 1 - Math.exp(-dt * 5);
-    camera.position.lerp(want, k);
+    follow.update(camera.position, want, dt);
     const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x);
-    camera.position.y = Math.max(camera.position.y, gh + 1.5);
+    camera.position.y = Math.max(camera.position.y, gh + 1.5); follow.keep(camera.position);
     camera.lookAt(p.x, p.y + 1, p.z);
     // the faster, the wider the view: up to 7 degrees more, between 1.5 and 4 times the stall speed
     const f = still || tall() ? 0 : Math.max(0, Math.min(1, (S.lastV / S.vStall(0) - 1.5) / 2.5)) || 0; wide += (7 * f * f * (3 - 2 * f) - wide) * (1 - Math.exp(-dt * 1.2));
@@ -622,7 +625,7 @@ function menuCamera(dt) {
   if (S.crashed || S.autolandDone || S.t > (glider ? 200 : 400)) showOff();
   if (!menu.own && (!design || ready)) { const v = +(8.7 + 2.6 * Math.min(1, menu.at / 2)).toFixed(1); if (v !== +$("time").value) clock(v); }
   const f = Math.min(last - 1e-6, Math.max(0, menu.at)), i = Math.floor(f), t = (f - i) ** 2 * (3 - 2 * (f - i)), [az, el, d0, up] = SHOTS[i].map((a, k) => a + (SHOTS[i + 1][k] - a) * t);
-  const p = planePos(), psi = eulerFromQuat(S.x)[2] + az + menu.turn, high = Math.max(-0.5, Math.min(1.35, el + menu.tilt)), d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
+  const p = planePos(), psi = eulerFromQuat(inPicture())[2] + az + menu.turn, high = Math.max(-0.5, Math.min(1.35, el + menu.tilt)), d = d0 * SIZE * Math.max(1, 1.15 / camera.aspect);
   camera.position.set(p.x + Math.sin(psi) * Math.cos(high) * d, p.y + Math.sin(high) * d, p.z - Math.cos(psi) * Math.cos(high) * d);
   const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x); camera.position.y = Math.max(camera.position.y, gh + 1.2);
   camera.lookAt(p); camera.rotateX(-(camera.aspect < 0.8 ? Math.min(0.3, up * 1.7) : up) * camera.fov * D2R);
@@ -674,7 +677,7 @@ function frame(now) {
   if (!S.paused && !S.crashed && ground()) {                                   // nobody flies behind the curtain
     S.acc += dtReal;
     let n = 0;
-    while (S.acc >= DT && n < 40 && !S.crashed) { S.step(input); S.acc -= DT; n++; }   // stop at a crash
+    while (S.acc >= DT && n < 40 && !S.crashed) { const was = S.x; S.step(input); between.step(was, S.x); S.acc -= DT; n++; }   // stop at a crash
     if (S.landing) S.landing.wide = S.airborneFor > 8 ? NaN : S.contacts.length ? Math.max(S.landing.wide, Math.abs(S.strip.local(S.x[0], S.x[1]).c)) : S.landing.wide;
     if (S.landing && !(S.landing.wide >= 0)) S.landing = null;                                 // a touch and go: score the next one
   }
@@ -717,7 +720,7 @@ function frame(now) {
   drops?.update(visualDt, camera, S.wind, quality, still);
   if (gfx) gfx.glass(visualDt, inside && !still ? rain : 0, a.diag.V);
   tileTimer += dtReal;
-  if (tileTimer > 0.15 || !S.land.fine) {
+  if (tileTimer > 0.15 || !S.land.fine || S.land.more) {
     tileTimer = 0;
     const cN = -camera.position.z, cE = camera.position.x;
     S.land.update(cN, cE, Math.max(1, camera.position.y + curvatureDrop(cN, cE) - displayGround(cN, cE)), camera);
