@@ -466,6 +466,7 @@ Derived from the assumed engine (information only): maximum level speed at sea l
 | Close-up photos at Innsbruck, when online | [basemap.at](https://basemap.at) orthophoto | CC BY 4.0, attribution shown in the app |
 | Close-up photos at San Francisco, when online | [NAIP 2022](https://catalog.data.gov/dataset/naip-2022-60cm-california), served by CDFW | CC BY, attribution shown in the app |
 | Close-up photos at Gibraltar, when online | [PNOA 2019](https://www.scne.es) | CC BY 4.0, attribution shown in the app |
+| Close-up photos at Queenstown, when online | [LINZ Basemaps](https://basemaps.linz.govt.nz) | CC BY 4.0, attribution shown in the app |
 | Close-up photos at London, when online | Esri World Imagery tile service | Attribution shown in the app. Check Esri's terms of use before any commercial use |
 | Sky | Own colour model that follows the height of the sun (`fly/js/sky.js`), sun position from date, latitude and local solar time | Sun position accurate to about 1 deg |
 | Runway markings, lights, PAPI | Drawn by the app to the ICAO Annex 14 layout (simplified). PAPI units are set at 2.50, 2.83, 3.17 and 3.50 deg | |
