@@ -18,7 +18,7 @@ const PHOTOS = {
   LXGB: { url: "https://www.ign.es/wms/pnoa-historico?service=WMS&version=1.1.1&request=GetMap&layers=PNOA2019&styles=&srs=EPSG:3857&bbox={box}&width=256&height=256&format=image/jpeg", from: 14, to: 19, fine: true, look: { curve: [1.1, 1], red: [2.2, 8], blue: [1.3, 28], empty: [255, 255, 255] }, credit: 'Close-up photos: PNOA 2019, <a href="https://www.scne.es">scne.es</a>, CC BY 4.0' } };         // the newest year that shows all of the Rock
 // Queenstown: open photos of New Zealand's land agency. A public page needs their Developer key; without one the photos come from Esri as before.
 const LINZ_KEY = window.LINZ_KEY ?? "";
-if (LINZ_KEY) PHOTOS.NZQN = { url: `https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api=${LINZ_KEY}`, from: 14, to: 19, fine: true, look: { curve: [1, 1], red: [1, 0], blue: [1, 0], empty: [0, 0, 0] }, credit: 'Close-up photos: <a href="https://www.linz.govt.nz/data/linz-data/linz-basemaps/data-attribution">LINZ</a>, CC BY 4.0' };
+if (LINZ_KEY) PHOTOS.NZQN = { url: `https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api=${LINZ_KEY}`, from: 14, to: 19, fine: true, look: { curve: [1, 1], red: [1.7, -5], blue: [1.3, 14], empty: [0, 0, 0] }, credit: 'Close-up photos: <a href="https://www.linz.govt.nz/data/linz-data/linz-basemaps/data-attribution">LINZ</a>, CC BY 4.0' };
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
