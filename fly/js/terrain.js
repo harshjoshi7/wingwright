@@ -5,7 +5,7 @@
 // The flight model takes its heights from the same data (raw), so wheels touch what is drawn.
 import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
-import { AIR, LOOK, inAir } from "./sky.js";
+import { AIR, LAMPS_GLSL, LOOK, inAir } from "./sky.js";
 
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 7, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
@@ -112,7 +112,7 @@ export class Terrain {
     const m = inAir(new THREE.MeshBasicMaterial({ map }), sh => {
       Object.assign(sh.uniforms, this.uniforms, { uPart: { value: new THREE.Vector3(...part) } });
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail, uRelief; uniform float uReliefReady;${GROUND_GLSL}
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail, uRelief; uniform float uReliefReady;${LAMPS_GLSL}${GROUND_GLSL}
         vec2 slope(vec2 p, vec2 dx, vec2 dy) { float a = textureGrad(uNoise, p, dx, dy).g; return vec2(a - textureGrad(uNoise, p + vec2(.006, 0.), dx, dy).g, a - textureGrad(uNoise, p + vec2(0., .006), dx, dy).g); }`)
         .replace("#include <map_fragment>", `
         float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
@@ -199,7 +199,7 @@ export class Terrain {
           float snow = smoothstep(.19,.69,bank*.72 + (vW.y-uLayer.y+1720.)*.00055 + .26) * smoothstep(.22,.77,n.y);
           g = mix(g, vec3(.72,.81,.89)*(.7+.36*bank), snow*(1.-wet)*.94);
         }
-        g *= uTint * cloudLight(vW) * mix(vec3(1.),vec3(.58,.68,.76),uRain);
+        vec3 g0 = g; g *= uTint * cloudLight(vW) * mix(vec3(1.),vec3(.58,.68,.76),uRain);
         #ifdef SHADE
           if (dist < 2200.) g *= mix(vec3(.32, .37, .49), vec3(1.), mix(1., lightAt(cameraPosition + vAir, 0.), uDay));                    // in the shade the light of the blue sky is left
         #endif
@@ -213,11 +213,12 @@ export class Terrain {
           g = mix(g, w, wet);
         }
         if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
-          vec2 t = p / ${2 * MID}., q = p / 42. + (textureGrad(uNoise, p / 2600., px / 2600., py / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float town = textureGrad(uTown, t + .5, px / ${2 * MID}., py / ${2 * MID}.).b * step(far, ${MID}.) * (1. - wet);
+          vec2 t = p / ${2 * MID}., q = p / 42. + (textureGrad(uNoise, p / 2600., px / 2600., py / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float town = textureGrad(uTown, t + .5, px / ${2 * MID}., py / ${2 * MID}.).b * step(far, ${MID}.) * (1. - wet) * smoothstep(90., 190., max(abs(dot(p - uRun.xy, vec2(-uRun.w, uRun.z))), 120. + max(-dot(p - uRun.xy, uRun.zw), dot(p - uRun.xy, uRun.zw) - uRunSize.x)));
           float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = (abs(px.x) + abs(py.x) + abs(px.y) + abs(py.y)) / 42.;
           float lamp = step(.45, h) * ((1. - smoothstep(.01, .09 + e, length(f))) * 1.5 + .06 * (1. - smoothstep(0., .5, length(f))));
           g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * (1. - smoothstep(.1, .7, uDay));
         }
+        if (uDay < .62 && dist < 6000.) g += g0 * lampLight(cameraPosition + vAir);
         diffuseColor.rgb = g;`)
         .replace("#include <colorspace_fragment>", `if (far > 50000.) { vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }
         #include <colorspace_fragment>`);

@@ -3,11 +3,12 @@ import * as THREE from "three";
 import { curvatureDrop } from "./geo.js";
 import { Strip } from "./strip.js";
 import { AIR, surface } from "./sky.js";
+import { shapes, crowd } from "./airport.js";
 
 // Markings after ICAO Annex 14 (simplified), drawn in metres by the shader so that they stay sharp up close:
 // s from the landing threshold in the landing direction, c to the right of the centreline.
 const PAINT = `
-uniform vec4 uSize; uniform sampler2D uIds, uDetail, uPaving; varying vec2 vQ;
+uniform vec4 uSize; uniform sampler2D uIds, uDetail, uPaving, uMirror; uniform highp mat4 uMirrorM; uniform float uMirrorK; varying vec2 vQ;
 uniform float uPavingReady;
 float bar(float v, float a, float b) { float w = fwidth(v) * .7 + 1e-4; return smoothstep(a - w, a + w, v) * (1. - smoothstep(b - w, b + w, v)); }
 // a bar from 0 to b, again every T. Not bar(mod(..)): there the jump of mod() would lie on the edge itself and leave it ragged.
@@ -34,6 +35,7 @@ export class Runway extends Strip {
       if (k < segs) { const a = 2 * k; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }   // upward-facing
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("q", new THREE.Float32BufferAttribute(q, 2)); g.setIndex(idx);
+    AIR.uRun.value.set(this.A.E, -this.A.N, this.ux.E, -this.ux.N); AIR.uRunSize.value.set(this.L, this.W, this.dispA, this.dispB);
     this.ids = idTexture(this.ap.le.id, this.ap.he.id);
     const mat = surface({ head: "attribute vec2 q; varying vec2 vQ;", main: "pos = position; nor = vec3(0., 1., 0.); vC = vec3(1.); vQ = q;" }, { head: PAINT, main: `
       float s = vQ.x, c = vQ.y, a = abs(c), L = uSize.x, W = uSize.y, sA = s - uSize.z, sB = L - uSize.w - s;
@@ -67,30 +69,31 @@ export class Runway extends Strip {
       p = max(p, bar(a, W * .5 - 1.4, W * .5 - .5) * step(0., s) * step(s, L));
       p = max(p, every(sA - 84., 50., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
       n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear) * (1. + .35 * grain), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)) * (1. - .52 * erosion));
-      if (length(uBeam.zw) > .5) {
-        vec2 delta = cameraPosition.xz + vAir.xz - uBeam.xy;
-        float ahead = dot(delta,uBeam.zw);
-        float offset = dot(delta,vec2(-uBeam.w,uBeam.z));
-        float beam = smoothstep(0.,9.,ahead)*(1.-smoothstep(18.,142.,ahead));
-        glow += vec3(.62,.54,.38) * beam * exp(-pow(abs(offset)/(2.8+.115*max(ahead,0.)),2.)) * (.3 + .7*p);
-      }
       if (uWet > .001) {
         // Thin films collect unevenly between seams. Sky light grows at a
         // grazing angle, while rubber and paint interrupt the reflections.
         vec3 eye = normalize(vAir);
         float film = smoothstep(.43,.64, .60 * wear + .34 * blot + .06 * fine + .065 * uWet + .49 * pockets);
-        float wet = uWet * (.14 + .86 * film) * (1. - .72 * p);
-        float grazing = pow(1. - clamp(-eye.y, .0, 1.), 5.);
+        float wet = uWet * (.45 + .55 * film) * (1. - .5 * p);
+        float grazing = pow(1. - clamp(-eye.y, .0, 1.), 3.2);
         vec3 reflected = reflect(eye, normalize(vec3(.048 * (fine - .5) + .021 * pockets, 1., .025 * (blot - .5) - .017 * pockets)));
-        c0 *= 1. - .57 * wet;
-        glow += skyCol(reflected) * wet * (.035 + .39 * grazing);
+        c0 *= 1. - .68 * wet;
+        vec3 above = skyCol(reflected) * (.02 + .86 * grazing);
+        if (uMirrorK > 0.) {
+          // The aircraft in the water: sharp in the puddles, drawn out towards the eye where the asphalt is only damp.
+          vec4 m = uMirrorM * vec4(cameraPosition + vAir, 1.), seen = vec4(0.); vec2 at = m.xy / m.w + vec2(.016 * (fine - .5) + .01 * pockets, 0.);
+          float draw = mix(.022, .003, film), sum = 0.;
+          for (float i = -3.; i < 4.; i++) { float k = exp(-i * i * .22); seen += texture2D(uMirror, at + vec2(0., (i + (fine - .5) * 1.2) * draw)) * k; sum += k; }
+          seen *= uMirrorK / sum; above = above * (1. - .9 * seen.a) + seen.rgb * (.08 + 1.05 * grazing);
+        }
+        glow += above * wet;
         float edge = W * .5 - a;
         // Stretch each lamp's reflection towards the observer. At grazing
         // angles broken patches of water carry the light further.
         float sideLight = exp(-edge * .54);
         float direction = sign(dFdy(s));
         float streak = mod(-direction * s + 2. + 3. * (fine - .5) + blot, 60.);
-        float shine = sideLight * exp(-streak * .11);
+        float shine = sideLight * exp(-streak * .11) * smoothstep(0., 5., streak);
         glow += vec3(1., .81, .53) * shine * wet * (1. - .81 * uDay) * 1.7;
       }` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
@@ -104,19 +107,24 @@ export class Runway extends Strip {
       // from the runway edge outwards (ICAO Annex 14, Vol. I, 5.3.5)
       const aim = this.aimPoint(end); return { aim, units: [0, 1, 2, 3].map(i => ({ i: at(aim.s, (end ? 1 : -1) * (this.W / 2 + 15 + 9 * i), 0xffffff, 2.4), angle: [3.5, 3.17, 2.83, 2.5][i] })) };
     });
+    // what the lamps sit in; only worth drawing from close by
+    const stands = [], boxes = []; for (let q = 0; q <= this.L; q += 60) for (const c of [-1, 1]) { const p = this.point(q, c * (this.W / 2 + 1.5)); stands.push(p.E, this.elev(q) - curvatureDrop(p.N, p.E), -p.N, 0); }
+    for (const [end, u] of this.papi.entries()) for (const i of [0, 1, 2, 3]) { const p = this.point(u.aim.s, (end ? 1 : -1) * (this.W / 2 + 15 + 9 * i)); boxes.push(p.E, this.elev(u.aim.s) - curvatureDrop(p.N, p.E), -p.N, this.hdg + (end ? 0 : Math.PI)); }
+    shapes().then(S => { if (this.gone) return; this.fixtures = [crowd(S.lamp, stands), crowd(S.papi, boxes)].map(({ geo, mat, cast }) => { cast.dispose(); const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; this.group.add(m); return m; }); }).catch(e => console.warn("runway lamps", e));
     this.lampMat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uH: { value: 800 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-      vertexShader: `attribute vec4 lamp; uniform float uDay, uH; varying vec3 vC; varying float vA;
+      vertexShader: `attribute vec4 lamp; uniform float uDay, uH, uGlare; varying vec3 vC; varying float vA, vG;
         #include <common>
         #include <logdepthbuf_pars_vertex>
-        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; float px = lamp.w * mix(2.6, .7, uDay) * uH / max(1., -mv.z); gl_PointSize = clamp(px, mix(2.6, 1.6, uDay) * lamp.w, uH * .06); vC = lamp.rgb; vA = mix(1., .5, uDay) * clamp(px * .9, .1, 1.);
+        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; float px = lamp.w * mix(uGlare > 1. ? 1.5 : 2.6, .7, uDay) * uH / max(1., -mv.z); gl_PointSize = clamp(px, mix(2.6, 1.6, uDay) * lamp.w, uH * .06); vC = lamp.rgb; vG = (uGlare - 1.) * smoothstep(.15, 1.6, px); vA = mix(1., .5, uDay) * clamp(px * .9, .1, 1.);
           #include <logdepthbuf_vertex>
         }`,
-      fragmentShader: `varying vec3 vC; varying float vA;
+      fragmentShader: `varying vec3 vC; varying float vA, vG;
         #include <logdepthbuf_pars_fragment>
         void main() {
           #include <logdepthbuf_fragment>
           float r = length(gl_PointCoord - .5) * 2., k = 1. - smoothstep(0., 1., r); gl_FragColor = vec4(mix(vC, vec3(1.), pow(k, 4.) * .7) * (k * k + pow(k, 6.)), vA);
           #include <colorspace_fragment>
+          gl_FragColor.rgb *= 1. + vG * k * k * k * k;
         }` });
     this.light(); land?.heights.catch(() => {}).then(() => {         // approach lights stand on the ground, so they wait for it; without heights they stay out
       if (land.disposed || !land.hMid || this.ap.icao === "LXGB") return;
@@ -132,9 +140,9 @@ export class Runway extends Strip {
   updatePapi(N, E, h, pixels) {
     const a = this.lampGeo.attributes.lamp; this.lampMat.uniforms.uH.value = pixels;
     for (const p of this.papi) { const ang = Math.atan2(h - p.aim.h, Math.hypot(N - p.aim.N, E - p.aim.E)) * 180 / Math.PI; for (const u of p.units) { if (ang > u.angle) a.setXYZ(u.i, 1, 1, 1); else a.setXYZ(u.i, 1, 0.022, 0.01); } }
-    a.needsUpdate = true;
+    a.needsUpdate = true; const low = h - this.elev(0) < 150; this.fixtures?.forEach(m => { m.visible = low; });
   }
-  dispose(scene) { scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.ids.dispose(); }
+  dispose(scene) { this.gone = true; scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.ids.dispose(); }
 }
 
 // runway numbers, 9 m high, with the letter in front of them; left half: le end, right half: he end

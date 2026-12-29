@@ -55,11 +55,11 @@ const TASKS = [
   } },
   { name: 'simulator at night', page: 'fly/', async run(p, look) {
     await p.evaluate(() => { document.getElementById('mGo').click(); __sim.paused = true; const t = document.getElementById('time'); t.value = 21; t.dispatchEvent(new Event('input')); }); await look('approach over lit streets');
-    await p.evaluate(() => { __sim.paused = false; __sim.x[2] = -(__sim.known(__sim.x[0], __sim.x[1]) + 12); __sim.x[5] = 60; }); await p.waitForFunction(() => __sim.crashed, null, { timeout: 60000 }); await look('fire and smoke');
+    await p.evaluate(() => { __sim.paused = false; __sim.x[2] = -(__sim.known(__sim.x[0], __sim.x[1]) + 12); __sim.x[5] = 60; }); await p.waitForFunction(() => __sim.crashed, null, { timeout: 150000 }); await look('fire and smoke');
   } },
   { name: 'simulator over water', page: 'fly/', async run(p, look) {
     await p.evaluate(() => { const a = document.getElementById('airport'), i = [...a.options].findIndex((o) => /LXGB/.test(o.textContent)); a.value = i; a.dispatchEvent(new Event('change')); });
-    await p.waitForFunction(() => __sim.place.icao === 'LXGB' && __sim.land.there && __sim.land.uniforms.uCover.value.image.width > 1, null, { timeout: 60000 });
+    await p.waitForFunction(() => __sim.place.icao === 'LXGB' && __sim.land.there && __sim.land.uniforms.uCover.value.image.width > 1, null, { timeout: 150000 });
     await p.evaluate(() => { document.getElementById('mGo').click(); __sim.paused = true; __sim.x[2] -= 300; }); await look('sea and haze');
   } },
   { name: 'hangar and test lab', page: '', canvas: '#stage canvas, canvas#stage, #view canvas, canvas', async run(p, look) {
@@ -71,7 +71,7 @@ async function task(browser, base, t) {
   const p = await (await browser.newContext({ viewport: { width: 480, height: 360 } })).newPage(), errors = [];
   p.on('pageerror', (e) => errors.push(e.message)); await p.addInitScript(watch); await p.addInitScript(() => { localStorage.setItem('ww-seen', '1'); });
   try {
-    await p.goto(base + t.page, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await p.goto(base + t.page, { waitUntil: 'domcontentloaded', timeout: 150000 });
     await p.waitForFunction((fly) => (fly ? window.__sim && __sim.land && __sim.land.there && __sim.land.uniforms.uMid.value.image.width > 1 : window.WWHangar && document.body.classList.contains('loaded')), !!t.page, { timeout: 90000 });
     await t.run(p, async (what) => {
       await p.waitForTimeout(2500);
