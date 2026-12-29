@@ -19,7 +19,7 @@ function buildGhost(a, res) {
     const l = closed ? new THREE.LineLoop(g, mat) : new THREE.Line(g, mat);
     l.computeLineDistances(); l.renderOrder = 5; grp.add(l);
   };
-  const b2 = a.span / 2, dihed = (a.wingMount === 'low' ? 5 : 1.7) * D2R;
+  const b2 = a.span / 2, dihed = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const wy = (s) => Lo.wingY + Math.abs(s) * Math.tan(dihed);
   line([[-b2, wy(b2), a.xWing - 0.25 * geom.ct], [0, wy(0), a.xWing - 0.25 * geom.cr], [b2, wy(b2), a.xWing - 0.25 * geom.ct],
     [b2, wy(b2), a.xWing + 0.75 * geom.ct], [0, wy(0), a.xWing + 0.75 * geom.cr], [-b2, wy(b2), a.xWing + 0.75 * geom.ct]], true);
@@ -31,12 +31,12 @@ function buildGhost(a, res) {
     [0, Lo.finBase + a.vHeight, Lo.finTE - Lo.cv + a.vHeight * sw + 0.55 * Lo.cv], [0, Lo.finBase, Lo.finTE]], true);
   const plan = [], side = [];
   for (let i = 0; i <= 40; i++) {
-    const t = i / 40, z = t * a.fusLength;
+    const t = i / 40, z = t * Lo.shape.L;
     plan.push([Lo.shape.hw(t), Lo.shape.yc(t), z]);
     side.push([0, Lo.shape.top(t), z]);
   }
   for (let i = 40; i >= 0; i--) {
-    const t = i / 40, z = t * a.fusLength;
+    const t = i / 40, z = t * Lo.shape.L;
     plan.push([-Lo.shape.hw(t), Lo.shape.yc(t), z]);
     side.push([0, Lo.shape.bottom(t), z]);
   }

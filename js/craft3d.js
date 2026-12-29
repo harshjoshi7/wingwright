@@ -118,20 +118,41 @@ function surfacePatch(shape, z0, z1, a0, a1, off, nz = 24, na = 16) {
 }
 
 /** Skin of the fuselage from z0 to z1, joined at the belly, with the places of its points in the picture of the paint. */
-function hullPatch(L, shape, z0, z1, nz, na) {
+function hullPatch(shape, z0, z1, nz, na) {
   const g = surfacePatch(shape, z0, z1, -Math.PI / 2, 1.5 * Math.PI, 0, nz, na), p = g.attributes.position, uv = [], n = na + 1, N = 240;
   for (let i = 0; i <= nz; i++) {
     const z = z0 + (z1 - z0) * i / nz, way = [0]; let was = shape.point(z, -Math.PI / 2);      // way round the skin from the belly to the crown
     for (let k = 1; k <= N; k++) { const q = shape.point(z, Math.PI * (k / N - 0.5)); way.push(way[k - 1] + Math.hypot(q[0] - was[0], q[1] - was[1])); was = q; }
-    for (let j = 0; j < n; j++) uv.push(p.getZ(i * n + j) / L, way[Math.round(N * (1 - Math.abs(2 * j / na - 1)))] / way[N]);
+    for (let j = 0; j < n; j++) uv.push(shape.share(p.getZ(i * n + j)), way[Math.round(N * (1 - Math.abs(2 * j / na - 1)))] / way[N]);
   }
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); return g;
 }
 
 /** The nose up to the windscreen, all a pilot sees of the fuselage. */
-export const cowling = (Lo, L) => hullPatch(L, Lo.shape, Lo.shape.spinL, 1.4 * Lo.shape.sz, 30, 64);
+export const cowling = (Lo) => hullPatch(Lo.shape, Lo.shape.spinL, Lo.shape.at(1.4), 30, 64);
 
-const fuselageGeom = (L, shape) => hullPatch(L, shape, shape.spinL, L, 110, 64);
+const fuselageGeom = (shape) => hullPatch(shape, shape.spinL, shape.L, 110, 64);
+
+/**
+ * Fairing between wing and body, both sides in one skin: from the side of the body in a round corner on to the wing. In front of
+ * a high wing and behind it the fairing runs down into the roof; at a low wing it fades out. rise: tangent of the dihedral.
+ */
+function wingRoot(Lo, rise) {
+  const S = Lo.shape, W = Lo.root, sw = S.sw, c = W.TE - W.LE, M = 14, pos = [], uv = [], idx = [], ease = (t) => t * t * (3 - 2 * t);
+  let z0 = W.LE + 0.02 * c, z1 = Math.min(W.TE, S.L - 0.05); if (W.high) { z0 = Math.max(z0, S.at(2.05)); while (z1 > z0 + 0.3 && S.topZ(z1) < W.skin(z1) - 0.3 * sw) z1 -= 0.02; } else z0 = Math.max(z0, S.spinL + 0.05);
+  const glass = S.at(2.02), gap = (z) => Math.max(0, W.skin(z) - S.topZ(z)), fore = W.high ? Math.max(0.03, Math.min(0.5, 0.12 + 2 * gap(z0), z0 - glass)) : 0, aft = Math.min(W.high ? 0.25 + 4 * gap(z1) : 0.2 * c, S.L - 0.03 - z1), zs = []; for (let i = 0; i <= 8; i++) if (fore) zs.push(z0 - fore * (1 - i / 8)); for (let i = fore ? 1 : 0; i <= 30; i++) zs.push(z0 + (z1 - z0) * i / 30); for (let i = 1; i <= 10; i++) zs.push(z1 + aft * i / 10);
+  zs.forEach((z) => {
+    // out: 0 along the wing, 1 where the fairing has gone over into the skin of the body; full: its width, small at both ends of the wing
+    const out = ease(z < z0 ? (z0 - z) / fore : z > z1 ? (z - z1) / aft : 0), zw = Math.max(z0, Math.min(z1, z)), round = (d) => Math.sqrt(Math.max(0, 1 - (1 - Math.min(1, d)) ** 2)), full = round((zw - z0) / (0.3 * c)) * (0.45 + 0.55 * round((z1 - zw) / (0.3 * c)));
+    const y = W.skin(zw) + Math.min(0.012, 0.3 * W.thick(zw)) * (W.high ? 1 : -1), tp = S.topZ(z), bt = S.botZ(z), h = tp - bt, r = 0.13 * sw * full + 0.004, H = (W.high ? 0.055 : 0.09) * sw * full + 0.004;      // its edge lies just inside the wing
+    const a = S.angle(z, W.high ? Math.min(y - H, tp - 0.13 * h) : Math.max(y + H, bt + 0.06 * h)), P = S.point(z, a, -0.004), xo = P[0] + r, yo = y + xo * rise, from = W.high ? Math.PI / 2 : S.angle(z, Math.max(y - 0.03, bt + 0.01 * h)), half = [[0, y], [xo, yo]];      // the edge comes twice, so that the light breaks there
+    for (let k = 0; k <= M; k++) { const t = k / M; half.push([(1 - t) ** 2 * xo + (2 * t * (1 - t) + t * t) * P[0], (1 - t) ** 2 * yo + 2 * t * (1 - t) * (y + P[0] * rise) + t * t * P[1]]); }
+    if (out) half.forEach((p, k) => { if (!k && !W.high) { p[1] += out * (Math.max(y, bt + 0.05 * h) - y); return; } const q = S.point(z, from + (a - from) * Math.max(1, k - 1) / (M + 1), -0.012); p[0] += out * (q[0] - p[0]); p[1] += out * (q[1] - p[1]); });
+    const v0 = 0.5 + a / Math.PI, v1 = W.high ? 1 : 0.1; [...half].reverse().map(([x, v], i) => [-x, v, i / M]).concat(half.slice(1).map(([x, v], i) => [x, v, 1 - i / M])).forEach(([x, v, k]) => { pos.push(x, v, z); uv.push(S.share(z), v0 + (v1 - v0) * Math.min(1, k) * 0.35); });
+  });
+  const n = 2 * M + 5; for (let i = 0; i < zs.length - 1; i++) for (let j = 0; j < n - 1; j++) { const p = i * n + j, q = p + n; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); g.userData.aft = z1 + aft; return g;
+}
 
 let wrap = null;
 /** The pictures of a paint job for an aircraft of this size. They are kept until another paint or a clearly different size is asked for. */
@@ -199,9 +220,10 @@ function bladeGeom(R0, R, chord, thick) {
 export function buildAircraft(a, res, opts) {
   const grp = new THREE.Group();
   const geom = res.model.geom, Lo = layout(a, geom, res.model.wb.to.x), S = Lo.shape, sz = S.sz, sw = S.sw;
+  const dihedral = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const std = (color, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal, side: THREE.DoubleSide }, extra || {}));
   const job = paintJob(opts.paint), [, rough, metal] = FINISHES[job.finish], plain = theme(job).metalSpinner, b2 = a.span / 2, meanC = geom.cr * (1 + a.taper) / 2;
-  const maps = pictures(job, { body: [a.fusLength, 2.4 * sw], wing: [b2, meanC], tail: [a.hSpan / 2, 0.8 * Lo.crh], fin: [a.vHeight, 0.78 * Lo.cv] });
+  const maps = pictures(job, { body: [S.L, 2.4 * sw], wing: [b2, meanC], tail: [a.hSpan / 2, 0.8 * Lo.crh], fin: [a.vHeight, 0.78 * Lo.cv] });
   const paint = (extra) => std(0xffffff, rough, metal, extra), bodyMat = paint({ map: maps.body, shadowSide: THREE.BackSide }), skinMat = paint({ map: maps.wing }), tailMat = paint({ map: maps.tail }), finMat = paint({ map: maps.fin });
   const baseMat = paint({ color: job.colors[0] }), tipMat = paint({ color: tipColour(job) });
   const liftMat = std(0xffffff, 0.5, 0.05, { vertexColors: true });
@@ -211,20 +233,24 @@ export function buildAircraft(a, res, opts) {
   const add = (m) => { m.castShadow = true; grp.add(m); return m; };
 
   // fuselage skin
-  const zone = { hull: [add(new THREE.Mesh(fuselageGeom(a.fusLength, S), bodyMat))] }, since = (n) => grp.children.slice(n); let mark = grp.children.length;      // parts by place, for the test lab
+  const zone = { hull: [add(new THREE.Mesh(fuselageGeom(S), bodyMat)), add(new THREE.Mesh(wingRoot(Lo, Math.tan(dihedral)), bodyMat))] }, since = (n) => grp.children.slice(n); let mark = grp.children.length;      // parts by place, for the test lab
+
+  zone.hull[1].castShadow = false;      // lies in the skin of wing and body
 
   // glazing: windscreen, door and rear-side windows, rear (omni-vision) window
-  const Z = (z) => z * sz, off = 0.006;
+  const Z = S.at, off = 0.006;
   const G = (z0, z1, a0, a1, mat = glassMat) => add(new THREE.Mesh(surfacePatch(S, Z(z0), Z(z1), a0, a1, off), mat));
   if (a.wingMount !== 'low') {
     G(1.40, 2.02, 0.62, Math.PI - 0.62);
     [1, -1].forEach((sd) => {
       const v = (q) => (typeof q === 'function' ? q : () => q);
       const side = (lo, hi) => (sd > 0 ? [lo, hi] : [(f) => Math.PI - v(hi)(f), (f) => Math.PI - v(lo)(f)]);
-      G(2.10, 2.92, ...side(0.16, (f) => 0.95 - 0.25 * Math.pow(1 - f, 3)));
-      G(3.00, 3.70, ...side((f) => 0.16 + 0.22 * f, 0.92));
+      // a long cabin gets more windows, not longer ones
+      const row = (b0, b1, lo, hi) => { const z0 = Z(b0), z1 = Z(b1), n = Math.max(1, Math.round((z1 - z0) / (0.95 * Math.max(0.8, sz)))), w = (z1 - z0 + 0.08 * sz) / n; for (let k = 0; k < n; k++) { const f0 = k * w / (z1 - z0), f1 = Math.min(1, f0 + (w - 0.08 * sz) / (z1 - z0)), of = (q) => (f) => v(q)(f0 + (f1 - f0) * f); add(new THREE.Mesh(surfacePatch(S, z0 + f0 * (z1 - z0), z0 + f1 * (z1 - z0), ...side(of(lo), of(hi)), off), glassMat)); } };
+      row(2.10, 2.92, 0.16, (f) => 0.95 - 0.25 * Math.pow(1 - f, 3));
+      row(3.00, 3.70, (f) => 0.16 + 0.22 * f, 0.92);
     });
-    G(3.86, 4.42, 0.45, Math.PI - 0.45);
+    const zr = Math.max(Z(3.86), zone.hull[1].geometry.userData.aft - 0.02); if (Z(4.42) - zr > 0.12) add(new THREE.Mesh(surfacePatch(S, zr, Z(4.42), 0.45, Math.PI - 0.45, off), glassMat));       // starts behind the wing root
   } else {
     // low-wing cabin: one long canopy band
     G(1.40, 3.60, 0.30, Math.PI - 0.30);
@@ -264,7 +290,6 @@ export function buildAircraft(a, res, opts) {
   const llt = res.model.llt;
   const lift = opts.liftMode !== 'off';
   const alpha = !lift ? 0 : opts.liftMode === 'alpha' ? opts.liftAlpha : opts.liftMode === 'stall' ? res.model.stall.alpha : llt.alphaForCL(res.cruise.CL);
-  const dihedral = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const chordAt = (eta) => geom.cr * (1 - (1 - a.taper) * eta);
   const station = (s) => {
     const eta = Math.abs(2 * s / a.span), c = chordAt(eta);
@@ -337,7 +362,7 @@ export function buildAircraft(a, res, opts) {
   dorsal.lineTo(zD, S.topZ(zD) - 0.03);
   const dg = new THREE.ExtrudeGeometry(dorsal, { depth: 0.05, bevelEnabled: false });
   dg.translate(0, 0, -0.025); dg.rotateY(-Math.PI / 2);
-  { const p = dg.attributes.position, uv = dg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getZ(i) / a.fusLength, 0.995); }      // painted like the crown of the fuselage below it
+  { const p = dg.attributes.position, uv = dg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, S.share(p.getZ(i)), 0.995); }      // painted like the crown of the fuselage below it
   add(new THREE.Mesh(dg, bodyMat));
   zone.tail = since(mark); mark = grp.children.length;
   // landing gear: spring-steel mains with wheel fairings, nose oleo. Gear that folds away has no fairings
@@ -358,14 +383,16 @@ export function buildAircraft(a, res, opts) {
     leg(rod([0, S.botZ(zn) + 0.03, zn + 0.08], [0, gy + rN * 1.5, zn], 0.035, darkMat));
     [-1, 1].forEach((sd) => {
       wheel(sd * half, zm, rM); pant(sd * half, zm, rM);
-      leg(rod([sd * S.hwZ(zm) * 0.7, S.botZ(zm) + 0.04, zm - 0.05], [sd * (half - 0.08), gy + rM * 1.4, zm], 0.05, darkMat, 0.35));
+      const top = S.point(zm - 0.05, -58 * D2R, -0.03);
+      leg(rod([sd * top[0], top[1], top[2]], [sd * (half - 0.08), gy + rM * 1.4, zm], 0.05, darkMat, 0.35));
     });
   }
   zone.gear = since(mark);
   // aerofoil-section wing struts
   if (a.struts && a.wingMount !== 'low') {
     const zs = a.xWing + 0.12;
-    [-1, 1].forEach((sd) => { const st = add(rod([sd * S.hwZ(zs) * 0.95, S.botZ(zs) + 0.14, zs],
+    const foot = S.point(zs, -38 * D2R, -0.02);       // in the skin, at the fitting of the structure
+    [-1, 1].forEach((sd) => { const st = add(rod([sd * foot[0], foot[1], foot[2]],
       [sd * 0.47 * a.span / 2, Lo.wingY + 0.47 * a.span / 2 * Math.tan(dihedral) - 0.01, a.xWing], 0.065, baseMat, 0.35)); wingParts.push(st); if (wings) wings[sd].push(st); });
   }
   grp.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
@@ -376,7 +403,7 @@ export function buildAircraft(a, res, opts) {
   const symmetric = (tc) => (u) => 5 * tc * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
   const lower = (u) => (foil ? window.WWAirfoil.surface(foil.k, u, -1) : upper(u) - 2 * symmetric(af.t)(u));
   const between = (list, s) => { let i = 0; while (i < list.length - 2 && s > list[i + 1].s) i++; const p = list[i], q = list[i + 1], f = Math.max(0, Math.min(1, (s - p.s) / (q.s - p.s))), m = (k) => p[k] + f * (q[k] - p[k]); return { chord: m('chord'), zLE: m('zLE'), h: m('h') }; };
-  const L0 = a.fusLength, skin = {
+  const L0 = S.L, skin = {
     wing(s, u, side, off) { const st = station(s), c = st.chord, th = st.twist, uq = (u - 0.25) * c, vv = (side > 0 ? upper(u) : lower(u)) * c + side * off; return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), a.xWing + uq * Math.cos(th) + vv * Math.sin(th)); },
     /** Point of the plane that cuts the wing at s: u along the chord, v above the chord line, both in chords. */
     plane(s, u, v) { const st = station(s), c = st.chord, th = st.twist, uq = (u - 0.25) * c, vv = v * c; return new THREE.Vector3(s, st.h - uq * Math.sin(th) + vv * Math.cos(th), a.xWing + uq * Math.cos(th) + vv * Math.sin(th)); },
@@ -385,5 +412,5 @@ export function buildAircraft(a, res, opts) {
     tail(s, u, side, off) { const st = between(hst, s); return new THREE.Vector3(s, st.h + side * (symmetric(a.hTc)(u) * st.chord + off), st.zLE + u * st.chord); },
     fin(s, u, side, off) { const st = between(vst, s); return new THREE.Vector3(side * (symmetric(a.vTc)(u) * st.chord + off), Lo.finBase + s, st.zLE + u * st.chord); },
   };
-  return { grp, Lo, prop, wingParts, wings, legs, fixed, zone, skin, movers, size, paint: job };
+  return { grp, Lo, prop, wingParts, root: zone.hull[1], wings, legs, fixed, zone, skin, movers, size, paint: job };
 }
