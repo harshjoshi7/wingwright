@@ -55,6 +55,11 @@ export function readDesign(hash) {
   return d;
 }
 
+const COLOUR = /^#[0-9a-f]{6}$/i;
+/** A paint job (js/livery.js one folder up), or the two colours that older links carry. Unknown themes are drawn as the plain one. */
+const painted = p => Array.isArray(p) ? p.length === 2 && p.every(c => COLOUR.test(c))
+  : !!p && /^[a-z]{1,20}$/.test(p.theme) && Array.isArray(p.colors) && p.colors.length > 0 && p.colors.length <= 6 && p.colors.every(c => COLOUR.test(c)) && (p.tip === null || COLOUR.test(p.tip)) && /^[a-z]{1,20}$/.test(p.finish);
+
 export function check(d) {
   const bad = n => { throw new Error(`${n} is missing or outside the range the simulator accepts`); };
   if (!d || d.v !== 1) throw new Error("it was made by a different version of Wingwright");
@@ -73,7 +78,7 @@ export function check(d) {
   if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
   for (const [n, r] of Object.entries(PLACE)) if (d.geom[n] !== undefined && !ok(d.geom[n], r)) bad(`geom.${n}`);
   const f = d.shape;
-  if (f && (!Object.entries(SHAPE).every(([n, r]) => ok(f[n], r)) || !/^\d{4}$/.test(f.naca) || typeof f.foil !== "string" || f.foil.length > 600 || !(f.paint === null || Array.isArray(f.paint) && f.paint.length === 2 && f.paint.every(c => /^#[0-9a-f]{6}$/i.test(c))))) bad("shape");
+  if (f && (!Object.entries(SHAPE).every(([n, r]) => ok(f[n], r)) || !/^\d{4}$/.test(f.naca) || typeof f.foil !== "string" || f.foil.length > 600 || !(f.paint === null || painted(f.paint)))) bad("shape");
   if (p && p.helix !== undefined && !ok(p.helix, [0.005, 0.6])) bad("predict.helix");
   if (d.struct) for (const [n, r] of Object.entries(STRUCT)) if (Array.isArray(r[0]) ? !Array.isArray(d.struct[n]) || !r.every((q, i) => ok(d.struct[n][i], q)) : !ok(d.struct[n], r)) bad(`struct.${n}`);
   if (d.struct && !(d.struct.vf === null || ok(d.struct.vf, [5, 1000]))) bad("struct.vf");

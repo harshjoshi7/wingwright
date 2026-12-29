@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261229c';
+import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261229d';
+import { paintJob } from './livery.js?v=20261229d';
 
 export { LIFT_RAMP };
 
@@ -258,8 +259,8 @@ export function createScene(container, labelLayer) {
     setPropRate(r) { propRate = r; },
     /** Stop drawing while something covers the whole view. */
     setPaused(on) { paused = on; },
-    /** The two colours of the paint as #rrggbb, for the simulator. */
-    get paint() { return [opts.paint || COL.mod, opts.paint2 || 0x2b3440].map((c) => '#' + c.toString(16).padStart(6, '0')); },
+    /** The paint job, for the simulator. */
+    get paint() { return paintJob(opts.paint); },
     get craft() { return craft; }, get rig() { return rig; }, get cg() { return cgPt; },
   };
 }

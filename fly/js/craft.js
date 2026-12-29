@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";
 
-const STAMP = "?v=20261229c";                                  // as in index.html one folder up
+const STAMP = "?v=20261229d";                                  // as in index.html one folder up
 const script = name => new Promise((done, fail) => {
   const s = document.createElement("script"); s.src = `../js/${name}.js${STAMP}`; s.async = false; s.onload = done; s.onerror = () => fail(new Error(`js/${name}.js did not load`)); document.head.append(s);
 });
@@ -15,7 +15,7 @@ export async function buildCraft(s) {
   await Promise.all(["physics", "airfoil", "fuselage"].map(script));
   const { buildAircraft, cowling } = await import(`../../js/craft3d.js${STAMP}`);
   const a = s.shape, cr = 2 * a.area / (a.span * (1 + a.taper)), semi = a.span / 2;
-  const c = buildAircraft(a, { model: { geom: { cr, ct: cr * a.taper }, wb: { to: { x: a.xCG } } } }, { liftMode: "off", halves: true, paint: a.paint?.[0], paint2: a.paint?.[1] });
+  const c = buildAircraft(a, { model: { geom: { cr, ct: cr * a.taper }, wb: { to: { x: a.xCG } } } }, { liftMode: "off", halves: true, paint: a.paint });
   const root = new THREE.Group(), body = c.grp, { Lo, movers } = c, parts = {}; root.add(body);
   body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0)));
   body.position.set(a.xCG, 0, Lo.cgY);
@@ -63,7 +63,7 @@ export async function buildCraft(s) {
   // ------------------------------------------------------------------ what the pilot sees and does not see
   const S = Lo.shape, zEye = 2.35 * S.sz;
   parts.hull = [...c.zone.hull, ...c.zone.trim]; parts.canopy = new THREE.Group(); parts.dash = new THREE.Group();
-  parts.cowl = new THREE.Mesh(cowling(Lo), c.zone.hull[0].material); parts.cowl.visible = false; body.add(parts.cowl);
+  parts.cowl = new THREE.Mesh(cowling(Lo, a.fusLength), c.zone.hull[0].material); parts.cowl.visible = false; body.add(parts.cowl);
   parts.eye = [a.xCG - zEye, -0.18 * a.fusWidth, Lo.cgY - (S.topZ(zEye) - 0.31)]; parts.cabin = [0.18 * a.fusWidth, Math.max(0.48, 0.52 * a.fusWidth)];
 
   // in the hangar the paint reflects the hall, here the sky; bare metal needs it most

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 
-const PANELS = '.topbar, .tag-card, .side, .tray, .tunnel, .stations, .lab-ck, .lab-side, .legend, .titleblock, .modepanel, .vtools, .home-head, .doors';
+const PANELS = '.topbar, .tag-card, .side, .shop, .tray, .tunnel, .stations, .lab-ck, .lab-side, .legend, .titleblock, .modepanel, .vtools, .home-head, .doors';
 const UP = new THREE.Vector3(0, 1, 0), lerp = (a, b, t) => a + (b - a) * t, ease = (t) => t * t * (3 - 2 * t);
 
 export function createFraming(view, world, stageEl, calm) {
