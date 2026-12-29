@@ -93,7 +93,7 @@ export class Runway extends Strip {
         float sideLight = exp(-edge * .54);
         float direction = sign(dFdy(s));
         float streak = mod(-direction * s + 2. + 3. * (fine - .5) + blot, 60.);
-        float shine = sideLight * exp(-streak * .11);
+        float shine = sideLight * exp(-streak * .11) * smoothstep(0., 5., streak);
         glow += vec3(1., .81, .53) * shine * wet * (1. - .81 * uDay) * 1.7;
       }` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
