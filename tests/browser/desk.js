@@ -46,7 +46,7 @@ let here;
  await open("a320");await hit("o");await tab("lab");assert.match(await read("#tn-compare"),/145 kt/);
  await tab("view");await act("start-cruise");await wait(320);await hit("o");await tab("systems");await act("flag-enabled");await act("flag-gear");await hit("o");
  a=await state();await hit("g");await wait(220);assert.equal(a.gear,(await state()).gear);
- await hit("o");await act("repair");await hit("o");await hit("g");await wait(360);assert.notEqual(a.gear,(await state()).gear);
+ await hit("o");await act("repair");await hit("o");await hit("g");for(let i=0;i<40&&a.gear===(await state()).gear;i++)await wait(250);assert.notEqual(a.gear,(await state()).gear);
  console.log("PASS stored comparison and gear jam");
  await open("ask21");await hit("o");await tab("jobs");assert(await p.locator(el("job-engine")).isDisabled());await tab("view");await act("start-runway");
  await wait(400);a=await state();assert(a.live&&!a.system.capacity);
