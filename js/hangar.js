@@ -235,7 +235,7 @@ function start() {
   function wave(now) {
     const c = view.craft, a = App.current, q = PAINT[store.get('ww-paint', 0)] || PAINT[0], dialK = document.activeElement && document.activeElement.matches('#dials input:active') ? document.activeElement.dataset.k : '';
     const hand = drag ? drag.h.ctl : { ailMax: 'ail', elevMax: 'elev', rudMax: 'rud' }[dialK], t = (now - ctlT) / 1000, show = ['ail', 'elev', 'rud'][Math.floor(t / 1.8)], s = (k) => (hand === k ? (calm ? 1 : Math.sin(now / 420)) : !hand && !calm && show === k ? Math.sin((t % 1.8) / 1.8 * 2 * Math.PI) : 0) * D2R;
-    const m = c.movers, d = { ailR: s('ail') * a.ailMax, ailL: -s('ail') * a.ailMax, elevL: -s('elev') * a.elevMax, elevR: -s('elev') * a.elevMax, rud: s('rud') * a.rudMax }; Object.keys(d).forEach((k) => { m[k].material.color.set(q[1]); m[k].userData.turn(d[k]); });
+    const m = c.movers, d = { ailR: s('ail') * a.ailMax, ailL: -s('ail') * a.ailMax, elevL: -s('elev') * a.elevMax, elevR: -s('elev') * a.elevMax, rud: s('rud') * a.rudMax }; Object.keys(d).forEach((k) => { const c = m[k].material; if (c.vertexColors) { c.vertexColors = false; c.needsUpdate = true; } c.color.set(q[1]); m[k].userData.turn(d[k]); });      // one colour all over, also where the tip is painted
   }
 
   // ----------------------------------------------------------------- camera
