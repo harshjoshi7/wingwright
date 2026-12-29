@@ -64,6 +64,11 @@ export class Graphics {
   get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
   get top() { const [lo, hi] = this.L.ratio; return Math.max(lo, Math.min(hi, devicePixelRatio * (this.level === "ultra" && !this.phone ? 1.5 : 1))); }
   get low() { return Math.min(this.top, this.L.ratio[0]); }
+  /** The graphics card that draws, by its short name, or "" where the browser keeps it to itself. */
+  get card() {
+    if (this.named !== undefined) return this.named; const e = this.gl.getExtension("WEBGL_debug_renderer_info"), full = e ? String(this.gl.getParameter(e.UNMASKED_RENDERER_WEBGL)) : "";
+    return this.named = (full.match(/^ANGLE \([^,]*, (.*?)(?: \(0x| Direct3D| OpenGL|,|\)$)/)?.[1] ?? "").replace(/\((R|TM)\)/gi, "").trim();
+  }
   /** The person's choice: a level, or null for automatic. */
   choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.set(); this.keep(); }
   keep() { try { localStorage.setItem(KEY, JSON.stringify({ pick: this.auto ? "auto" : this.level, level: this.level, ratio: +this.ratio.toFixed(2) })); } catch { /* not kept */ } }

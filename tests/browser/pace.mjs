@@ -1,5 +1,6 @@
 // How evenly the simulator runs on a real computer: a real browser window over the whole screen, an aircraft on its way to
 // Innsbruck, once looking ahead and once while the mouse turns the view, as people do.   node tests/browser/pace.mjs [address or folder] ...
+// CARD=strong asks for the faster of two graphics cards; the answer names the card that was really used.
 // Without an address it tests this folder. Every address is flown `ROUNDS` times in turn, so that a busy moment hits all.
 // Prints per flight: screen rate, pictures a second, gaps between pictures [ms] as middle/90 %/99 %/longest, work of the
 // processor and the graphics card per picture, and how unevenly the ground moves from picture to picture [%].
@@ -12,9 +13,9 @@ const servers = [], serve = async folder => { const s = createServer(async (q, r
 const pf = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean);
 const exe = process.env.BROWSER_EXE || pf.flatMap(p => [join(p, "Google/Chrome/Application/chrome.exe"), join(p, "Microsoft/Edge/Application/msedge.exe")]).find(existsSync); if (!exe) throw new Error("no Chrome or Edge found");
 const profile = await mkdtemp(join(tmpdir(), "wingwright-pace-")), extra = process.env.BROWSER_ARGS?.split(" ") ?? [];
-const child = spawn(exe, ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--start-maximized", ...extra, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const child = spawn(exe, ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--start-maximized", ...(process.env.CARD === "strong" ? ["--force_high_performance_gpu"] : []), ...extra, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 const address = await new Promise((ok, no) => { let t = ""; const h = setTimeout(() => no(new Error("the browser did not start")), 30000); child.stderr.on("data", d => { t += d; const m = t.match(/ws:\/\/\S+/); if (m) { clearTimeout(h); ok(m[0]); } }); });
-const ws = new WebSocket(address); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); let n = 0, sid; const wait = new Map();
+const ws = new WebSocket(address); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); ws.onclose = () => { if (!done) { console.log("STOPPED: the browser window was closed before the flights were over"); process.exit(2); } }; let done = false, n = 0, sid; const wait = new Map();
 ws.onmessage = e => { const m = JSON.parse(e.data), w = wait.get(m.id); if (!w) return; wait.delete(m.id); m.error ? w.no(new Error(m.error.message)) : w.ok(m.result); };
 const send = (method, params = {}, s = sid) => new Promise((ok, no) => { const id = ++n; wait.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, ...(s ? { sessionId: s } : {}) })); });
 const sleep = ms => new Promise(ok => setTimeout(ok, ms)), js = async x => { const r = await send("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
@@ -46,5 +47,5 @@ const all = []; try {
     if (round === 1) { row.screen_rate = await js("new Promise(ok => { const d = []; let l = 0; const f = t => { if (l) d.push(t - l); l = t; d.length < 120 ? requestAnimationFrame(f) : ok(Math.round(1000 / d.sort((a, b) => a - b)[60])); }; requestAnimationFrame(f); })").catch(() => null); }
     all.push(row); console.log(JSON.stringify(row, null, 1));
   }
-} finally { await send("Browser.close", {}, null).catch(() => {}); servers.forEach(s => s.close()); await sleep(1500); child.kill(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }).catch(() => {}); }
+} finally { done = true; await send("Browser.close", {}, null).catch(() => {}); servers.forEach(s => s.close()); await sleep(1500); child.kill(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 }).catch(() => {}); }
 process.exit(0);

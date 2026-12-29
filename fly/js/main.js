@@ -237,7 +237,7 @@ airs.forEach(b => { b.onclick = () => { freeFlight(); weather(b.dataset.air); };
 // picture quality: a level, or automatic
 function drawGraphics() {
   const b = [...document.querySelectorAll("[data-graphics]")]; if (!gfx) return b.forEach(e => { e.disabled = true; }); pressed(b, b.find(e => e.dataset.graphics === (gfx.auto ? "" : gfx.level)));
-  $("graphicsNote").textContent = `${gfx.auto ? `Automatic, now ${gfx.level}` : `${gfx.level[0].toUpperCase()}${gfx.level.slice(1)}`}: ${Math.round(view.w * gfx.ratio)} x ${Math.round(view.h * gfx.ratio)} pixels${gfx.fps ? `, ${gfx.fps} pictures a second` : ""}. The sharpness follows what your device can keep up with.`;
+  $("graphicsNote").textContent = `${gfx.auto ? `Automatic, now ${gfx.level}` : `${gfx.level[0].toUpperCase()}${gfx.level.slice(1)}`}: ${Math.round(view.w * gfx.ratio)} x ${Math.round(view.h * gfx.ratio)} pixels${gfx.fps ? `, ${gfx.fps} pictures a second` : ""}. The sharpness follows what your device can keep up with.${gfx.card ? ` Drawn by: ${gfx.card}.` : ""}${/^Intel(?!.*\bArc\b)/.test(gfx.card) && /Windows/.test(navigator.userAgent) ? " If this computer has a second, faster graphics card, your browser is not using it. To change that, open Windows Settings, System, Display, Graphics, choose your browser, pick High performance and start the browser again." : ""}`;
 }
 document.querySelectorAll("[data-graphics]").forEach(b => { b.onclick = () => { gfx?.choose(b.dataset.graphics || null); drawGraphics(); }; });
 if (gfx) gfx.changed = () => { S.land?.renew(); if (S.town) { S.town.ring = S.town.at = null; } };
