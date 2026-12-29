@@ -34,7 +34,8 @@ let here;
  await hit("o");await act("repair");await act("fail-2");await hit("o");await wait(500);assert(!(await state()).power);
  await hit("o");await act("repair");await tab("view");await act("ctl-engine");assert((await state()).power);
  console.log("PASS tower, readback, bearing selection, electrical disconnect, left, right and complete engine loss and restart");
- await act("cam-arc");await act("mode-cinema");await hit("Escape");await wait(450);await hit("v");await wait(390);assert.equal((await state()).mode,'full');
+ await act("cam-arc");await act("mode-cinema");await hit("Escape");await wait(450);await hit("v");
+ await p.waitForFunction(()=>document.body.dataset.fdMode==='full');      // a key counts from the next picture, which can take a while on a slow machine
  await hit("m");await p.locator("#map").waitFor({state:"visible"});await wait(540);await hit("Escape");await wait(280);
  await hit("o");await act("cam-nose");await hit("Escape");await wait(500);
  await hit("o");await act("cam-cockpit");await hit("Escape");await wait(490);
