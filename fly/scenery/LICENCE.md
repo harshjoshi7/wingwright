@@ -1,6 +1,10 @@
 # Scenery data
 
-Everything in this folder is made by [`tools/build_scenery.py`](../../tools/build_scenery.py) from open data. The MIT licence of the rest of the repository does not cover it.
+The geographic scenery below is built with [`tools/build_scenery.py`](../../tools/build_scenery.py) using open data. The MIT licence of the rest of the repository does not cover it.
+
+The two additional rendering maps, `ww-cumulus.png` and `ww-pavement.png`, were created procedurally for Wingwright in the Higgsfield processing environment. They contain synthetic cloud lighting and asphalt data. Neither uses photographs or the geographic datasets listed below.
+
+The separate map `ww-relief.png` was generated locally for Wingwright from seeded mathematical noise and synthetic rock, vegetation and grass patterns. It contains no geographic samples. During flight the terrain renderer also derives a temporary shadow mask from the existing building footprints. That mask stays in memory.
 
 | File | Made from | Licence of the source |
 | --- | --- | --- |

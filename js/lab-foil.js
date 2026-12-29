@@ -232,7 +232,15 @@ export function createFoil(ctx) {
     mountedRough = rough; App.set(v, false); const q = App.result, d1 = q.envSL.vsEAS / KT - before.stall, d2 = 100 * (q.cruise.CD / before.cd - 1);
     ctx.toast(`${name} is on the wing. Stall ${nf(q.envSL.vsEAS / KT, 0)} kt (${Math.abs(d1) < 0.05 ? 'as before' : (d1 < 0 ? '−' : '+') + nf(Math.abs(d1), 1)}), cruise drag ${d2 < 0 ? '−' : '+'}${nf(Math.abs(d2), 1)} %.`);
   }
-  function load(w, n) { k = w.slice(); name = n; hover = drag = null; run('end'); document.querySelectorAll('#foil-lib [data-foil]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.foil === ((LIB.find((f) => f.name === n) || {}).id || ''))); }
+  function load(w, n) {
+    k = w.slice(); name = n; hover = drag = null;
+    const m = AF.measure(k);
+    $('foil-t').dataset.anchor = 100 * m.t;
+    $('foil-c').dataset.anchor = 100 * m.c;
+    ctx.toast('');
+    run('end');
+    document.querySelectorAll('#foil-lib [data-foil]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.foil === ((LIB.find((f) => f.name === n) || {}).id || '')));
+  }
   const edited = () => { if (!/, reshaped$/.test(name)) name = `${name.slice(0, 29)}, reshaped`; document.querySelectorAll('#foil-lib [aria-pressed=true]').forEach((b) => b.setAttribute('aria-pressed', 'false')); };
   /** Scales thickness or camber to a value in per cent of the chord. */
   const scaleTo = (what, v) => { k = AF.scaled(k, what, v / 100); };

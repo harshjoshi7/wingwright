@@ -165,7 +165,8 @@ export function aero(x, ctrl, adot, env) {
   const ph = p * ac.b / (2 * Vr), qh = q * ac.c / (2 * Vr), rh = r * ac.b / (2 * Vr), adh = adot * ac.c / (2 * Vr);
   const { de, da, dr } = ctrl;
   const fl = flapEffect(ac, ctrl.flap), aS = ac.alphaStall + fl.dAlpha;
-  const st = stallBlend(ac, alpha, aS);
+  const sys = env?.systems, ice = sys?.ice || 0;
+  const st = stallBlend(ac, alpha, aS - ice * .065);
   const al = ac.alphaStall === undefined ? alpha : Math.min(aS, Math.max(ac.alphaStallNeg, alpha));
   let CL = ac.CL0 + fl.CL + ac.CLa * al + ac.CLq * qh + ac.CLadot * adh + ac.CLde * de;
   const extra = fl.CD + (ctrl.airbrake || 0) * (ac.CDbrake || 0) + (ac.wave ? along(ac.wave, V / isa(-x[2]).a) : ac.Mcr ? 20 * Math.max(0, V / isa(-x[2]).a - ac.Mcr) ** 4 : 0);     // drag rise near the speed of sound: from a table, or Lock's fourth-power law
@@ -174,6 +175,7 @@ export function aero(x, ctrl, adot, env) {
     CL = (1 - st) * CL + st * CL_PLATE * Math.sin(2 * alpha);
     CD = (1 - st) * CD + st * (ac.CDp + extra + CD_PLATE * Math.sin(alpha) ** 2);
   }
+  if (ice) { CL *= 1 - .25 * ice; CD += ice * (.032 + .026 * CL * CL); }
   const lost = (env && env.lost) || 0, whole = CL;
   if (lost) { CL *= 0.5; CD = 0.5 * CD + 0.05; }
   const Cm = ac.Cm0 + fl.Cm + ac.Cma * alpha + ac.Cmq * qh + ac.Cmadot * adh + ac.Cmde * de;
@@ -184,9 +186,13 @@ export function aero(x, ctrl, adot, env) {
   const L = qS * CL, D = qS * CD, Y = qS * CY;
   const ca = Math.cos(alpha), sa = Math.sin(alpha);
   const T = ctrl.thrust;
+  // Additional moments only for an opted-in flight. Failure index -1 means left engine out.
+  const asymmetric = sys && Math.abs(sys.motor) === 1 ? sys.motor * T * ac.b * .18 / Math.max(1,sys.engines - 1) : 0;
+  const roll = sys ? qS * ac.b * (.036 * sys.wake + .07 * st * beta) : 0;
+  const pitch = sys ? qS * ac.c * sys.cg * CL : 0;
   return {
     F: [-D * ca + L * sa + T, Y, -D * sa - L * ca],
-    M: [qS * ac.b * Cl, qS * ac.c * Cm, qS * ac.b * Cn],
+    M: [qS * ac.b * Cl + roll, qS * ac.c * Cm + pitch, qS * ac.b * Cn + asymmetric],
     diag: { V, alpha, beta, qbar, CL, CD, rho, T },
   };
 }
@@ -214,7 +220,7 @@ export function gearForces(x, ctrl, env) {
     const wh = hdg + steer;
     const ex = [Math.cos(wh), Math.sin(wh)], ey = [-Math.sin(wh), Math.cos(wh)];
     const vl = vn[0] * ex[0] + vn[1] * ex[1], vs = vn[0] * ey[0] + vn[1] * ey[1];
-    const mu_l = GEAR.mu_roll + (g.brake ? GEAR.mu_brake * (ctrl.brake || 0) : 0);
+    const mu_l = GEAR.mu_roll + (g.brake ? GEAR.mu_brake * (env.systems?.grip ?? 1) * (ctrl.brake || 0) : 0);
     let fN, slip = false;
     const anchor = ctrl.park && g.brake && env.anchors ? env.anchors[g.name] : null;
     if (anchor) {
@@ -225,7 +231,7 @@ export function gearForces(x, ctrl, env) {
       fN = [fx, fy, -Fn];
     } else {
       const Fl = -mu_l * Fn * Math.tanh(vl / 0.3);
-      const Fs = -GEAR.mu_side * Fn * Math.tanh(vs / Math.max(0.15, (g.slip || 0) * Math.abs(vl)));     // slip: angle at which the tyre has used up its grip, where that matters (tail wheels)
+      const Fs = -GEAR.mu_side * (env.systems?.side ?? 1) * Fn * Math.tanh(vs / Math.max(0.15, (g.slip || 0) * Math.abs(vl)));     // slip: angle at which the tyre has used up its grip, where that matters (tail wheels)
       fN = [Fl * ex[0] + Fs * ey[0], Fl * ex[1] + Fs * ey[1], -Fn];
     }
     const fb = mulC(C, fN);
@@ -236,13 +242,14 @@ export function gearForces(x, ctrl, env) {
   return { F, M, contacts };
 }
 
-function rigidBody(x, F, M) {
+function rigidBody(x, F, M, ratio = 1) {
   const ac = AC;
   const C = dcm(x);
   const g = [C[2] * G0, C[5] * G0, C[8] * G0];
   const vel = [x[3], x[4], x[5]], om = [x[6], x[7], x[8]];
   const ovel = cross(om, vel);
-  const vd = [F[0] / ac.m + g[0] - ovel[0], F[1] / ac.m + g[1] - ovel[1], F[2] / ac.m + g[2] - ovel[2]];
+  const mNow = ac.m * ratio;
+  const vd = [F[0] / mNow + g[0] - ovel[0], F[1] / mNow + g[1] - ovel[1], F[2] / mNow + g[2] - ovel[2]];
   // I = [[Ix,0,-Ixz],[0,Iy,0],[-Ixz,0,Iz]]
   const Iom = [ac.Ix * om[0] - ac.Ixz * om[2], ac.Iy * om[1], -ac.Ixz * om[0] + ac.Iz * om[2]];
   const gyro = cross(om, Iom);
@@ -277,7 +284,7 @@ export function derivative(x, ctrl, env) {
   for (let i = 0; i < 20; i++) {
     const a = aero(x, ctrl, adot, env);
     const F = [a.F[0] + ext.F[0], a.F[1] + ext.F[1], a.F[2] + ext.F[2]];
-    const xd = rigidBody(x, F, a.M);
+    const xd = rigidBody(x, F, a.M, env?.systems?.massRatio);
     const ud = owb ? xd[3] + owb[0] : xd[3], wd = owb ? xd[5] + owb[2] : xd[5];
     const nw = (u * wd - w * ud) / Math.max(u * u + w * w, 25);
     const done = Math.abs(nw - adot) < 1e-12 || AC.CLadot === 0;
@@ -287,7 +294,7 @@ export function derivative(x, ctrl, env) {
   const a = aero(x, ctrl, adot, env);
   const F = [a.F[0] + ext.F[0], a.F[1] + ext.F[1], a.F[2] + ext.F[2]];
   const M = [a.M[0] + ext.M[0], a.M[1] + ext.M[1], a.M[2] + ext.M[2]];
-  return rigidBody(x, F, M);
+  return rigidBody(x, F, M, env?.systems?.massRatio);
 }
 
 // Classical 4th-order Runge-Kutta step

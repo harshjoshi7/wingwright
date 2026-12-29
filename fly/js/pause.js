@@ -13,7 +13,7 @@ export function pauseMenu({ S, about, closed = () => {} }) {
   }
   $("pauseGo").onclick = $("pauseLook").onclick = () => show(false);
   addEventListener("keydown", e => {
-    if (!open || e.target.closest?.("#panel, #help")) return; const b = list(), i = b.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key]; if (to !== undefined) { e.preventDefault(); b.at(to % b.length)?.focus(); }
+    if (!open || e.target.closest?.("#panel, #help, #fd")) return; const b = list(), i = b.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i < 0 ? -1 : i - 1, Home: 0, End: -1 }[e.key]; if (to !== undefined) { e.preventDefault(); b.at(to % b.length)?.focus(); }
     if (to !== undefined || ["Enter", " ", "Tab"].includes(e.key)) e.stopPropagation();                       // these work the menu; the letters keep their meaning
   }, true);
   return { get open() { return open; }, show };

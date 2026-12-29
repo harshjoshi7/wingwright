@@ -5,6 +5,7 @@ import { AC, GEAR, AIRFRAME_POINTS, TO_FLAP, maxLift, setAircraft, rk4Wind, aero
 import { Autopilot, measure } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
+import { resetSystems, tickSystems, wakeAt, trafficAt } from "./systems.js";
 import { Assist, keyReach } from "./assist.js";
 
 export const DT = 1 / 240;
@@ -62,11 +63,17 @@ export class Flight {
     this.restart(inp, true);
   }
   /** 3 nautical miles out on a 3 degree glide path, flaps down, trimmed for level flight in the wind there. */
-  startOnApproach(inp) {
+  startOnApproach(inp, shortFinal = false) {
+    // Start clean. Ice or a payload from the previous leg must not set the new approach speed.
+    this.env.systems = null;
     const aim = this.strip.aimPoint(this.end), hdg = this.course(), d = 5556, h = aim.h + d * Math.tan(3 * D2R) + 2;
     this.flapLever = AC.flaps ? 2 : 0; this.flap = FLAPS[this.flapLever];
     const V = this.design ? tas(1.365 * this.vStall(), h) : 75 * KT, w = this.wf.mean(h - aim.h);
-    this.startLevel(inp, aim.N - d * Math.cos(hdg), aim.E - d * Math.sin(hdg), h, V, w);
+    // For the timed single-engine lesson, put the runway within gliding
+    // reach when power goes away. Keep the original three-mile trim speed.
+    const distance = shortFinal ? V * 18 : d;
+    const height = shortFinal ? aim.h + distance * Math.tan(3 * D2R) + 2 : h;
+    this.startLevel(inp, aim.N - distance * Math.cos(hdg), aim.E - distance * Math.sin(hdg), height, V, shortFinal ? this.wf.mean(height - aim.h) : w);
   }
   /** Speed on the dial for the autopilot's approach [m/s]: 1.3 times the stall speed, and up to 15 kt more where the wind and
       its gusts would take more than a third of that margin, as pilots add it by hand. */
@@ -119,6 +126,8 @@ export class Flight {
     inp.stick = [0, 0]; inp.pedal = 0;
     this.gust0(); this.lastAgl = NaN; this.assist.reset(); this.deRest = inp.trim;
     this.newAutopilot(); this.apOn = this.fdOn = false;
+    if (this.systems) resetSystems(this.systems);
+    this.env.systems = null;
     this.t = 0; this.crashed = false; this.gearUp = false; this.td = null; this.contacts = [];
     this.airborneFor = standing ? 0 : 10;
     this.running = true; this.turning = 1; this.landed = false; this.standing = 0;                      // engine on, at its idle speed; no landing yet
@@ -131,7 +140,7 @@ export class Flight {
   gust0() { if (this.wf.dry) this.wf.dry.started = false; }
 
   /** Stall speed at 1 g with the flaps where they are, equivalent airspeed [m/s]. */
-  vStall(f = this.flap) { return Math.sqrt(2 * AC.W / (1.225 * AC.S * maxLift(f))); }
+  vStall(f = this.flap) { const s = this.env.systems; return Math.sqrt(2 * AC.W * (s?.massRatio ?? 1) / (1.225 * AC.S * maxLift(f) * (1 - .25 * (s?.ice || 0)))); }
   /** Next flap setting down (1) or up (-1). Returns the new lever position, or null when the aircraft has no flaps. */
   moveFlaps(d) { if (!AC.flaps) return null; this.flapLever = Math.max(0, Math.min(2, this.flapLever + d)); return this.flapLever; }
 
@@ -150,16 +159,21 @@ export class Flight {
 
   // ---- one step of 1/240 s. inp: { stick, pedal, throttle, trim, brake }; an engaged autopilot moves the throttle in it.
   step(inp) {
-    const x = this.x, env = this.env, agl = -x[2] - this.shown(x[0], x[1]);    // turbulence and wind-shear height only
+    const x = this.x, env = this.env, agl = -x[2] - this.shown(x[0], x[1]);
     // The gust filter needs a steady airspeed. Standing still, the airspeed is the gusts themselves, and feeding
     // that back made them grow until the aircraft was thrown off the runway, so 15 m/s (below any flying speed) is the least used.
     // It also carries its state from one height to the next. After a jump in height (terrain just loaded) that state
     // no longer fits and gives huge gusts, so the filter starts again. restart() does the same.
     if (Math.abs(agl - this.lastAgl) > 5) this.gust0();
     this.lastAgl = agl;
+    const sys = env.systems = this.systems?.enabled ? this.systems : null;
+    if (sys) {
+      tickSystems(this, sys, DT, agl, -x[2] - this.strip.hA);
+      sys.wake = sys.traffic ? wakeAt(x, trafficAt(this.strip,this.t)) : 0;
+    }
     const ws = this.wf.sample(x, dcm(x), DT, Math.max(15, this.airspeed()), agl);
     env.wind = ws.W; env.gearUp = this.gearUp;
-    const lever = FLAPS[this.flapLever]; this.flap += Math.max(-FLAP_RATE * DT, Math.min(FLAP_RATE * DT, lever - this.flap));
+    const lever = sys?.hydraulic ? this.flap : FLAPS[this.flapLever]; this.flap += Math.max(-FLAP_RATE * DT, Math.min(FLAP_RATE * DT, lever - this.flap));
     // ground effect on the induced drag (McCormick), with the wing at its height above the ground
     const g = 16 * Math.max(0.3, agl + (this.design ? -this.design.geom.zWing : 0)) / AC.b; env.induced = g * g / (1 + g * g);
     const V = this.airspeed(), m = this.measured(), wheels = this.contacts.map(k => k.name);
@@ -176,13 +190,17 @@ export class Flight {
     // a jet engine takes seconds to follow the lever, longest from idle
     this.turnEngine(inp); const lag = this.design?.spool, asked = this.running && this.turning >= 1 ? inp.throttle : 0; this.power = lag ? this.power + (asked - this.power) * DT / (lag * (1 - 0.7 * this.power)) : asked;
     this.airbrake += Math.max(-DT / 1.5, Math.min(DT / 1.5, (this.airbrakeOut ? 1 : 0) - this.airbrake));
-    const T = thrust(this.power, V, isa(-x[2]).rho);
+    const T = thrust(this.power, V, isa(-x[2]).rho) * (sys?.motor === 2 ? 0 : sys?.motor ? 1 - 1 / sys.engines : 1);
     if (u) this.assist.reset();
     else if (!this.assisted && !this.apOn) u = this.assist.direct(inp, V);
     else {
       u = this.assist.update({ x, env, m, inp, flap: this.flap, thrust: T, dt: DT, wheels, brake, wheelTurn: this.rest ? this.wheelTurn : 0, track: this.track(), deRest: this.deRest,
         Fmain: this.contacts.reduce((s, k) => s + (k.name === "nose" ? 0 : k.Fn), 0) });
       inp.trim += (u.de - inp.trim) * Math.min(1, DT / 2);                 // the trim follows, so switching to Direct does not jump
+    }
+    if (sys?.hydraulic) {
+      u = { ...u, da: u.da * .55, de: u.de * .70, dr: u.dr * .62 };
+      brake *= .42;
     }
     const c = this.c = { ...u, brake: this.park ? 1 : brake, park: this.park, thrust: T, flap: this.flap, airbrake: this.airbrake };
     this.on.sample?.(c);
@@ -196,7 +214,7 @@ export class Flight {
   }
   // ---- the engine: running or shut down, and how fast it still turns (1: idle speed or more, 0: the propeller stands still)
   /** The switch. In the air a stopped propeller goes on turning in the wind, and the aircraft glides. */
-  setEngine(on) { if (this.running === on) return; this.running = on; this.standing = 0; this.on.engine?.(on); }
+  setEngine(on) { if (on && this.systems?.enabled && this.systems.engines && (!this.systems.fuel || this.systems.motor === 2)) return; if (this.running === on) return; this.running = on; this.standing = 0; this.on.engine?.(on); }
   turnEngine(inp) {
     if (!this.running && inp.throttle > 0.02 && this.contacts.length) this.setEngine(true);        // on the ground, opening the throttle starts it
     const [out, up] = RUN_OUT[this.design?.kind] || PISTON, wind = this.running ? 1 : Math.max(0, Math.min(0.9, (this.airspeed() - 20) / 30));

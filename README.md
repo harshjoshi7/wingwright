@@ -4,7 +4,7 @@ Design a light aircraft in the browser, analyse it, then fly it. Shape it in the
 
 **[Open Wingwright](https://wingwrightaero.vercel.app/)** · **[Go straight to the simulator](https://wingwrightaero.vercel.app/fly/)** · **[Pick a ready aircraft](https://wingwrightaero.vercel.app/fly/#choose)**
 
-The current version is 1.3.0. The [releases](https://github.com/harshjoshi7/wingwright/releases) list what each version added, from the first modification bench to the flight simulator.
+The current version is 1.4.0. The [releases](https://github.com/harshjoshi7/wingwright/releases) list what each version added, from the first modification bench to the flight simulator.
 
 ![The start screen in the hangar: take a job, design freely or fly now](docs/start.jpg)
 
@@ -112,6 +112,10 @@ For the four-seat trainer the lightest has 8 stringers and 11 frames: 52 kg, aga
 Wind tunnels measure about 11 % less peak lift than the network gives, so the aircraft gets the lower value. The structure has no rivets, cut-outs or fittings, and the holes in the ribs are only drawn. The fuselage model takes doors and windows as closed skin and does not show the local stress around them or where the wing is joined on. Rudder loads, twisting and fatigue are left out. Contour values are carried from the middle of each panel to its corners; the strength check uses the middle. Where the skin has wrinkled, the stress shown is the mean across the panel. The structures of the four starting aircraft come from this program; they are not the makers' own.
 
 ## The simulator
+
+Select **Flight desk** in the menu, tap it during flight or press **O**. Choose a camera, adjust the weather, enable advanced systems or contact the simulated tower. Open **Career** to start a lesson or a contract. **Replay** shows the most recent five minutes and highlights the active runway direction. **Tunnel** can import the current flight conditions for comparison.
+
+![A320 approach, Career, Replay and a winter cockpit view](docs/versions/1.4.0.jpg)
 
 ![The C-101 on approach over the Inn valley](docs/c101.jpg)
 

@@ -7,7 +7,8 @@ import { AIR, surface } from "./sky.js";
 // Markings after ICAO Annex 14 (simplified), drawn in metres by the shader so that they stay sharp up close:
 // s from the landing threshold in the landing direction, c to the right of the centreline.
 const PAINT = `
-uniform vec4 uSize; uniform sampler2D uIds, uDetail; varying vec2 vQ;
+uniform vec4 uSize; uniform sampler2D uIds, uDetail, uPaving; varying vec2 vQ;
+uniform float uPavingReady;
 float bar(float v, float a, float b) { float w = fwidth(v) * .7 + 1e-4; return smoothstep(a - w, a + w, v) * (1. - smoothstep(b - w, b + w, v)); }
 // a bar from 0 to b, again every T. Not bar(mod(..)): there the jump of mod() would lie on the edge itself and leave it ragged.
 float every(float v, float T, float b) { float w = fwidth(v) * .7 + 1e-4; return 1. - smoothstep(b * .5 - w, b * .5 + w, abs(mod(v - b * .5 + T * .5, T) - T * .5)); }
@@ -41,14 +42,57 @@ export class Runway extends Strip {
       road *= 1. - .18 * every(c + 3.75, 7.5, .12) - .14 * every(s, 60., .15);                                        // paving joints
       float rub = 0.; for (int k = 0; k < 2; k++) { float d = k == 0 ? sA : sB; rub = max(rub, smoothstep(130., 330., d) * (1. - smoothstep(430., 900., d))); }
       float side = (a - 3.2) / 2.6; rub *= exp(-side * side) * (.55 + .7 * blot); road = mix(road, vec3(.022), clamp(rub, 0., .8));                   // tyre rubber
-      float grain = 0.;
-      #ifdef DETAIL
-        grain = (texture2D(uDetail, vQ / 2.6).b - .5) * 1.1 * (1. - smoothstep(10., 80., length(vAir))) + (texture2D(uDetail, vQ.yx / 19.).b - .5) * .7 * (1. - smoothstep(60., 300., length(vAir))); road *= 1. + grain;
-      #endif
+      // Procedural asphalt map. The layers follow runway coordinates in metres.
+      // Use two scales and different orientations to break up repeat patterns.
+      float grain = 0., erosion = 0., pockets = 0.;
+      if (uPavingReady > .5) {
+        float fade = 1. - smoothstep(50., 470., length(vAir));
+        vec3 micro = texture2D(uPaving, vQ / 7.7).rgb;
+        vec3 sheet = texture2D(uPaving, vec2(s + c * .14, c - s * .14) / vec2(31., 22.)).rgb;
+        float grit = clamp((micro.r - .51) * 1.75 + (sheet.r - .51) * .95, -.53, .52);
+        road *= 1. + grit * fade;
+        pockets = fade * (.65 * sheet.b + .35 * micro.b - .5);
+        erosion = fade * smoothstep(.5, .93, .58 * micro.g + .42 * sheet.g + .16 * (1. - micro.r));
+        // Rubber deposits build in strips at the two main wheel paths.
+        float track = exp(-pow(abs(a - 3.35) / 1.35, 2.));
+        float streak = texture2D(uPaving, vec2(s / 98., c / 2.4)).g;
+        road *= 1. - track * rub * (.13 + .55 * streak);
+        grain = grit * fade;
+      } else {
+        #ifdef DETAIL
+          grain = (texture2D(uDetail, vQ / 2.6).b - .5) * 1.1 * (1. - smoothstep(10., 80., length(vAir))) + (texture2D(uDetail, vQ.yx / 19.).b - .5) * .7 * (1. - smoothstep(60., 300., length(vAir))); road *= 1. + grain;
+        #endif
+      }
       float p = max(ending(sA, c, uSize.z, 0.), ending(sB, -c, uSize.w, 1.));
       p = max(p, bar(a, W * .5 - 1.4, W * .5 - .5) * step(0., s) * step(s, L));
       p = max(p, every(sA - 84., 50., 30.) * bar(a, -1., .45) * step(84., sA) * step(84., sB));
-      n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear) * (1. + .35 * grain), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)));` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
+      n = vec3(0., 1., 0.); c0 = mix(road, vec3(.74, .74, .71) * (.82 + .2 * wear) * (1. + .35 * grain), p * (.9 - .5 * rub - .1 * smoothstep(.55, .9, fine)) * (1. - .52 * erosion));
+      if (length(uBeam.zw) > .5) {
+        vec2 delta = cameraPosition.xz + vAir.xz - uBeam.xy;
+        float ahead = dot(delta,uBeam.zw);
+        float offset = dot(delta,vec2(-uBeam.w,uBeam.z));
+        float beam = smoothstep(0.,9.,ahead)*(1.-smoothstep(18.,142.,ahead));
+        glow += vec3(.62,.54,.38) * beam * exp(-pow(abs(offset)/(2.8+.115*max(ahead,0.)),2.)) * (.3 + .7*p);
+      }
+      if (uWet > .001) {
+        // Thin films collect unevenly between seams. Sky light grows at a
+        // grazing angle, while rubber and paint interrupt the reflections.
+        vec3 eye = normalize(vAir);
+        float film = smoothstep(.43,.64, .60 * wear + .34 * blot + .06 * fine + .065 * uWet + .49 * pockets);
+        float wet = uWet * (.14 + .86 * film) * (1. - .72 * p);
+        float grazing = pow(1. - clamp(-eye.y, .0, 1.), 5.);
+        vec3 reflected = reflect(eye, normalize(vec3(.048 * (fine - .5) + .021 * pockets, 1., .025 * (blot - .5) - .017 * pockets)));
+        c0 *= 1. - .57 * wet;
+        glow += skyCol(reflected) * wet * (.035 + .39 * grazing);
+        float edge = W * .5 - a;
+        // Stretch each lamp's reflection towards the observer. At grazing
+        // angles broken patches of water carry the light further.
+        float sideLight = exp(-edge * .54);
+        float direction = sign(dFdy(s));
+        float streak = mod(-direction * s + 2. + 3. * (fine - .5) + blot, 60.);
+        float shine = sideLight * exp(-streak * .11);
+        glow += vec3(1., .81, .53) * shine * wet * (1. - .81 * uDay) * 1.7;
+      }` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
     // lights: edge (white), threshold (green), runway end (red), PAPI on the left of each aim point; one draw call
     this.lamps = []; const lamp = (p, h, colour, size) => { this.lamps.push([p.E, h - curvatureDrop(p.N, p.E), -p.N, ...new THREE.Color(colour), size]); return this.lamps.length - 1; };

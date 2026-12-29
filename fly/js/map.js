@@ -21,6 +21,7 @@ const LARGE = `<header><div><h2></h2><p></p></div><button type="button" id="mapC
   <footer><p></p><button type="button">Back to the 3 mile final</button></footer>`;
 
 /** S: the flight. flash: message to the pilot. again: starts on the 3 mile final. small: a device with little memory. */
+import { trafficAt } from "./systems.js";
 export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) {
   const make = (tag, id, html) => { const e = document.createElement(tag); e.id = id; e.innerHTML = html; document.body.append(e); return e; };
   const mini = make("button", "mini", MINI), big = make("div", "map", LARGE); mini.type = "button"; mini.title = "Open the large map"; big.hidden = true; big.setAttribute("role", "dialog"); big.setAttribute("aria-label", "Map");
@@ -58,6 +59,34 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     g.beginPath(); [at(end), at(end + out * far, -far * 0.05), at(end + out * far * 0.94), at(end + out * far, far * 0.05)].forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = "#ffffff4d"; g.fill(); g.strokeStyle = "#ffffffd0"; g.lineWidth = 1; g.stroke();      // the feather of an approach chart
     const w = Math.max(s.W * k, 4); g.lineCap = "butt"; const [p, q] = [at(a), at(b)]; for (const [c, t] of [[DARK, w + 4], [INK, w]]) { g.strokeStyle = c; g.lineWidth = t; g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); }
   }
+  // Same route and traffic as the radio desk. The compact map rotates with
+  // the pilot. The large map reserves label space before drawing town names.
+  function fixes(g, P, free) {
+    const fix = S.waypoint;
+    const mark = (x,y,r,color) => stroke(g,[[x,y-r],[x+r,y],[x,y+r],[x-r,y],[x,y-r]],color,2,[],2);
+    const label = (x,y,t,color) => {
+      if (!free) return;
+      const width = t.length * 8;
+      for (const offset of [-20,20,-40,40]) if (free(x-width/2,y+offset-9,width,18)) {
+        say(g,t,x,y+offset,13,color,true); break;
+      }
+    };
+    if (fix) {
+      const a = P(fix.N,fix.E), cyan = "#63f4ff";
+      stroke(g,[P(to.N,to.E),a],cyan,2,[7,5],2);
+      if (fix.label === "Search beacon") {
+        const p = P(fix.N+400,fix.E), radius = Math.hypot(a[0]-p[0],a[1]-p[1]);
+        g.strokeStyle=cyan; g.lineWidth=1.5; g.beginPath(); g.arc(...a,radius,0,TAU); g.stroke();
+      }
+      mark(...a,free ? 8 : 5,cyan); label(...a,fix.label,cyan);
+    }
+    if (S.systems?.traffic) {
+      const other=trafficAt(S.strip,S.t), a=P(other.N,other.E), alt=Math.round((other.h+S.x[2])/.3048/100);
+      const color = Math.abs(alt)<5?"#ffb93d":"#f2f5fd";
+      mark(...a,free ? 7 : 4,color);
+      label(...a,"Traffic "+(alt>=0?"+":"")+alt*100+" ft",color);
+    }
+  }
   function aircraft(g, x, y, turn, r) {
     g.save(); g.translate(x, y); g.rotate(turn); g.scale(r, r); g.beginPath();
     for (const [i, [u, v]] of [[0, -1], [.13, -.72], [.13, -.32], [1, .02], [1, .22], [.13, .1], [.1, .6], [.4, .78], [.4, .94], [0, .86], [-.4, .94], [-.4, .78], [-.1, .6], [-.13, .1], [-1, .22], [-1, .02], [-.13, -.32], [-.13, -.72]].entries()) i ? g.lineTo(u, v) : g.moveTo(u, v);
@@ -87,7 +116,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     const band = Math.max(9, r * 0.14), rim = r - band / 2; g.save(); g.beginPath(); g.arc(0, 0, r - 1, 0, TAU); g.clip();
     g.save(); g.rotate(-psi); const q = side / dpr; g.drawImage(p.c, -q / 2 + (p.E - E) * k, -q / 2 - (p.N - N) * k, q, q); g.restore();
     if (track.length > 1) stroke(g, [...track.slice(-160).map(t => P(...t)), [0, 0]], AMBER, 1.6);
-    const goal = P(to.aim.N, to.aim.E); if (!to.on) stroke(g, [[0, 0], goal], WAY, 2, [6, 5]); runway(g, P, k, 13);
+    const goal = P(to.aim.N, to.aim.E); if (!to.on) stroke(g, [[0, 0], goal], WAY, 2, [6, 5]); runway(g, P, k, 13); fixes(g,P);
     g.strokeStyle = "#141c11c4"; g.lineWidth = band; g.beginPath(); g.arc(0, 0, rim, 0, TAU); g.stroke();
     // the compass turns on the edge; the pink mark on it is the course to the runway
     for (let a = 0; a < 360; a += 30) { const t = a * D - psi, x = Math.sin(t), y = -Math.cos(t); if (a % 90) { g.strokeStyle = "#ffffffb0"; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x * (rim - band * 0.22), y * (rim - band * 0.22)); g.lineTo(x * (rim + band * 0.22), y * (rim + band * 0.22)); g.stroke(); } else { g.font = font(band * 0.95, true); g.fillStyle = a ? INK : AMBER; g.fillText("NESW"[a / 90], x * rim, y * rim + 0.5); } }
@@ -122,7 +151,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     }
     if (track.length > 1) stroke(g, [...track.map(t => P(...t)), P(to.N, to.E)], AMBER, 2, [], 2);
     if (!to.on) stroke(g, [P(to.N, to.E), P(to.aim.N, to.aim.E)], WAY, 2.5, [9, 6], 2);
-    runway(g, P, k, 18);
+    runway(g, P, k, 18); fixes(g,P,free);
     const [ax, ay] = P(to.N, to.E); used.push([ax - 15, ay - 15, ax + 15, ay + 15]);
     // the airport, the ends of its runway, then as many towns as there is room for, the largest first
     if (S.strip.L * k > 46) for (const [s, id] of [[-1, S.place.le.id], [1, S.place.he.id]]) { const p = S.strip.point(s < 0 ? -15 / k : S.strip.L + 15 / k, 0), [x, y] = P(p.N, p.E); say(g, id, x, y, 13, INK, true); used.push([x - 12, y - 9, x + 12, y + 9]); }
@@ -158,7 +187,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   function place() {
     dpr = hud.dpr || 1; const W = innerWidth, H = innerHeight, r = id => $(id).getBoundingClientRect(), keys = r("keys"), acts = r("acts"), touch = document.body.classList.contains("touch"), dials = r("dials"), deck = r("board"), board = dials.height ? dials.top : deck.top + 10, panel = r("panel"), end = panel.width && panel.left < W - 9 && !touch ? panel.left : W;      // end: where the open settings begin
     look = state(); hud.part = null;
-    if (phone.on) { size = Math.min(104, Math.round(Math.min(W, H) * 0.27)); const c = r("attrib"); mini.style.cssText = !menu.on && c.width && c.right > W - size - 20 ? `top: ${Math.round(c.bottom + 8)}px` : ""; }      // below the map credit while that is there
+    if (phone.on) { size = Math.min(104, Math.max(60, H - 244), Math.round(Math.min(W, H) * 0.27)); mini.classList.remove("none"); const c = r("attrib"); mini.style.cssText = !menu.on && c.width && c.right > W - size - 20 ? `top: ${Math.round(c.bottom + 8)}px` : ""; }      // below the map credit while that is there
     else {      // under the keys on the left, down to the dials, or to the edge of the window where the dials leave that corner free
       const x = Math.max(12, keys.width ? keys.left : 0), y = (keys.width ? keys.bottom : 38) + 10, beside = touch ? 0 : (dials.width ? dials.left : deck.left + deck.width / 2 - 430) - x, room = f => Math.floor(Math.min(f - y - 56, 230));
       const over = room(board), low = beside > 156 ? Math.min(beside - 8, room(H - 12)) : 0; size = Math.max(over, low); const wide = low > over ? beside : Math.max(size, Math.min(keys.width, 240)), fits = size >= 96, gap = acts.left - keys.right, right = !fits && keys.width && gap > 420;      // a low window: to the right of the keys instead

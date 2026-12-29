@@ -55,9 +55,21 @@ export function phoneScreen({ S, input, hud, menu, layout }) {
   function credit(secs) { clearTimeout(creditTimer); document.body.classList.toggle("credit", secs > 0); layout(); if (secs) creditTimer = setTimeout(() => credit(0), secs * 1000); }
   const move = (e, to) => { const mark = document.createComment(""); e.before(mark); moved.push([e, mark]); to.append(e); };
   function place(v) {
-    if (v === on) return; on = v; document.body.classList.toggle("phone", v); input.thumb = v; $("btnMenu").textContent = v ? "Main menu" : "Menu"; $("btnAssist").setAttribute("aria-pressed", S.assisted);
-    if (!v) { show(false); for (const [e, mark] of moved.reverse()) mark.replaceWith(e); moved = []; document.body.classList.remove("credit", "crashed", "direct", "paused"); hud.clear = null; return; }
+    if (v === on) return; on = v; state = ""; document.body.classList.toggle("phone", v); input.thumb = v; $("btnMenu").textContent = v ? "Main menu" : "Menu"; $("btnAssist").setAttribute("aria-pressed", S.assisted);
     if (!bar) build();
+    // Phone CSS is unloaded on tablet sizes. Hide the generated controls there,
+    // including the otherwise unstyled Continue button and its large SVG.
+    for (const part of [bar, again, go, shade, sheet, info, yaw, acts, help]) part.hidden = !v;
+    if (!v) {
+      show(false); clearTimeout(creditTimer);
+      // The phone sheet has gone away. Release only its own temporary pause.
+      if (held) { S.paused = was; held = false; }
+      document.body.style.removeProperty("--phone-top");
+      awake(false);
+      for (const [e, mark] of moved.reverse()) mark.replaceWith(e);
+      moved = []; document.body.classList.remove("credit", "crashed", "direct", "paused");
+      hud.clear = null; return;
+    }
     for (const [row, ids] of Object.entries(ROWS)) for (const id of ids) move($(id), sheet.querySelector(`[data-row=${row}]`));
     sheet.querySelector("[data-row=more]").append(how); if (document.fullscreenEnabled) move(document.querySelector("#menu [data-full]"), sheet.querySelector("[data-row=more]"));
     const hold = k => document.querySelector(`#touch [data-hold=${k}]`);
@@ -77,7 +89,11 @@ export function phoneScreen({ S, input, hud, menu, layout }) {
       if (!on || menu.on) { hud.clear = null; return [0, 0]; }
       const box = e => e.getBoundingClientRect(), W = innerWidth, H = innerHeight, top = Math.max(box(bar).bottom, document.body.classList.contains("credit") ? box($("attrib")).bottom : 0) + 8, t = box($("touch")), flat = W > H;
       const side = flat && t.height ? Math.max(box(acts).right, W - box($("tStick")).left) : 0, low = flat ? 8 : H - (t.height ? t.top : box(again).height ? box(again).top : H);
-      hud.clear = { top, wide: W - (flat ? 140 : 16), foot: W - 2 * side - 16 }; return [top, low];
+      document.body.style.setProperty("--phone-top", `${top}px`);
+      // In portrait, flight instructions share the left column with the desk button.
+      const desk = $("fd-open");
+      const messageTop = !flat && desk ? Math.max(top, box(desk).bottom + 6) : top;
+      hud.clear = { top: messageTop, wide: W - (flat ? 140 : 16), foot: W - 2 * side - 16 }; return [top, low];
     },
     /** Once per frame, before the pilot's input is read. */
     before() {

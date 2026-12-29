@@ -34,6 +34,19 @@ export class Graphics {
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
     this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
+    // Data maps use linear samples. The original materials remain usable
+    // until each map finishes loading, or indefinitely if it is missing.
+    const load = (file, map, ready, tile, anisotropy = 1) => {
+      new THREE.TextureLoader().load("scenery/" + file, t => {
+        if (tile) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = anisotropy; }
+        map.value = t; ready.value = 1;
+      }, undefined, () => { ready.value = 0; });
+    };
+    load("ww-cumulus.png", AIR.uCumulus, AIR.uCumulusReady, false);
+    load("ww-pavement.png", AIR.uPaving, AIR.uPavingReady, true, phone ? 2 : 8);
+    // The relief map is sampled at four scales. Use trilinear filtering here
+    // to keep the cost of oblique views bounded across the landscape.
+    load("ww-relief.png", AIR.uRelief, AIR.uReliefReady, true);
     if (!phone) this.passes();
   }
   get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
@@ -67,7 +80,7 @@ export class Graphics {
   }
   passes() {
     const near = `uniform sampler2D uDepth; uniform vec2 uK; float away(vec2 uv) { float z = texture2D(uDepth, uv).r; ${this.reversed ? "return uK.x / (z + uK.y);" : "return exp2(z * uK.x) - 1.;"} }`;
-    this.uniforms = { uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 } };
+    this.uniforms = { uBeads: { value: new THREE.Vector3() }, uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 } };
     // How much of the open sky the things close by hide from each point, from the distances in the picture. Out: light left, distance.
     this.nooks = pass(`${near} uniform vec2 uPx; uniform vec4 uLens; uniform float uMany;
       vec3 at(vec2 uv) { float d = away(uv); return vec3((uv * 2. - 1. + uLens.zw) / uLens.xy, -1.) * d; }
@@ -82,7 +95,28 @@ export class Graphics {
         }
         gl_FragColor = vec4(1. - smoothstep(0., 1., hid / uMany * 1.5) * (1. - smoothstep(400., 1500., d)), d, 0., 1.);
       }`, this.uniforms);
-    this.last = pass(`${near} uniform sampler2D uPic, uNook; uniform vec2 uPx; uniform float uOn, uSharp;
+    this.last = pass(`${near} uniform sampler2D uPic, uNook; uniform vec2 uPx; uniform float uOn, uSharp; uniform vec3 uBeads;
+      // One layer on the glass. A bead slowly grows, slips and is swept
+      // upwards by airflow. Sample the scene through its rounded edge.
+      vec3 windshield(vec3 c) {
+        if (uBeads.x <= .01 || away(vUv) < 1.08) return c;
+        vec2 grid = vUv * vec2(uPx.y / uPx.x, 1.) * 27.;
+        vec2 id = floor(grid);
+        vec3 hash = fract(vec3(id.xyx) * vec3(.1031,.103,.0973));
+        hash += dot(hash, hash.yzx + 33.33);
+        hash = fract((hash.xxy + hash.yzz) * hash.zyx);
+        if (hash.z > uBeads.x * .78) return c;
+        float life = fract(hash.x * 7. + uBeads.y * (.72 + hash.y * .4));
+        vec2 q = fract(grid) - .5 - (hash.xy - .5) * .45;
+        q.y -= (life * life - .35) * uBeads.z * .11;
+        q.y *= .91 - .19 * abs(uBeads.z);
+        float r = length(q) / (.065 + .082 * hash.x);
+        float k = (1. - smoothstep(.72,1.,r)) * smoothstep(0.,.18,life) * (1. - smoothstep(.75,1.,life));
+        if (k <= .001) return c;
+        vec3 refractCol = texture2D(uPic, vUv - q * .175).rgb;
+        float shine = smoothstep(.012,.06,q.y - .65 * q.x);
+        return mix(c, refractCol * (.83 - .24 * r) + .38 * shine, .82 * k);
+      }
       void main() {
         vec3 c = texture2D(uPic, vUv).rgb, a = texture2D(uPic, vUv + vec2(uPx.x, 0.)).rgb, b = texture2D(uPic, vUv - vec2(uPx.x, 0.)).rgb, d = texture2D(uPic, vUv + vec2(0., uPx.y)).rgb, e = texture2D(uPic, vUv - vec2(0., uPx.y)).rgb;
         vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e))); c = clamp(c + (c * 4. - a - b - d - e) * uSharp * .5, lo, hi);      // sharper, without bright rims
@@ -91,15 +125,25 @@ export class Graphics {
           for (int i = 0; i < 4; i++) { vec2 q = texture2D(uNook, vUv + vec2(i < 2 ? -2. : 2., (i & 1) == 0 ? -2. : 2.) * uPx).rg; float w = 1. / (.03 + abs(q.y - min(z, 1500.)) / z); sum += q.x * w; all += w; }
           c *= sum / all;
         }
-        gl_FragColor = vec4(c, 1.);
+        gl_FragColor = vec4(windshield(c), 1.);
       }`, this.uniforms);
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.sheet = new THREE.Mesh(g, this.last); this.sheet.frustumCulled = false; this.wall = new THREE.Scene(); this.wall.add(this.sheet); this.eye = new THREE.Camera();
+  }
+  glass(dt, rain, speed) {
+    if (this.phone) return;
+    const b = this.uniforms.uBeads.value;
+    const flow = Math.min(1, speed / 55);
+    b.set(rain, b.y + dt * (.21 + .47 * flow), flow * 2 - .8);
   }
   render(scene, camera) {
     this.scene = scene; const R = this.renderer; this.clock(true);
     if (this.phone) R.render(scene, camera);
     else {
-      const u = this.uniforms, t = this.target, { near: n, far: f, projectionMatrix: { elements: m } } = camera, nooks = this.corners && this.L.corners > 0; R.setRenderTarget(t); R.render(scene, camera);
+      const u = this.uniforms, t = this.target, { near: n, far: f, projectionMatrix: { elements: m } } = camera, nooks = this.corners && this.L.corners > 0;
+      // The windshield uses depth to avoid drawing beads on instruments.
+      // Low and Medium normally skip that copy when ambient occlusion is off.
+      t.resolveDepthBuffer = nooks || u.uBeads.value.x > .01;
+      R.setRenderTarget(t); R.render(scene, camera);
       u.uPic.value = t.texture; u.uDepth.value = t.depthTexture; u.uPx.value.set(1 / t.width, 1 / t.height); u.uLens.value.set(m[0], m[5], m[8], m[9]); u.uK.value.set(...(this.reversed ? [n * f / (f - n), n / (f - n)] : [Math.log2(f + 1), 0])); u.uOn.value = nooks ? 1 : 0; u.uMany.value = this.L.corners; u.uSharp.value = 0.2;
       if (nooks) { this.sheet.material = this.nooks; R.setRenderTarget(this.nook); R.render(this.wall, this.eye); u.uNook.value = this.nook.texture; }
       this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = null;

@@ -9,11 +9,22 @@ window.files = (() => {
   const kept = new Map(), size = url => KB[url.split("/").pop()] || KB[url.split("/").slice(-2).join("/")] || 50; let asked = 0, got = 0, wait = null; const note = () => { if (!wait) wait = requestAnimationFrame(() => { wait = null; show(); }); };
   async function read(url, priority) {
     const all = size(url); let n = 0; asked += all;
+    // A stalled connection never rejects by itself. Only time out inactivity,
+    // so a large model can continue downloading on a slow phone connection.
+    const controller = new AbortController();
+    let timer;
+    function progress() { clearTimeout(timer); timer = setTimeout(() => controller.abort(), 12000); }
+    progress();
     try {
-      const r = await fetch(url + (NEWER[url.split("/").pop()] || ""), { priority }); if (!r.ok) throw new Error(`${url}: ${r.status}`); const parts = [], from = r.body.getReader();
-      for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); const add = Math.min(all - n, value.length / 1000); n += add; got += add; note(); }
+      const r = await fetch(url + (NEWER[url.split("/").pop()] || ""), { priority, signal: controller.signal }); if (!r.ok) throw new Error(`${url}: ${r.status}`); progress();
+      const parts = [], from = r.body.getReader();
+      for (;;) {
+        const { done, value } = await from.read(); if (done) break;
+        if (value.length) progress();
+        parts.push(value); const add = Math.min(all - n, value.length / 1000); n += add; got += add; note();
+      }
       return new Blob(parts, { type: r.headers.get("content-type") || "" });
-    } finally { got += all - n; note(); }
+    } finally { clearTimeout(timer); got += all - n; note(); }
   }
   function show() {
     const bar = document.getElementById("load"); if (!bar) return; const f = asked ? got / asked : 1; if (f > 0.999) { asked = got = 0; }

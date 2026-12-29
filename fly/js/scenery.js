@@ -28,6 +28,7 @@ export class Scenery {
     const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
     readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
+    this.land.footprints(this.obstacles.items);
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
   put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
@@ -37,23 +38,115 @@ export class Scenery {
   // ---------------------------------------------------------------- buildings
   wallMaterial(instanced) {
     const shape = instanced ? {
-      head: "attribute float part; attribute vec4 iPos, iDim; attribute vec3 iWall, iRoof; varying vec4 vW;",
+      head: "attribute float part; attribute vec4 iPos, iDim; attribute vec3 iWall, iRoof; varying vec4 vW; varying vec2 vExtent;",
       main: `float c = cos(iPos.w), s = sin(iPos.w), pitch = fract(iDim.w), row = step(.6, pitch), rise = pitch > .3 ? min(iDim.y * .42, 5.) * (1. - .3 * row) : 0., wall = iDim.z - rise * .6 * (1. - row);
         vec3 q = vec3(position.x * iDim.x, position.y < 0. ? -4. : position.y > 1.5 ? wall + rise : position.y * wall, position.z * iDim.y);
         vec3 m = part > .5 && part < 1.5 ? normalize(vec3(0., iDim.y * .5, normal.z * rise)) : normal;
         pos = iPos.xyz + vec3(c * q.x - s * q.z, q.y, s * q.x + c * q.z); nor = vec3(c * m.x - s * m.z, m.y, s * m.x + c * m.z);
-        vC = part > .5 && part < 1.5 ? iRoof : iWall; vW = vec4(abs(normal.x) > .5 ? q.z : q.x, q.y, part > .5 ? -1. : floor(iDim.w), fract(iPos.x * .137 + iPos.z * .071));`,
-    } : { head: "attribute vec3 col; attribute vec4 wall; varying vec4 vW;", main: "pos = position; nor = normal; vC = col; vW = wall;" };
+        bool roof = part > .5 && part < 1.5;
+        vC = roof ? iRoof : iWall;
+        bool side = abs(normal.x) > .5;
+        vExtent = roof ? iDim.xy : vec2(side ? iDim.y : iDim.x,wall);
+        vec2 coord = roof ? q.xz : vec2((side ? q.z : q.x) + .5*vExtent.x, q.y);
+        vW = vec4(coord,roof ? -1. : part > 1.5 ? -2. : floor(iDim.w),fract(iPos.x * .137 + iPos.z * .071));`,
+    } : { head: "attribute vec3 col; attribute vec4 wall; attribute vec2 extent; varying vec4 vW; varying vec2 vExtent;", main: "pos = position; nor = normal; vC = col; vW = wall; vExtent = extent;" };
     return [surface(shape, {
-      head: `varying vec4 vW; float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
-      main: `if (vW.z > -.5) {
-          vec2 step2 = vW.z > 2.5 ? vec2(1.9, 3.6) : vW.z > 1.5 ? vec2(5.5, 4.4) : vec2(3.1, 2.9), w = vW.xy / step2, id = floor(w), f = fract(w), e = fwidth(w);
-          vec2 half2 = vW.z > 2.5 ? vec2(.42, .36) : vW.z > 1.5 ? vec2(.40, .16) : vec2(.20, .24); float soft = clamp(1.4 - max(e.x, e.y) * 1.6, 0., 1.);
-          vec2 q = 1. - smoothstep(half2 - e - 1e-4, half2 + e + 1e-4, abs(f - vec2(.5, .52))); float win = mix(half2.x * half2.y * 4., q.x * q.y, soft) * step(0., vW.y);
-          vec3 v = normalize(vAir), glass = mix(vec3(.05, .07, .09), skyCol(reflect(v, n)) * .55, .35 + .4 * pow(max(1. - abs(dot(v, n)), 0.), 3.));
-          c0 *= .9 + .2 * smoothstep(0., 6., vW.y); c0 = mix(c0, glass, win * .82);
-          glow = vec3(1., .72, .38) * win * mix(.35, step(.58, h2(id + vW.w * 97.)), soft) * (1. - uDay) * .85;
-        } else c0 *= .92 + .16 * texture2D(uNoise, vW.xy * .07).b;`,
+      head: `varying vec4 vW;
+        varying vec2 vExtent;
+        float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float strip(float d, float width, float pixel) {
+          return 1. - smoothstep(width - pixel, width + pixel, abs(d));
+        }
+        float rect(vec2 p, vec2 size, vec2 pixel) {
+          vec2 b = 1. - smoothstep(size - pixel, size + pixel, abs(p));
+          return b.x * b.y;
+        }`,
+      main: `
+        vec2 uv = vW.xy, dx = max(fwidth(uv), vec2(.001));
+        float seed = vW.w, dist = length(vAir);
+        float detail = 1. - smoothstep(170., 1200., dist);
+        vec3 rough = texture2D(uNoise, uv * .064 + seed).rgb - .5;
+        c0 *= .94 + .18 * rough.r + .10 * rough.b;
+        if (vW.z > -.5) {
+          bool office = vW.z > 2.5, shed = vW.z > 1.5 && !office;
+          vec2 unit = office ? vec2(1.95,3.65) : shed ? vec2(5.3,4.35) : vec2(2.85 + .52 * seed,3.05);
+          vec2 bays = max(vec2(1.), floor(vExtent / unit + .45));
+          vec2 w = uv * bays / max(vec2(.25),vExtent), id = floor(w);
+          vec2 f = fract(w) - vec2(.5,.53), px = max(fwidth(w)*.65, vec2(.001));
+          float resolved = 1. - smoothstep(.05,.55,max(px.x,px.y));
+          float room = h2(id + seed * 97.), floorID = h2(vec2(id.y, seed * 133.));
+          float litRoom = smoothstep(.57,.72,room * .81 + .19 * floorID);
+          float ground = 1. - smoothstep(.02, .45, uv.y);
+          float entry = step(abs(id.x - floor(.38 * bays.x)), .1) * step(abs(id.y), .1) * step(4.,vExtent.x);
+          vec2 aperture = office ? vec2(.45,.365) : shed ? vec2(.404,.17) : vec2(.207 + .035*seed,.253);
+          if (entry > .5) { aperture = vec2(.285,.40); f.y += .135; }
+          float opening = rect(f, aperture, px);
+          float pane = rect(f, aperture - vec2(.019,.022), px);
+          float cut = step(1.5,vExtent.x) * step(0.,uv.y);
+          float glass = mix(aperture.x * aperture.y * 3.75, pane, resolved) * cut;
+          float ledge = rect(f + vec2(0.,aperture.y+.034), vec2(aperture.x+.033,.026),px);
+          float shade = smoothstep(-.10,.02,f.y - aperture.y + .045);
+          float foot = smoothstep(-.14, 2.75, uv.y);
+          float eave = smoothstep(.0, .52 + .37 * seed, vExtent.y - uv.y);
+          vec3 stucco = c0 * (.54 + .46 * foot) * (.65 + .35 * eave);
+          stucco *= 1. - .21 * ground - .12 * strip(abs(f.y+.03)-.5,.033,px.y)*detail;
+          if (shed) stucco *= 1. - .22 * strip(fract(uv.x*.9)-.5,.047,dx.x) * detail;
+          vec3 frame = mix(vec3(.074,.079,.08),vec3(.63,.61,.54),step(.52,seed));
+          c0 = mix(stucco,frame,opening*cut*resolved);
+          c0 *= 1. - ledge * .32 * cut * resolved;
+          // An upper pane sees sky. The lower pane reflects its street and
+          // neighbouring buildings. A few rooms have partially drawn blinds.
+          vec3 dir = normalize(vAir), ray = reflect(dir, n);
+          float grazing = pow(max(1. - abs(dot(dir,n)),0.),3.);
+          float skyline = smoothstep(-.53,.12,ray.y + f.y * .29 + (floorID - .5) * .15);
+          vec3 glint = mix(vec3(.034,.044,.053) * uDay, skyCol(ray) * .43, skyline);
+          float blind = step(.66,room) * smoothstep(.1,.16,f.y + (room - .82) * 1.77);
+          float mullion = strip(f.x, .018, px.x) * (1. - entry) * detail;
+          float bar = max(mullion, strip(f.y - .102,.012,px.y) * detail);
+          vec3 tint = mix(vec3(.035,.055,.065),vec3(.126,.172,.196),seed);
+          vec3 interior = mix(tint * (.43 + room), vec3(.37,.34,.285),blind);
+          interior *= (.92 - .44 * shade) * (.56 + .44 * foot);
+          interior = mix(interior,frame,bar);
+          c0 = mix(c0,interior,glass);
+          float window = glass * (1. - .9*bar);
+          glow = glint * window * (.46 + .54 * grazing) * (1. - blind * .6);
+          float night = 1. - smoothstep(.03,.49,uDay);
+          vec3 bulb = mix(vec3(1.,.52,.21),vec3(.71,.86,1.),smoothstep(.71,.92,floorID));
+          glow += bulb * night * window * mix(.13,litRoom * (.44 - .30*blind),resolved);
+        } else if (vW.z > -1.5) {
+          // Roof coordinates run along the local ridge on rectangular houses.
+          // The outline mesh carries true horizontal coordinates in metres.
+          float roofNoise = .15 * rough.g + .21 * rough.b;
+          float slope = 1. - smoothstep(.964,.999,n.y);
+          vec2 tile = uv / vec2(.33,.39);
+          vec2 joints = abs(fract(tile)-.5);
+          float shingle = (strip(joints.y,.069,dx.y*2.6) + .63*strip(joints.x,.063,dx.x*3.)) * detail;
+          float seam = strip(fract(uv.x*.66)-.5,.021,dx.x*.66);
+          vec2 rim = vExtent * .5 - abs(uv);
+          float edge = min(rim.x,rim.y);
+          float aa = max(dx.x,dx.y);
+          float trim = strip(edge-.14,.13,aa) * detail;
+          float ridge = strip(uv.y,.17,dx.y) * slope;
+          vec3 tileColor = c0 * (1.02 + roofNoise - .24 * shingle + .22*ridge);
+          vec3 membrane = c0 * (.64 + .38*seed + roofNoise - .19*seam*detail);
+          membrane *= mix(vec3(.89,.94,1.), vec3(1.12,1.035,.91),seed);
+          vec2 bay = uv + vec2(1.2,2.5) * seed;
+          vec2 f = mod(bay,vec2(12.,9.)) - vec2(6.,4.5);
+          float unit = step(.65,h2(floor(bay / vec2(12.,9.)) + seed)) * detail * smoothstep(.78,2.25,edge);
+          unit *= step(.31, seed);
+          f *= vec2(.93 + .52 * seed, .86 + .44 * fract(seed*13.));
+          float well = rect(f,vec2(1.68,.98),dx);
+          float cap = rect(f,vec2(1.51,.83),dx);
+          float rimShadow = strip(edge-.39,.18,aa) * detail;
+          membrane *= 1. - .38 * unit * rect(f + vec2(.28,.40),vec2(1.82,1.12),dx) - .31*rimShadow;
+          membrane = mix(membrane, vec3(.072,.091,.103) + vec3(.26*cap), well * unit);
+          membrane *= 1. - .61 * unit * cap * strip(abs(f.x)-.71,.48,dx.x) * strip(f.y,.56,dx.y);
+          c0 = mix(membrane, tileColor, slope) * (1. + .32*trim);
+          c0 *= 1. - .18*uRain;
+          c0 = mix(c0,vec3(.65,.73,.82),uWinter*smoothstep(.12,.30,roofNoise)*.87);
+        } else {
+          c0 *= .81; // gable end
+        }`,
     }), outline(shape)];
   }
   colours() { return Object.fromEntries(Object.entries({ walls: this.look.walls, roofs: this.look.roofs, big: BIG, flat: FLAT }).map(([k, l]) => [k, l.map(c => new THREE.Color(c))])); }
@@ -86,24 +179,24 @@ export class Scenery {
       const n = v[o], h = v[o + 1] / 10, type = v[o + 2] & 3, row = v[o + 2] & 8, kind = Math.max(1, type), pts = []; o += 3; left -= n; let cN = 0, cE = 0;
       for (let k = 0; k < n; k++, o += 2) { pts.push(new THREE.Vector2(v[o] / 2, v[o + 1] / 2)); cE += v[o] / 2 / n; cN += v[o + 1] / 2 / n; }
       if (THREE.ShapeUtils.isClockWise(pts)) pts.reverse();                                        // east, north: counter-clockwise
-      const key = `${Math.floor(cE / 1500)},${Math.floor(cN / 1500)}`; let q = squares.get(key); if (!q) squares.set(key, q = { pos: [], nor: [], col: [], wall: [], idx: [] }); const { pos, nor, col, wall, idx } = q;
+      const key = `${Math.floor(cE / 1500)},${Math.floor(cN / 1500)}`; let q = squares.get(key); if (!q) squares.set(key, q = { pos: [], nor: [], col: [], wall: [], extent: [], idx: [] }); const { pos, nor, col, wall, extent, idx } = q;
       let reach = Infinity, round = true; for (let k = 0; k < n; k++) { const a = pts[k], b = pts[(k + 1) % n], c = pts[(k + 2) % n]; reach = Math.min(reach, ((b.x - a.x) * (cN - a.y) - (b.y - a.y) * (cE - a.x)) / Math.max(a.distanceTo(b), 0.1)); if ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) < -0.3 * b.distanceTo(c)) round = false; }
-      const sloped = type < 1 && round && reach > 2 && reach < 9 && hash(cN, cE) < this.look.pitched, rise = sloped ? Math.min(4, reach * 0.55) * (row ? 0.7 : 1) : 0, top = row ? h : h - rise * 0.6, y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = (sloped ? pal.roofs : pal.flat)[Math.floor(hash(cN, r) * 4)]; let along = 0;
+      const sloped = type < 1 && round && reach > 2 && reach < 9 && hash(cN, cE) < this.look.pitched, rise = sloped ? Math.min(4, reach * 0.55) * (row ? 0.7 : 1) : 0, top = row ? h : h - rise * 0.6, y = this.put(cN, cE), r = hash(cE, cN), c = (kind === 1 ? pal.walls : pal.big)[Math.floor(r * 5)], f = (sloped ? pal.roofs : pal.flat)[Math.floor(hash(cN, r) * 4)];
       for (let k = 0; k < n; k++) {
         const a = pts[k], b = pts[(k + 1) % n], l = a.distanceTo(b), base = pos.length / 3, nx = (b.y - a.y) / l, nN = -(b.x - a.x) / l; if (l < 0.1) continue;
-        for (const [p, u, yy] of [[a, along, -8], [b, along + l, -8], [b, along + l, top], [a, along, top]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); }
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3); along += l;
+        for (const [p, u, yy] of [[a, 0, -8], [b, l, -8], [b, l, top], [a, 0, top]]) { pos.push(p.x, y + yy, -p.y); nor.push(nx, 0, -nN); col.push(c.r, c.g, c.b); wall.push(u, yy, kind, r); extent.push(l, top); }
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
       if (rise) {                                                                                 // a roof that slopes up from every wall to a small flat top
         for (let k = 0; k < n; k++) {
           const a = pts[k], b = pts[(k + 1) % n], A = new THREE.Vector3(a.x, y + top, -a.y), B = new THREE.Vector3(b.x, y + top, -b.y), up = p => new THREE.Vector3(cE + (p.x - cE) * 0.3, y + top + rise, -(cN + (p.y - cN) * 0.3)), D = up(a), C = up(b), m = B.clone().sub(A).cross(D.clone().sub(A)).normalize(), base = pos.length / 3; if (!(m.y > 0)) continue;
-          for (const p of [A, B, C, D]) { pos.push(p.x, p.y, p.z); nor.push(m.x, m.y, m.z); col.push(f.r, f.g, f.b); wall.push(p.x, p.z, -1, r); } idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          for (const p of [A, B, C, D]) { pos.push(p.x, p.y, p.z); nor.push(m.x, m.y, m.z); col.push(f.r, f.g, f.b); wall.push(p.x, p.z, -1, r); extent.push(1e6, 1e6); } idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
         }
       }
-      const base = pos.length / 3, in3 = rise ? 0.3 : 1; for (const p of pts) { pos.push(cE + (p.x - cE) * in3, y + top + rise, -(cN + (p.y - cN) * in3)); nor.push(0, 1, 0); col.push(f.r, f.g, f.b); wall.push(p.x, p.y, -1, r); }
+      const base = pos.length / 3, in3 = rise ? 0.3 : 1; for (const p of pts) { pos.push(cE + (p.x - cE) * in3, y + top + rise, -(cN + (p.y - cN) * in3)); nor.push(0, 1, 0); col.push(f.r, f.g, f.b); wall.push(p.x, -p.y, -1, r); extent.push(1e6, 1e6); }
       for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) idx.push(...t.map(k => base + k));
     }
-    for (const q of squares.values()) { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", q.pos, 3], ["normal", q.nor, 3], ["col", q.col, 3], ["wall", q.wall, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(q.idx); g.computeBoundingSphere(); this.add(g, ...paint); }
+    for (const q of squares.values()) { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [["position", q.pos, 3], ["normal", q.nor, 3], ["col", q.col, 3], ["wall", q.wall, 4], ["extent", q.extent, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); g.setIndex(q.idx); g.computeBoundingSphere(); this.add(g, ...paint); }
   }
   // ---------------------------------------------------------------- trees around the camera, grown cell by cell
   forest() {
@@ -130,7 +223,13 @@ export class Scenery {
           nor = v; vC = iSee.yzw * vec3(1.78, 2., 1.62); vRight = right * flip; vCell = vec3(i, ${2 * kind}. + step(.5, fract(t * 3.7)), high - i); vAt = vec4(.5 + position.x * flip * .98, .5 - position.y * .98, k, flip);` },
         { head: "varying vec3 vRight, vCell; varying vec4 vAt; varying float vGone; uniform sampler2D uTree;", main: `
           vec4 a = texture2D(uTree, (vCell.xy + vAt.xy) / vec2(8., 4.)), b = texture2D(uTree, (vCell.xy + vec2(1., 0.) + vAt.xy) / vec2(8., 4.)); a = mix(a, b, vCell.z); float edge = max(fwidth(a.a), .02); if (a.a < .2) discard;
-          cover = clamp((a.a - .5) / edge + .5, 0., 1.) * (1. - vGone); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); c0 *= a.r; spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null }, uClear: this.view ??= { value: new THREE.Vector4() } });
+          cover = clamp((a.a - .5) / edge + .5, 0., 1.) * (1. - vGone); if (cover < .02) discard; vec2 f = a.gb * 2. - 1.; vec3 to = n; n = normalize(vRight * f.x + cross(to, vRight * vAt.w) * f.y + to * sqrt(max(0., 1. - dot(f, f)))); // Break up the broad crowns with light-catching clusters of needles.
+          float leaf = texture2D(uNoise, vAt.xy * 1.77 + vAt.z * .8).g;
+          float top = 1. - smoothstep(.28,.97,vAt.y);
+          c0 *= a.r * (.58 + .36 * top + .60 * (leaf - .5)) * vec3(.96,.96,1.05);
+          c0 = mix(c0,vec3(.49,.56,.64),uWinter*top*smoothstep(.30,.75,leaf));
+          glow += c0 * uDay * .12 * top * pow(max(0., dot(-to, uSun)), 4.);
+          spot = (to * .1 + n * .12 + uSun * .12) * vAt.z;` }, { uTree: this.tree ??= { value: null }, uClear: this.view ??= { value: new THREE.Vector4() } });
       m.alphaToCoverage = true; m.side = THREE.DoubleSide; const shape = outline(crown), cast = this.add(card, m).userData.cast = new THREE.Mesh(g, shape); cast.frustumCulled = false; this.shapes.add(shape); return { g, card, p, s, kind };
     });
     new THREE.ImageLoader().load("scenery/trees.webp", img => {                                        // left half: light and direction, right half: what the tree covers

@@ -8,8 +8,11 @@ const EPS = 1e-9, MOVES = /^(Arrow|Page|Home|End)/;
 /** Puts the thumb on v. A value between two steps is kept exactly; the steps come back when the slider is used. */
 function thumb(i, v) {
   const q = i.dataset, lo = +q.lo, hi = +q.hi, st = +q.st || 1, tidy = (x) => +x.toFixed(6);
-  i.min = v < lo - EPS ? tidy(lo - Math.ceil((lo - v) / st - EPS) * st) : lo;
-  i.max = v > hi + EPS ? tidy(hi + Math.ceil((v - hi) / st - EPS) * st) : hi;
+  // An editable imported section keeps its original endpoints until the next load.
+  const anchor = q.anchor === undefined ? v : +q.anchor;
+  const low = Math.min(anchor, v), high = Math.max(anchor, v);
+  i.min = low < lo - EPS ? tidy(lo - Math.ceil((lo - low) / st - EPS) * st) : lo;
+  i.max = high > hi + EPS ? tidy(hi + Math.ceil((high - hi) / st - EPS) * st) : hi;
   i.step = q.st; i.value = v;
   if (Math.abs(+i.value - v) > st / 100) { i.step = 'any'; i.value = v; }
 }

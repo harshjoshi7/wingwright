@@ -18,6 +18,7 @@
 <meta name="theme-color" content="#1f2a1b">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/map.css">
+<link rel="stylesheet" href="css/desk.css">
 <link rel="stylesheet" href="css/phone.css" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script src="js/files.js"></script>
@@ -39,6 +40,7 @@
 <link rel="modulepreload" href="js/flighttest.js">
 <link rel="modulepreload" href="js/geo.js">
 <link rel="modulepreload" href="js/graphics.js">
+<link rel="modulepreload" href="js/precipitation.js">
 <link rel="modulepreload" href="js/hud.js">
 <link rel="modulepreload" href="js/map.js">
 <link rel="modulepreload" href="js/obstacles.js">
@@ -103,6 +105,7 @@
 <div id="pause" role="dialog" aria-labelledby="pauseT" aria-describedby="pauseP" hidden><div>
   <h2 id="pauseT">Paused</h2><p id="pauseP"></p>
   <button type="button" id="pauseGo" data-key="Esc">Continue</button>
+  <button type="button" id="pauseDesk" data-key="O">Flight desk</button>
   <button type="button" id="pauseAgain">Try again</button>
   <button type="button" id="pauseRunway" data-key="R">On the runway</button>
   <button type="button" id="pauseApproach" data-key="Y">3 mile final</button>
@@ -125,7 +128,7 @@
   <section id="mPlace"><div class="line"><h2>Where to?</h2><p id="mNote" role="status"></p></div><div class="tiles" id="mTiles" role="group" aria-label="Airport"></div></section>
   <section id="mSky"><h2>Set the sky</h2>
     <div id="dayline"><label for="clock">Local solar time<output id="clockOut" for="clock"></output></label><input id="clock" type="range" min="4" max="21" step="0.05"></div>
-    <div class="air" role="group" aria-label="Weather"><button data-air="0.2,0,0,0">Calm and clear</button><button data-air="0.35,6,0.3333,10">Light breeze</button><button data-air="0.35,12,0.3333,70">Crosswind</button><button data-air="0.7,14,0.6666,30">Bumpy</button><button data-air="1,22,1,40">Rough</button></div></section>
+    <div class="air" role="group" aria-label="Weather"><button data-air="0.2,0,0,0">Calm and clear</button><button data-air="0.35,6,0.3333,10">Light breeze</button><button data-air="0.35,12,0.3333,70">Crosswind</button><button data-air="0.7,14,0.6666,30">Bumpy</button><button data-air="1,22,1,40">Rough</button><button data-air="0.9,9,0.3333,25,0.75">Rain</button></div></section>
   <section id="mStart"><h2>Your aircraft is ready</h2>
     <div class="tiles act" style="--n:3"><button data-start="runway"><svg viewBox="0 0 54 54"><path d="M4 48H22Q36 48 50 14"/></svg><b id="mRun">Take off</b><span id="mRunNote">Start on the runway with the engine idling</span></button><button data-start="air"><svg viewBox="0 0 54 54"><path d="M4 10Q24 44 50 44"/></svg><b>Land it yourself</b><span>Start 3 nautical miles out and score up to 100 points</span></button><button data-start="auto"><svg viewBox="0 0 54 54"><path class="end" d="M4 10Q24 44 50 44"/><path d="M34 44H50"/></svg><b>Let it land itself</b><span>The autopilot flies the approach, the touchdown and the rollout</span></button><button data-start="cruise" data-cruise hidden><svg viewBox="0 0 54 54"><path d="M4 20H50"/></svg><b>Cruise</b><span>Start at the height and speed this aircraft is made for</span></button></div>
     <p id="mKeys"></p></section>
@@ -184,6 +187,9 @@
   <div class="note" id="windNote" role="status"></div>
   <input type="range" id="wdir" min="0" max="355" step="5" value="80" aria-label="Wind direction">
   <input type="range" id="wspd" min="0" max="30" step="1" value="6" aria-label="Wind speed">
+  <label for="rain">Rain <span id="rainLbl"></span></label>
+  <input type="range" id="rain" min="0" max="1" step="0.05" value="0" aria-label="Rain intensity">
+  <div class="note">Rain changes visibility, runway appearance and sound. Braking is unchanged.</div>
   <label for="turb">Turbulence <span id="turbLbl"></span></label>
   <input type="range" id="turb" min="0" max="1" step="0.3333" value="0.3333" aria-label="Turbulence">
   <div class="row" style="margin-top:12px">

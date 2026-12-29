@@ -4,6 +4,8 @@
 import * as THREE from "three";
 import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 import { displays } from "./screens.js";
+import { finishCabin } from "./finish.js";
+import { AIR } from "./sky.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const table = (t, x) => { let i = 1; const n = t.length; if (x <= t[0][0]) return t[0][1]; while (i < n && x > t[i][0]) i++; if (i === n) return t[n - 1][1]; const [a, b] = t[i - 1], [c, d] = t[i]; return c === a ? d : b + (d - b) * (x - a) / (c - a); };
@@ -31,10 +33,18 @@ export function rig(scene) {
     if (r) {
       if (r.t === "in") { views.push([o, r.g]); return; }
       o.matrixAutoUpdate = false;
-      if (r.t === "vis") { const q = rule(r.c); moves.push(s => { o.visible = !!q(s); }); }
+      if (r.t === "vis") {
+        const q = rule(r.c), hub = o.parent?.userData.r;
+        const side = hub?.t === "spin" ? -Math.sign(hub.c[2]) : 0;
+        moves.push(s => { o.visible = !!q(side && s.motor === side ? { ...s, n1: 12, n2: 9 } : s); });
+      }
       else if (r.t === "rot" || r.t === "spin") {
         const q = rule(r.p), a = new THREE.Vector3(...r.a), p = new THREE.Vector3(...r.c); let turn = 0, last = NaN;
-        moves.push((s, dt) => { let d = q(s); if (r.t === "spin") d = turn = (turn + d * 6 * dt) % 360; if (d === last || !Number.isFinite(d)) return; last = d; M.makeRotationAxis(axis.copy(a), d * D2R); c.copy(p).applyMatrix4(M); o.matrix.copy(M).setPosition(p.x - c.x, p.y - c.y, p.z - c.z); o.matrixWorldNeedsUpdate = true; });
+        moves.push((s, dt) => { let d = q(s); if (r.t === "spin") {
+          // In these model files positive Z is port. A failed fan windmills.
+          if (s.motor && -Math.sign(p.z) === s.motor) d *= .16;
+          d = turn = (turn + d * 6 * dt) % 360;
+        } if (d === last || !Number.isFinite(d)) return; last = d; M.makeRotationAxis(axis.copy(a), d * D2R); c.copy(p).applyMatrix4(M); o.matrix.copy(M).setPosition(p.x - c.x, p.y - c.y, p.z - c.z); o.matrixWorldNeedsUpdate = true; });
       } else if (r.t === "mov") { const q = rule(r.p), a = r.a; let last = NaN; moves.push(s => { const d = q(s); if (d === last || !Number.isFinite(d)) return; last = d; o.matrix.makeTranslation(a[0] * d, a[1] * d, a[2] * d); o.matrixWorldNeedsUpdate = true; }); }
       else if (r.t === "size") { const q = r.p.map(rule), p = r.c; moves.push(s => { const [x, z, y] = q.map(k => k(s)); o.matrix.makeScale(x, y, z).setPosition(p[0] * (1 - x), p[1] * (1 - y), p[2] * (1 - z)); o.matrixWorldNeedsUpdate = true; }); }
     }
@@ -66,11 +76,11 @@ function blur([x, y, z, R, blades, tips], root) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const u = (i + 0.5) / N * 2 - 1, v = (j + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u) * blades / (2 * Math.PI), off = Math.abs(a - Math.round(a)) / blades * 6.283, k = 4 * (j * N + i), tip = tips && r > 0.93;
     const edge = Math.min(1, (1 - r) * 40) * Math.min(1, Math.max(0, r - 0.1) * 12); if (r >= 1) continue;
-    d.data.set(tip ? [214, 176, 40] : [112, 114, 118], k); d.data[k + 3] = 255 * edge * ((tip ? 0.16 : 0.15) + 0.26 * Math.exp(-((off / 0.2) ** 2)));
+    d.data.set(tip ? [214, 176, 40] : [112, 114, 118], k); d.data[k + 3] = 255 * edge * ((tip ? 0.105 : 0.046) + 0.15 * Math.exp(-((off / 0.24) ** 2)));
   }
   g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.Mesh(new THREE.CircleGeometry(R, 48), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false })); m.rotation.y = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 3; root.add(m);
-  return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = Math.min(1, (rpm - 350) / 350); m.rotateZ(dt * (0.9 + rpm / 2500)); };
+  return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = (0.095 + .905 * AIR.uDay.value) * Math.min(1, (rpm - 350) / 350); m.rotateZ(dt * (0.9 + rpm / 2500)); };
 }
 
 /** The aircraft from outside. look (tools/ready.js): where the centre of gravity, the pilot's eye and the wing break are in the file, propeller speeds. */
@@ -80,11 +90,13 @@ export async function buildModel(s) {
   const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
   const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
   root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
-  root.userData.drive = ({ c, dt, gearUp, side, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
+  root.userData.drive = ({ c, dt, gearUp, side, motor = 0, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
     now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
     now.ail = -c.da / (lim.da * D2R); now.elev = c.de / (lim.de * D2R); now.rud = -c.dr / (lim.dr * D2R); now.stickX = now.ail; now.stickY = now.elev; now.pedal = now.rud; now.steer = (c.steer || 0) / D2R; now.squat = contacts.length ? 0.5 : 0; now.alpha = alpha / D2R;
     now.rpm = L.rpm ? L.rpm[0] * turning + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 * turning + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 * turning + 40 * Math.sqrt(Math.max(0, power));
-    move.set(now, dt); cutWing(side); for (const f of discs) f(now.rpm, dt);
+    now.motor = motor;
+    move.set(now, dt); cutWing(side);
+    discs.forEach((f,i) => f(motor && -Math.sign(L.props[i][2]) === motor ? now.rpm*.32 : now.rpm,dt));
   };
   root.userData.stop = () => { now.rpm = now.n1 = now.n2 = now.burn = 0; move.set(now, 0); for (const f of discs) f(0, 0); };      // the engines stand still at once: a crash
   root.userData.drive({ c: { de: 0, da: 0, dr: 0 }, dt: 0, side: 0 });
@@ -96,7 +108,7 @@ export function modelCabin(plane) {
   const group = new THREE.Group(), { dir, now, look, inside } = plane.userData.model; plane.children[0].add(group); let kit = null, glass = null, asked = false, seen = null;
   const fetchKit = () => {
     if (asked) return; asked = true;
-    load(dir + "cockpit.glb").then(f => { kit = rig(f.scene); glass = displays(kit.mats, look.eye); kit.mats.forEach(m => { if (!m.userData.screen) glow(m, 0.3); }); seen = null; group.add(f.scene); }, e => console.warn("cockpit", e));
+    load(dir + "cockpit.glb").then(f => { kit = rig(f.scene); glass = displays(kit.mats, look.eye); kit.mats.forEach(m => { if (!m.userData.screen) glow(m, 0.3); }); seen = null; finishCabin(f.scene); group.add(f.scene); }, e => console.warn("cockpit", e));
   };
   setTimeout(fetchKit, 3000);
   return {

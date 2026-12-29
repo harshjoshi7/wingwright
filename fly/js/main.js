@@ -8,6 +8,7 @@ import { Runway } from "./runway.js";
 import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
 import { SkySystem } from "./sky.js";
+import { Precipitation, Seat } from "./precipitation.js";
 import { HANGAR } from "./ready.js";
 import { CHALLENGES, MEDALS, medal, landingScore } from "./challenges.js";
 import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
@@ -26,8 +27,10 @@ import { turning } from "./turn.js";
 import { pauseMenu } from "./pause.js";
 import { phoneScreen } from "./phone.js";
 import { flightMap } from "./map.js";
+import { installDesk } from "./desk.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
+import { finishAircraft, finishCabin, updateFinish } from "./finish.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const $ = id => document.getElementById(id);
@@ -61,9 +64,13 @@ $("view").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
+const drops = gfx ? new Precipitation(scene) : null, seat = new Seat();
+let rainfall = 0;
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
+finishAircraft(plane, drawn ? design?.model : null, AC.b);
 const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
+if (!model) finishCabin(cabin.group);
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
@@ -83,10 +90,13 @@ const inCabin = () => S.cam === "cockpit" && !menu.on && !wreck.on && !phone.on 
 const tall = () => phone.on && !menu.on && view.w < view.h;            // a phone held upright: a wider lens, and the camera stands back until the whole wing is in the picture
 const baseFov = () => menu.on ? 38 : tall() ? 62 : S.cam === "cockpit" ? (inCabin() ? 68 : 60) : Math.min(52, 2 * Math.atan(1 / camera.aspect) / D2R);
 function layout() {
+  hud.ow = view.w = $("out").clientWidth; hud.oh = view.h = $("out").clientHeight; view.board = innerHeight + innerWidth * 1e4;
+  document.body.classList.toggle("cabin", inCabin());
+  if (!phone.on) document.body.style.setProperty("--board-space", $("board").offsetHeight + "px");
   hud.resize();                                    // sets the height of the dials
   hud.low = Math.max(0, $("board").offsetHeight - (inCabin() ? 0 : 50)); let lift = hud.low * 0.45, aside = 0;
   if (phone.on) { const [top, low] = phone.room(); hud.low = low; lift = (low - top) / 2; if (menu.on && innerWidth > innerHeight) aside = -0.21 * innerWidth; }      // held sideways, the menu stands left of the aircraft
-  hud.ow = view.w = $("out").clientWidth; hud.oh = view.h = $("out").clientHeight; view.board = innerHeight + innerWidth * 1e4;
+
   hud.side = $("keys").offsetWidth ? $("keys").offsetWidth + 24 : 0; hud.resize();
   (gfx ?? renderer).resize?.(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
   camera.setViewOffset(view.w, view.h, aside, lift, view.w, view.h);                     // the middle of the view sits above the instruments
@@ -99,6 +109,7 @@ if (design) { hud.vMax = ready ? Math.ceil(1.1 * VNE / KT / 20) * 20 : Math.max(
 const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = false; orbit.enableDamping = true; orbit.enablePan = false; orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
+let desk;
 const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, engine, tailwind, broken, sample }), {
   place: null, frame: null, land: null, acc: 0, paused: false,
   cam: "chase", camModes: ["cockpit", "chase", "tower", "orbit"], look: [0, 0],
@@ -132,9 +143,9 @@ function resetOnRunway() {
   const V = design ? Math.round(design.vRotate / KT) : 55;
   afterReset("Ready for take-off", `Runway ${rwyName()}: ${hud.touch ? "full throttle, then drag the stick down" : "hold + for full throttle, then hold S or the down arrow"} at ${V} kt`);
 }
-function resetOnApproach() {
-  S.startOnApproach(input);
-  afterReset("3 mile final, runway " + rwyName(), glider ? `On the glide path. ${hud.touch ? "Tap Speed brake" : "Press X for the speed brake"}: out when too high, in when too low. Lights on the left: two white, two red` : "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
+function resetOnApproach(shortFinal = false) {
+  S.startOnApproach(input, shortFinal);
+  afterReset((shortFinal ? "Short final, runway " : "3 mile final, runway ") + rwyName(), glider ? `On the glide path. ${hud.touch ? "Tap Speed brake" : "Press X for the speed brake"}: out when too high, in when too low. Lights on the left: two white, two red` : "Level flight: reduce the throttle to start down the glide path. Lights on the left: two white, two red");
 }
 function resetAtCruise() {
   if (!design?.cruise) return;
@@ -147,7 +158,9 @@ function resetOnWingTest() {
   afterReset("Break the wing", `${hud.touch ? "Drag the stick all the way down" : "Hold Shift and S together"} for a full pull. The structure should give way at ${design.strength.breaks[0].toFixed(1)} g`);
 }
 function afterReset(msg, sub) {
-  pause.show(false); S.paused = false; crashView.stop(); const down = wreck.on; wreck.reset(); S.town.stand(); if (down) { orbit.enabled = S.cam === "orbit"; plane.visible = true; document.body.classList.remove("wrecked"); layout(); document.body.classList.toggle("cabin", inCabin()); }
+  desk?.reset();
+  seat.reset();
+  pause.show(false); S.paused = false; crashView.stop(); const down = wreck.on; wreck.reset(); S.town.stand(); if (down) { orbit.enabled = S.cam === "orbit"; plane.visible = true; document.body.classList.remove("wrecked"); layout(); }
   S.landing = null; $("score").hidden = true; S.apDiscAt = -1e9; apButtons(); flapButton(); gearButton(); engineButton(); $("btnAirbrake").setAttribute("aria-pressed", false);
   S.acc = 0; S.rec = []; S.nextRecT = 0; S.lastV = Math.hypot(S.x[3], S.x[4], S.x[5]);
   if (flightTest) flightTest.restart(); map.restart();
@@ -169,6 +182,12 @@ $("btnRunway").onclick = () => resetOnRunway();
 $("btnApproach").onclick = () => resetOnApproach();
 document.querySelectorAll("[data-cruise]").forEach(b => { b.hidden = !design?.cruise || glider; }); $("btnCruise").onclick = () => resetAtCruise();
 $("btnBreak").hidden = !design?.strength; $("btnBreak").onclick = () => { resetOnWingTest(); if (innerWidth < 1100) settings(false); };
+function applyRain() {
+  rainfall = +$("rain").value;
+  if (S.systems) S.systems.wet = rainfall;
+  $("rainLbl").textContent = rainfall ? Math.round(100 * rainfall) + " %" : "Off";
+  if (S.strip) sky.rainAt(rainfall, camera.position.y - S.strip.hA);
+}
 function applySky() {
   const hr = +$("time").value;
   $("timeLbl").textContent = `${String(Math.floor(hr)).padStart(2, "0")}:${String(Math.round(hr % 1 * 60)).padStart(2, "0")}`;
@@ -194,12 +213,18 @@ function applyWind() {
   else S.wf.W20 = S.wind;
   autoNote();
 }
-$("time").oninput = e => { if (e.isTrusted) menu.own = true; applySky(); }; $("clouds").oninput = applyClouds;
+$("time").oninput = e => { if (e.isTrusted) menu.own = true; applySky(); }; $("clouds").oninput = () => { pressed(airs, null); applyClouds(); };
+$("rain").oninput = () => { freeFlight(); pressed(airs, null); applyRain(); };
+$("rain").onchange = applySky;
 ["wspd", "wdir", "turb"].forEach(id => $(id).addEventListener("input", e => { if (e.isTrusted) { freeFlight(); S.off = null; pressed(airs, null); } applyWind(); }));
 // ready-made weather: cloud, wind speed, turbulence, and the wind's angle to the runway, kept when the runway changes
-const airs = [...document.querySelectorAll("[data-air]")], AIR = ["clouds", "wspd", "turb", "wdir"];
+const airs = [...document.querySelectorAll("[data-air]")], AIR = ["clouds", "wspd", "turb", "wdir", "rain"];
 function weather(set) {
   const v = set.split(",").map(Number); S.off = v[3];
+  $("rain").value = v[4] ?? 0;
+  const wasWet = rainfall;
+  applyRain();
+  if (S.strip && wasWet !== rainfall) applySky();
   ["clouds", "wspd", "turb"].forEach((id, i) => { $(id).value = v[i]; }); turnWind(); applyClouds(); applyWind();
   airs.forEach(b => b.setAttribute("aria-pressed", b.dataset.air === set));
 }
@@ -239,6 +264,7 @@ $("btnSound").onclick = setSound;
 const FLAP_NAME = ["up", "take-off", "landing"];
 function flapButton() { $("btnFlaps").hidden = !AC.flaps; $("btnFlaps").textContent = `Flaps ${FLAP_NAME[S.flapLever]}`; document.body.classList.toggle("noflaps", !AC.flaps); }
 function flaps(d) {
+  if (S.systems?.enabled && S.systems.hydraulic) return flash("Flaps jammed", "Hydraulic loss", 3, "#a35200");
   const to = S.moveFlaps(d);
   if (to === null) flash("No flaps", "This aircraft's data has none", 2.5, "#1f2a1b");
   else { flapButton(); flash(`Flaps ${FLAP_NAME[to]}`, `Stall speed ${Math.round(S.vStall([0, 0.4, 1][to]) / KT)} kt with them there`, 2.5, "#1f2a1b"); }
@@ -249,6 +275,7 @@ function airbrake() {
 }
 function gearButton() { $("btnGear").hidden = !!S.fixedGear; $("btnGear").textContent = S.gearUp ? "Gear up" : "Gear down"; }
 function gear() {
+  if (S.systems?.enabled && S.systems.gear) return flash("Gear jammed", "Repair in Flight desk", 3, "#a35200");
   if (S.fixedGear) return flash("Fixed gear", "This design's landing gear does not retract", 2.5, "#1f2a1b");
   if (-S.x[2] - displayGround(S.x[0], S.x[1]) < 3) return flash("Gear stays down", "It only moves in the air", 2.5, "#1f2a1b");
   S.gearUp = !S.gearUp; gearButton(); flash(S.gearUp ? "Gear up" : "Gear down", "", 2, "#1f2a1b");
@@ -281,6 +308,7 @@ function apStart() {               // initialise guidance with the current condi
   S.ap.V_ias = Math.round(dial(m.V) / KT) * KT;
 }
 function apEngage() {
+  if (S.systems?.enabled && S.systems.electric) { flash("No electrical power", "Repair in Flight desk", 3); return false; }
   if (!airborne()) { flash("The autopilot works in the air only", "Take off first, or start from the 3 mile final", 2.5, "#a35200"); return false; }
   if (S.fdOn) S.ap.sync(apM(), S.c.de, input.throttle); else apStart();
   S.apOn = true; S.ap.on = true; S.apDiscAt = -1e9;
@@ -293,7 +321,7 @@ function apDisengage(override) {
   if (override) S.apDiscAt = performance.now();
   else flash("Autopilot off", "", 1.5, "#1f2a1b");
 }
-function apGuidance() { if (!S.apOn && !S.fdOn) { apStart(); S.fdOn = true; } }
+function apGuidance() { if (S.systems?.enabled && S.systems.electric) return; if (!S.apOn && !S.fdOn) { apStart(); S.fdOn = true; } }
 const rwyCourse = () => (S.end === 0 ? S.strip.hdg : S.strip.hdg + Math.PI);
 function apButtons() {
   const on = (id, v, arm) => { $(id).classList.toggle("on", !!v); $(id).classList.toggle("arm", !!arm && !v); };
@@ -321,7 +349,7 @@ function apField(id) {
   return null;
 }
 $("apAP").onclick = () => { S.apOn ? apDisengage(false) : apEngage(); apButtons(); };
-$("apFD").onclick = () => { if (S.fdOn) S.fdOn = false; else { if (!S.apOn) apStart(); S.fdOn = true; } apButtons(); };
+$("apFD").onclick = () => { if (S.systems?.enabled && S.systems.electric) return; if (S.fdOn) S.fdOn = false; else { if (!S.apOn) apStart(); S.fdOn = true; } apButtons(); };
 $("apHDG").onclick = () => {
   if ((S.apOn || S.fdOn) && S.ap.lat === "HDG") S.ap.setRol(0);
   else { apGuidance(); const m = apM(); S.ap.setHdg(Math.round(m.psi / D2R) * D2R); }
@@ -370,7 +398,9 @@ $("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd
 ["selHdg", "selAlt", "selSpd"].forEach(id => $(id).addEventListener("blur", () => { if (S.apOn || S.fdOn) apSelFields(true); }));
 
 function setCam(m) {
-  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0]; document.body.classList.toggle("cabin", inCabin()); layout();
+  desk?.clearCamera(m);
+  seat.reset();
+  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0]; layout();
   document.querySelectorAll("[data-cam]").forEach(b => b.classList.toggle("on", b.dataset.cam === m));
   camera.fov = baseFov(); camera.updateProjectionMatrix();
   if (m === "orbit") { const p = planePos(); orbit.target.copy(p); camera.position.copy(p).add(new THREE.Vector3(12, 5, 12)); }
@@ -391,6 +421,7 @@ addEventListener("resize", layout);
 
 function downloadCsv() {
   const cols = ["t", "N", "E", "h_msl", "V", "alpha_deg", "beta_deg", "phi_deg", "theta_deg", "psi_deg", "p_dps", "q_dps", "r_dps", "nz", "de_deg", "da_deg", "dr_deg", "throttle", "thrust_N"];
+  if (S.rec.some(r => r.advanced)) cols.push("advanced", "fuel_kg", "mass_kg", "cg_aft_pct", "ice_pct", "grip", "wake", "motor");
   const txt = [cols.join(","), ...S.rec.map(r => cols.map(c => +r[c].toFixed(5)).join(","))].join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv" }));
   a.download = `${design ? "wingwright" : "navion"}_${S.place.icao}_${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.csv`; a.click();
@@ -415,7 +446,10 @@ function record(c) {
   const [phi, theta, psi] = eulerFromQuat(S.x);
   S.rec.push({ t: S.t, N: S.x[0], E: S.x[1], h_msl: -S.x[2], V: a.diag.V, alpha_deg: a.diag.alpha / D2R, beta_deg: a.diag.beta / D2R,
     phi_deg: phi / D2R, theta_deg: theta / D2R, psi_deg: psi / D2R, p_dps: S.x[6] / D2R, q_dps: S.x[7] / D2R, r_dps: S.x[8] / D2R,
-    nz: -(a.F[2] + g.F[2]) / AC.W, de_deg: c.de / D2R, da_deg: c.da / D2R, dr_deg: c.dr / D2R, throttle: input.throttle, thrust_N: a.diag.T });
+    nz: -(a.F[2] + g.F[2]) / (AC.W * (S.env.systems?.massRatio ?? 1)), de_deg: c.de / D2R, da_deg: c.da / D2R, dr_deg: c.dr / D2R, throttle: input.throttle, thrust_N: a.diag.T,
+    advanced: +!!S.env.systems, fuel_kg: S.env.systems?.fuel ?? 0, mass_kg: AC.m * (S.env.systems?.massRatio ?? 1),
+    cg_aft_pct: (S.env.systems?.cg ?? 0) * 100, ice_pct: (S.env.systems?.ice ?? 0) * 100, grip: S.env.systems?.grip ?? 1,
+    wake: S.env.systems?.wake ?? 0, motor: S.env.systems?.motor ?? 0 });
 }
 // Flight-test card (designs only): one 20 Hz sample, see flighttest.js
 function sampleTest(c) {
@@ -443,6 +477,7 @@ function broken(b) {
 }
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
 function crash(why, how) {
+  desk?.crash();
   S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
@@ -452,7 +487,7 @@ const around = () => ({ obstacles: S.obstacles, water: S.water, runway: (N, E) =
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
   plane.userData.stop?.(); wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, fuel: how.V > 22, load: AC.W / 9.81 / AC.S, ...around() });
-  plane.visible = !wreck.pieces.length; orbit.enabled = false; crashView.start(camera, wreck.focus(plane)); document.body.classList.add("wrecked"); document.body.classList.toggle("cabin", inCabin()); layout();
+  plane.visible = !wreck.pieces.length; orbit.enabled = false; crashView.start(camera, wreck.focus(plane)); document.body.classList.add("wrecked"); layout();
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
   if (!menu.on) sound.hit(Math.min(1, fpm / 600));
@@ -468,6 +503,7 @@ const bestKey = icao => `sixdof-landing-${icao}`;
 function scoreLanding() {
   const l = S.landing; S.landing = null; if (menu.on) return;
   const { parts, total } = landingScore(l, S.strip.W / 2), key = task ? `sixdof-challenge-${task.id}` : bestKey(S.place.icao), before = store.get(key), won = task && !l.auto ? medal(total) : 0;
+  desk?.land(l, total);
   if (!l.auto && total > before) store.set(key, total);
   $("scoreM").hidden = !won; $("scoreM").className = `coin c${won}`; $("scoreM").title = won ? MEDALS[won - 1][0] : "";
   $("scoreN").textContent = total; $("scoreT").textContent = l.auto ? "The autopilot landed. Can you beat it?" : task ? taskLine(total, won, before) : total > before ? before ? `Your best at ${S.place.name.split(",")[0]}, up from ${before}` : `Your first landing at ${S.place.name.split(",")[0]}` : `Your best here is ${before}`;
@@ -508,6 +544,7 @@ function behind() {
 function updateCamera(dt) {
   const clear = S.town.view?.value; if (clear) clear.w = wreck.on ? 1 : 0;
   if (wreck.on) { crashView.update(dt, camera, wreck.focus(plane), (plane.userData.parts.back ?? 16) * (wreck.rest ? 1.3 : 1.7), wreck.rest); clear?.set(crashView.at.x, crashView.at.y, crashView.at.z, 1); return; }      // after a crash the camera leaves the aircraft, and trees in front of the wreck fade
+  if (desk?.shot()) return;
   const p = planePos(), q = planeQuat();
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
@@ -551,12 +588,17 @@ function showOff() { if (glider) resetOnRunway(); else { resetOnApproach(); $("a
 function clock(v) { $("time").value = v; $("time").dispatchEvent(new Event("input")); $("clock").value = v; $("clockOut").value = $("timeLbl").textContent; }
 $("clock").oninput = e => { menu.own = true; clock(+e.target.value); };
 function openMenu() {
+  desk?.leaveFlight();
   pause.show(false); menu.on = true; menu.at = menu.turn = menu.tilt = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
   $("mKeys").textContent = hud.touch ? glider ? "The stick is on the right." : "The stick is on the right, the throttle on the left." : glider ? "Arrow keys steer, X works the speed brake. Press H for the rest." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
   if (start === "task") start = task.tow ? "runway" : "air"; else if (task) freeFlight();
-  menu.on = false; document.body.classList.add("flying"); layout(); setCam("chase"); (start === "runway" ? resetOnRunway : start === "cruise" ? resetAtCruise : resetOnApproach)(); if (start === "auto") {
+  menu.on = false; document.body.classList.add("flying"); layout(); desk.applyCamera();
+  if (start === "runway") resetOnRunway();
+  else if (start === "cruise") resetAtCruise();
+  else resetOnApproach(start === "short");
+  if (start === "auto") {
     flash(`Automatic landing, runway ${rwyName()}`, `The autopilot flies the approach and brakes to a stop. ${hud.touch ? "To take over, tap Autopilot in the menu" : "Press Z to take over"}`, 6); $("apAPR").click();
   }
   document.activeElement?.blur();
@@ -588,14 +630,14 @@ function showCounters({ a, nz, agl }) {
   COUNT.forEach((e, i) => { if (e.textContent !== put[i]) e.textContent = put[i]; });
   COUNT[7].classList.toggle("lit", S.park || input.brake > 0); COUNT[6].classList.toggle("lit", S.gearUp);
   $("kPower").firstChild.style.height = `${input.throttle * 100}%`; $("kPower").children[1].textContent = S.running ? `${Math.round(input.throttle * 100)} %` : "Off"; $("kBrake").lastChild.textContent = S.park ? "Parking brake is set" : input.brake > 0 ? S.contacts.length ? "Wheel brakes on" : "Wheel brakes: only on the ground" : "Wheel brakes (hold)";
-  for (const [id, text] of [["btnAirbrake", S.airbrakeOut ? "Speed brake out" : "Speed brake in"], ["btnCam", `View: ${{ cockpit: "cockpit", chase: "behind", tower: "tower", orbit: "orbit" }[S.cam]}`], ["btnPause", S.paused ? "Continue" : "Pause"], ["apAP", S.apOn ? "Autopilot on" : "Autopilot off"]]) if (!hud.touch && $(id).textContent !== text) $(id).textContent = text;
+  for (const [id, text] of [["btnAirbrake", S.airbrakeOut ? "Speed brake out" : "Speed brake in"], ["btnCam", `View: ${desk?.viewName || { cockpit: "cockpit", chase: "behind", tower: "tower", orbit: "orbit" }[S.cam]}`], ["btnPause", S.paused ? "Continue" : "Pause"], ["apAP", S.apOn ? "Autopilot on" : "Autopilot off"]]) if (!hud.touch && $(id).textContent !== text) $(id).textContent = text;
   $("yoke").firstChild.style.transform = `translate(${input.stick[0] * 11}px, ${input.stick[1] * 11}px)`;
 }
 function frame(now) {
   requestAnimationFrame(frame);
   const since = (now - last) / 1000, dtReal = Math.min(0.1, since); last = now; phone.before();
   if (phone.on && !drag.on && !S.paused) S.look = S.look.map(v => v * Math.exp(-dtReal * 1.5));       // after a look around, back to the view ahead
-  for (const ev of input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
+  for (const ev of desk?.open ? [] : input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
     if (menu.on) continue;
     if (ev === "camera") setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
     if (ev === "pause") holdOn();
@@ -606,7 +648,7 @@ function frame(now) {
     if (ev === "airbrake") airbrake();
     if (ev === "map") { pause.show(false); map.toggle(); }
     if (ev === "help") $("help").classList.toggle("open");
-    if (ev === "hud") { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
+    if (ev === "hud" && !desk?.restore()) { S.showHud = !S.showHud; document.body.classList.toggle("clean", !S.showHud); layout(); }
     if (ev === "keys") showKeys(document.body.classList.contains("nokeys"));
     if (ev === "assist") setAssist(!S.assisted);
     if (ev === "sound") setSound();
@@ -616,8 +658,8 @@ function frame(now) {
     if (ev === "mouse") flash(input.mouseYoke ? "Mouse yoke ON" : "Mouse yoke off", input.mouseYoke ? "Stick follows the mouse pointer from the middle of the view" : "", 2.5, "#1f2a1b");
   }
   // pilot override: stick moved beyond 0.35 disconnects the AP (flight director stays on)
-  if (S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
-  if (S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; S.landed = false; if (S.running) flash("Parking brake released", "", 2, "#1f2a1b"); }
+  if (!desk?.open && S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
+  if (!desk?.open && S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; S.landed = false; if (S.running) flash("Parking brake released", "", 2, "#1f2a1b"); }
   if (!S.paused && !S.crashed && ground()) {                                   // nobody flies behind the curtain
     S.acc += dtReal;
     let n = 0;
@@ -630,18 +672,18 @@ function frame(now) {
   if (S.apOn || S.fdOn) apSelFields();
   // telemetry and derived values
   const c = S.c;
-  const a = aero(S.x, { ...c, thrust: thrust(S.power, S.airspeed(), isa(-S.x[2]).rho) }, 0, S.env);
+  const a = aero(S.x, { ...c, thrust: S.env.systems ? c.thrust : thrust(S.power, S.airspeed(), isa(-S.x[2]).rho) }, 0, S.env);
   const [phi, theta, psi] = eulerFromQuat(S.x);
   const C = dcm(S.x), vN = [C[0] * S.x[3] + C[3] * S.x[4] + C[6] * S.x[5], C[1] * S.x[3] + C[4] * S.x[4] + C[7] * S.x[5], C[2] * S.x[3] + C[5] * S.x[4] + C[8] * S.x[5]];
   const gnd = gearForces(S.x, c, S.env);
-  const nz = -(a.F[2] + gnd.F[2]) / AC.W;
+  const nz = -(a.F[2] + gnd.F[2]) / (AC.W * (S.env.systems?.massRatio ?? 1));
   S.Vtrend += ((a.diag.V - S.lastV) / Math.max(dtReal, 1e-3) * 10 - S.Vtrend) * Math.min(1, dtReal * 2); S.lastV = a.diag.V;
   const kg = knownGround(S.x[0], S.x[1]);                 // null while the terrain below is not loaded
   const gh = kg === null ? S.strip.hA : kg;
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
   if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
-  if (model) plane.userData.drive({ c, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
+  if (model) plane.userData.drive({ c, motor: S.env.systems?.motor || 0, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.crashed ? 0 : S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
@@ -650,11 +692,19 @@ function frame(now) {
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);
   shadow.scale.set(AC.b / 2.04, 3.4, 1); shadow.rotation.z = -psi + Math.PI / 2;
   shadow.visible = plane.visible && !gfx?.shade.size; shadow.material.opacity = 0.38 * Math.max(0, 1 - sh / 80) * (0.3 + 0.7 * (1 - sky.night));
+  desk?.scene();
   sky.follow(plane.position);
-  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = plane.visible && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
+  updateFinish(plane, inside, S.land, sh);
+  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
   S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
-  if (menu.on) menuCamera(dtReal); else updateCamera(dtReal);
+  if (menu.on) { if (!desk?.open) menuCamera(dtReal); } else updateCamera(dtReal);
+  const visualDt = S.paused ? 0 : dtReal;
+  const wheels = S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0;
+  if (inside && !still) seat.update(visualDt, camera, nz, wheels, S.shake, S.turb);
+  const rain = sky.rainAt(rainfall, camera.position.y - S.strip.hA);
+  drops?.update(visualDt, camera, S.wind, quality, still);
+  if (gfx) gfx.glass(visualDt, inside && !still ? rain : 0, a.diag.V);
   tileTimer += dtReal;
   if (tileTimer > 0.15 || !S.land.fine) {
     tileTimer = 0;
@@ -665,13 +715,13 @@ function frame(now) {
     const near = $("esri"), of = ts.photos ? S.place.icao : ""; if ((near.dataset.of ?? "") !== of) { near.dataset.of = of; near.hidden = !of; if (of) near.innerHTML = `. ${S.land.source.credit}`; layout(); }      // the credit gets longer: make room
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
-  sky.update(dtReal, camera); S.town.update(camera, S.wind, dtReal);
+  sky.update(visualDt, camera, S.wind); S.town.update(camera, S.wind, dtReal);
   S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
   if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; if (!$("panel").classList.contains("collapsed")) drawGraphics(); showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
   // HUD
   const msg = S.message && performance.now() < S.msgUntil ? S.message : null;
-  const aLim = design ? stallAngle(S.flap) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
+  const aLim = design ? stallAngle(S.flap) - .065 * (S.env.systems?.ice || 0) : 12 * D2R, linLimit = a.diag.alpha > aLim && !gnd.contacts.length;
   const apG = S.apOn || S.fdOn, MAG = "#e06cff";
   const Vlim = S.vStall(), wing = design?.strength, vne = wing && VNE, Veas = dial(a.diag.V);      // speeds as on the dial
   const alive = Math.max(0, Math.min(1, (Veas / KT - 10) / 15));      // a pitot tube gives no reading in a light wind: the needle comes alive between 10 and 25 kt
@@ -682,7 +732,7 @@ function frame(now) {
     card: $("score").hidden ? 0 : $("score").offsetLeft + $("score").offsetWidth, inCabin: inCabin(), show: S.showHud && !menu.on, phi, theta, psi, V: a.diag.V, Vtrend: S.Vtrend, hMSL: -S.x[2], agl: kg === null ? NaN : S.clearance(kg),
     vs: -vN[2], fpa: a.diag.V > 5 ? Math.atan2(-vN[2], Math.hypot(vN[0], vN[1])) : NaN,
     alpha: a.diag.V > 10 ? a.diag.alpha : NaN, beta: a.diag.V > 10 ? a.diag.beta : NaN, nz, throttle: input.throttle, trim: input.trim, brake: input.brake, park: S.park, gearUp: S.gearUp,
-    slip: -(a.F[1] + gnd.F[1]) / AC.W, turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(wing ? [[vne / KT, "#ff4b3a"]] : []), ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_ias / KT, MAG]] : [])],
+    slip: -(a.F[1] + gnd.F[1]) / (AC.W * (S.env.systems?.massRatio ?? 1)), turnRate: (S.x[7] * Math.sin(phi) + S.x[8] * Math.cos(phi)) / Math.max(0.2, Math.cos(theta)), stick: input.stick, pedal: input.pedal, speedBugs: [[Vlim / KT, "#ffb000"], ...(wing ? [[vne / KT, "#ff4b3a"]] : []), ...(apG && S.ap.thr === "SPD" ? [[S.ap.V_ias / KT, MAG]] : [])],
     altBugs: apG && S.ap.vert === "ALT" ? [[S.ap.h_sel / 0.3048, MAG]] : null,
     hdgBug: apG && (S.ap.lat === "HDG" || S.ap.lat === "LOC") ? (S.ap.lat === "LOC" ? S.ap.rwy.course : S.ap.psi_sel) : null,
     fma: apG && !(phone.on && S.crashed) ? { modes: S.ap.fma(), ap: S.apOn, fd: S.fdOn } : null,
@@ -694,8 +744,14 @@ function frame(now) {
     warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   if (phone.on && S.paused || pause.open) shown.message = shown.submessage = null;                                  // a button in the middle says it there
-  map.update(); hud.draw(shown); phone.show(shown);
-  sound.update({ throttle: S.power, turning: S.turning, V: a.diag.V, wheels: S.contacts.length ? Math.hypot(S.x[3], S.x[4]) : 0, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
+  desk?.update(shown); map.update(); hud.draw(shown); phone.show(shown);
+  // Only the stationary tower hears a fly-by. Relative velocity projected
+  // on the line of sight is positive as the aeroplane moves away.
+  const tower = S.cam === "tower" && !menu.on && !wreck.on;
+  const distance = tower ? camera.position.distanceTo(plane.position) : 0;
+  const radial = distance > 1 ? ((plane.position.x - camera.position.x) * vN[1] -
+    (plane.position.y - camera.position.y) * vN[2] - (plane.position.z - camera.position.z) * vN[0]) / distance : 0;
+  sound.update({ distance, radial, throttle: S.power, turning: S.turning, V: a.diag.V, wheels, dt: visualDt, rain, wet: rainfall, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
   if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round(S.clearance(kg) / 0.3048)} ft`],
     ["Power", S.running ? `${Math.round(input.throttle * 100)} %` : "Engine off"], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
 }
@@ -737,6 +793,8 @@ $("lineBack").onclick = () => slide(-1); $("lineOn").onclick = () => slide(1); $
 const toPlanes = () => { pages.scrollTo({ top: $("mPlane").offsetTop, behavior: still ? "auto" : "smooth" }); };
 $("toPlanes").onclick = e => { e.preventDefault(); toPlanes(); }; $("toTasks").onclick = e => { e.preventDefault(); pages.scrollTo({ top: $("mTask").offsetTop, behavior: still ? "auto" : "smooth" }); }; document.querySelectorAll("[data-planes]").forEach(b => { b.onclick = () => { openMenu(); toPlanes(); }; });
 if (design && !ready && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
+desk = installDesk({ S, AC, design, input, menu, plane, camera, scene, displayGround, fly, setCam, layout, weather, clock, rwyName, gear, flaps, switchEngine,
+  airbrake, freeFlight, pause, map, settings, setAssist, apGuidance, apSelFields, apButtons, apDisengage });
 phone.start(); layout();
 // a click leaves no focus on the board, so the space bar stays the wheel brake
 $("board").addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
@@ -745,13 +803,22 @@ if (challenge) { $("airport").value = AIRPORTS.findIndex(a => a.icao === challen
 const kept = challenge || design && !ready ? null : files.start.kept, keptAt = kept ? AIRPORTS.findIndex(a => a.icao === kept.place) : -1;             // chosen before this aircraft
 if (keptAt >= 0) {
   $("airport").value = keptAt; S.end = kept.end === 1 ? 1 : 0;
-  if (kept.air) weather(kept.air); else { AIR.forEach((id, i) => { if (Number.isFinite(kept.set?.[i])) $(id).value = kept.set[i]; }); S.off = null; pressed(airs, null); }
+  if (kept.air) weather(kept.air); else { AIR.forEach((id, i) => { if (Number.isFinite(kept.set?.[i])) $(id).value = kept.set[i]; }); S.off = null; pressed(airs, null); applyRain(); }
+}
+// Optional local preview link. Keep missions and custom design starts intact.
+const rainPreview = !challenge && (!design || ready) && new URLSearchParams(location.search).get("weather") === "rain";
+if (rainPreview) {
+  weather("0.9,9,0.3333,25,0.75");
+  // A subsequent aircraft selection or refresh should retain the pilot's settings.
+  const url = new URL(location.href); url.searchParams.delete("weather");
+  history.replaceState(history.state, "", url);
 }
 setAirport(+$("airport").value); if (challenge) clock(challenge.time); else if (keptAt >= 0 && Number.isFinite(kept.time)) { menu.own = true; clock(kept.time); }
 addEventListener("pagehide", () => {
   if (task || design && !ready) return;
   try { sessionStorage.setItem("sixdof-where", JSON.stringify({ place: S.place.icao, end: S.end, air: airs.find(b => b.getAttribute("aria-pressed") === "true")?.dataset.air ?? null, set: AIR.map(id => +$(id).value), time: menu.own ? +$("time").value : null })); } catch { /* private window */ }
 });
+if (rainPreview) { menu.own = true; clock(17.4); }
 setCam("chase");
 if (design && !ready) fly("runway"); else { openMenu(); if (location.hash === "#choose") pages.scrollTop = $("mPlane").offsetTop; }
 const designNote = ["Design not loaded", `Flying the Navion instead: ${designError}. Open the design in Wingwright and press Fly this design again`, 12, "#a35200"];

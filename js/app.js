@@ -954,15 +954,33 @@ import { createScene } from './scene3d.js?v=20261226n';
       runJobs(jobs, $('cp-prog'), (res) => {
         $('cp-run').disabled = false; $('cp-prog').textContent += ra.note + rb.note;
         const P = (i, j) => { const e = res[i * n + j]; return [outVal(ox, e), outVal(oy, e)]; };
-        const fmt = (v, f) => +v.toFixed(Math.max(0, -Math.floor(Math.log10(f.step || 0.01))));
-        const series = [], marks = [];
-        A.forEach((a, i) => { const pts = B.map((_, j) => P(i, j)); series.push({ pts, cls: 's-mod' }); const e = pts.filter((p) => p.every(Number.isFinite)).pop(); if (e) marks.push({ x: e[0], y: e[1], cls: 'm-none', label: `${fa.label.split(' (')[0]} ${fmt(a, fa)}`, anchor: 'start' }); });
-        B.forEach((b, j) => { const pts = A.map((_, i) => P(i, j)); series.push({ pts, cls: 's-base' }); const e = pts.filter((p) => p.every(Number.isFinite))[0]; if (e) marks.push({ x: e[0], y: e[1], cls: 'm-none', label: `${fb.label.split(' (')[0]} ${fmt(b, fb)}`, anchor: 'end' }); });
+        // Keep the precision of the actual levels, including intermediate half steps.
+        const labels = values => {
+          for (let digits = 0; digits <= 12; digits++) {
+            const shown = values.map(v => +v.toFixed(digits));
+            if (new Set(shown).size === values.length &&
+                shown.every((v, i) => Math.abs(v - values[i]) <= 8 * Number.EPSILON * Math.max(1, Math.abs(v)))) return shown;
+          }
+          return values;
+        };
+        const labelA = labels(A), labelB = labels(B);
+        const series = [], marks = [], missing = [];
+        const curve = (pts, cls, label, anchor) => {
+          series.push({ pts, cls });
+          const usable = pts.filter(p => p.every(Number.isFinite));
+          const point = anchor === 'start' ? usable.at(-1) : usable[0];
+          if (point) marks.push({ x: point[0], y: point[1], cls: 'm-none', label, anchor });
+          else missing.push(label);
+        };
+        A.forEach((_, i) => curve(B.map((_, j) => P(i, j)), 's-mod', `${fa.label.split(' (')[0]} ${labelA[i]}`, 'start'));
+        B.forEach((_, j) => curve(A.map((_, i) => P(i, j)), 's-base', `${fb.label.split(' (')[0]} ${labelB[j]}`, 'end'));
         const cx = outVal(ox, { r: lastRes, a: current }), cy = outVal(oy, { r: lastRes, a: current });
         if (Number.isFinite(cx) && Number.isFinite(cy)) marks.push({ x: cx, y: cy, cls: 'm-ink', label: 'current design', anchor: 'start' });
+        const all = series.slice(0,n).flatMap(sr => sr.pts).filter(p => p.every(Number.isFinite));
+        if (!all.length) { refuse($('cp-prog'), 'No valid points for these inputs and axes.', old); return; }
+        if (all.length < jobs.length) $('cp-prog').textContent += ` · ${all.length} of ${jobs.length} points plotted`;
+        if (missing.length) $('cp-prog').textContent += ' · no valid points for ' + missing.join(', ');
         $('cp-cap').innerHTML = C.html(`${outLabel(oy)} against ${outLabel(ox)}`);
-        const all = series.flatMap((sr) => sr.pts).filter((p) => p.every(Number.isFinite));
-        if (!all.length) { $('cp-prog').textContent += ' · no valid points'; return; }
         const xl = Math.min(...all.map((p) => p[0])), xh = Math.max(...all.map((p) => p[0])), yl = Math.min(...all.map((p) => p[1])), yh = Math.max(...all.map((p) => p[1]));
         const dx = (xh - xl) || 1, dy = (yh - yl) || 1;
         C.lineChart($('ch-carpet'), {

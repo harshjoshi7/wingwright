@@ -17,7 +17,13 @@ const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem(k));
 let netP = null;
 const net = () => netP || (netP = fetch(new URL('airfoil-net.bin', import.meta.url)).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(window.WWAirfoil.unpack).catch((e) => { netP = null; throw e; }));
 
-function toast(text) { const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 5200); }
+function toast(text) {
+  const t = $('toast');
+  clearTimeout(toast.h);
+  t.textContent = text;
+  t.classList.toggle('on', !!text);
+  if (text) toast.h = setTimeout(() => t.classList.remove('on'), 5200);
+}
 
 /** Runs the newest of a series of requests once per frame. */
 function perFrame() { let job = null, raf = 0; return (f) => { job = f; if (f && !raf) raf = requestAnimationFrame(() => { raf = 0; const j = job; job = null; if (j) j(); }); }; }

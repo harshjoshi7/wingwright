@@ -1,6 +1,7 @@
 // The CASA C-101EB as the simulator draws it: the aircraft and cockpit models of OpenC101 (AGPL-3.0, see aircraft/c101/).
 // Every control in those files has a clip that holds its travel. Nothing plays by itself: the simulator sets the time of each clip.
 import * as THREE from "three";
+import { finishCabin } from "./finish.js";
 import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 
 const DIR = "aircraft/c101/", D2R = Math.PI / 180, KT = 0.514444;
@@ -31,7 +32,7 @@ export function jetCabin(plane) {
   const group = new THREE.Group(), body = plane.children[0], front = plane.getObjectByName("PanelProxyFront"); body.add(group); let kit = null, asked = false, spool = 0.2;
   const fetchKit = () => {
     if (asked) return; asked = true;
-    load(DIR + "cockpit.glb").then(f => { kit = clips(f); f.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; glow(o.material); } }); group.add(f.scene); }, e => console.warn("cockpit", e));
+    load(DIR + "cockpit.glb").then(f => { kit = clips(f); f.scene.traverse(o => { if (o.isMesh) { o.frustumCulled = false; glow(o.material); } }); finishCabin(f.scene); group.add(f.scene); }, e => console.warn("cockpit", e));
   };
   setTimeout(fetchKit, 3000);
   return {

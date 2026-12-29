@@ -2,6 +2,7 @@
 // distant ground fades into exactly the sky behind it. Colours are keyed to the height of the sun; the sun's
 // position follows from date, latitude and local solar time.
 import * as THREE from "three";
+import { precipitationAt } from "./systems.js";
 
 const D2R = Math.PI / 180;
 
@@ -57,6 +58,12 @@ export function noiseTexture() {
 
 // Shared by every shader that shows distance. HAZE: optical depth per metre at sea level; the air thins with height.
 export const AIR = {
+  uRain: { value: 0 }, uWet: { value: 0 },
+  uCumulus: { value: null }, uCumulusReady: { value: 0 },
+  uPaving: { value: null }, uPavingReady: { value: 0 },
+  uRelief: { value: null }, uReliefReady: { value: 0 },
+  uVolume: { value: 0 }, uWinter: { value: 0 }, uBeam: { value: new THREE.Vector4() },
+  uCloudMap: { value: null }, uLayer: { value: new THREE.Vector3() },
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
   uSunCol: { value: new THREE.Color() }, uTint: { value: new THREE.Color() }, uDay: { value: 1 }, uHaze: { value: 1 / 42000 }, uTime: { value: 0 }, uCirrus: { value: 0.4 }, uNoise: { value: null },
   uEye: { value: new THREE.Vector3() }, uDetail: { value: null }, uShadeK: { value: 0 }, uShadeHalf: { value: new THREE.Vector3(1, 1, 1) },                         // where the pilot looks from, also while the sun looks (shade.js)
@@ -95,17 +102,69 @@ float lightAt(vec3 w, float off) {
 // exponentials over the height difference, it came out negative on an Android phone for everything below the camera, which
 // turned black. This form (exp of the middle height times sinh(u) / u as a series) has only positive factors.
 export const AIR_GLSL = `
-uniform vec3 uSun, uZen, uHor, uGlow, uSunCol, uTint; uniform float uDay, uHaze, uTime, uCirrus; uniform sampler2D uNoise;
+uniform vec3 uSun, uZen, uHor, uGlow, uSunCol, uTint; uniform float uDay, uHaze, uTime, uCirrus, uRain, uWet; uniform sampler2D uNoise;
+// Soft sunlight mask for the same moving cloud layer as the visible puffs.
+uniform sampler2D uCloudMap;
+uniform float uWinter, uVolume; uniform vec4 uBeam;
+uniform vec3 uLayer;
+float cloudLight(vec3 world) {
+  #ifdef DETAIL
+    float gap = uLayer.y - world.y;
+    vec2 uv = (world.xz - uLayer.xz + uSun.xz * gap / max(.12,uSun.y)) / 80000. + .5;
+    float shadow = texture2D(uCloudMap, uv).r * smoothstep(.0,350.,gap);
+    return 1. - .39 * shadow * smoothstep(.04,.24,uSun.y) * (1. - .75 * uRain);
+  #else
+    return 1.;
+  #endif
+}
 vec3 skyCol(vec3 d) {
   float h = max(d.y, 0.), m = max(dot(d, uSun), 0.);
   vec3 away = mix(uHor, uZen, .35 * (1. - uDay * .6)), c = mix(uZen, mix(away, uHor, .55 + .45 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5))), exp(-h * 5.5));
-  return c + uGlow * (.30 * pow(m, 6.) * exp(-h * 4.) + .22 * pow(m, 60.));
+  vec3 clearSky = c + uGlow * (.30 * pow(m, 6.) * exp(-h * 4.) + .22 * pow(m, 60.));
+  vec3 stratus = mix(uHor, vec3(.36,.415,.48) * (.017 + .98 * uDay), .36 + .59 * smoothstep(.0,.55,h));
+  // A low sun casts an elongated band of aureole light along the horizon.
+  float low = 1. - smoothstep(.02,.38,abs(uSun.y));
+  float spread = max(dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)), 0.);
+  clearSky += uGlow * (.16 * low * pow(spread, 10.) * exp(-h * 9.));
+  return mix(clearSky, stratus, uRain);
+}
+// Clip the ray against the cloud slab and the visible surface. Interpolate
+// vertical slices of the seamless noise field, integrating front to back.
+vec3 cloudBank(vec3 bg, vec3 ray, float farZ) {
+  if (uVolume < .5 || uCirrus <= .251 || farZ < .1) return bg;
+  vec3 origin = cameraPosition - uLayer;
+  float dy = abs(ray.y) < .0001 ? .0001 : ray.y;
+  vec2 hit = (vec2(-425.,730.) - origin.y) / dy;
+  float a = max(0., min(hit.x,hit.y)), b = min(min(farZ,14500.), max(hit.x,hit.y));
+  if (b <= a) return bg;
+  float stepZ = (b - a) / 16., trans = 1.;
+  vec3 scatter = vec3(0.);
+  float forward = pow(max(dot(ray,uSun),0.),6.);
+  vec3 light = mix(uHor,vec3(.93,.96,1.),.66) * (.08 + .92*uDay) * (1. - .51*uRain);
+  for (int i=0;i<16;i++) {
+    float z = a + (float(i) + .5) * stepZ;
+    vec3 p = origin + ray * z;
+    float y = (p.y+425.)/1155., h = y*2.4;
+    vec2 uv = p.xz/30700. + vec2(.071,.083)*floor(h);
+    float f = fract(h);
+    float noise = mix(textureLod(uNoise,uv,0.).r,textureLod(uNoise,uv+vec2(.071,.083),0.).r,f*f*(3.-2.*f));
+    float puff = textureLod(uNoise,p.xz/7200. + p.y*.00012,0.).g;
+    float shape = smoothstep(.0,.21,y)*(1.-smoothstep(.48,1.,y));
+    float rho = smoothstep(.84-.40*uCirrus,1.-.38*uCirrus,noise*.79+puff*.21)*shape;
+    float opacity = 1.-exp(-.005*stepZ*rho*(1.-smoothstep(8200.,14500.,z)));
+    vec3 col = light*(.52+.55*y+.27*(1.-rho)) + uSunCol*(.36*forward*uDay*(1.-rho));
+    scatter += trans*opacity*col;
+    trans *= 1.-opacity;
+    if (trans < .02) break;
+  }
+  return bg*trans + scatter;
 }
 vec3 inAir(vec3 c, vec3 v) {
   float d = length(v), y0 = max(cameraPosition.y, 0.), y1 = max(y0 + v.y, 0.), u = (y1 - y0) / 4400., q = u * u;
   float thin = exp(-(y0 + y1) / 4400.) * (1. + q / 6. * (1. + q / 20. * (1. + q / 42.)));
   vec3 dir = v / max(d, 1e-3); dir.y = max(dir.y, 0.) + .012;
-  return mix(c, skyCol(normalize(dir)), clamp(1. - exp(-d * uHaze * thin), 0., 1.));
+  vec3 air = mix(c, skyCol(normalize(dir)), clamp(1. - exp(-d * (uHaze * thin + .00037 * uRain * uRain)), 0., 1.));
+  return cloudBank(air, v/max(.001,d), d);
 }`;
 // Give a built-in material this air instead of three.js' own fog (the material keeps fog: false).
 export function inAir(mat, patch) {
@@ -126,7 +185,8 @@ const LIGHT_GLSL = `vec3 spot = vec3(0.); vec3 lit(vec3 c, vec3 n) {            
   #ifdef SHADE
     if (s > 0.) s *= lightAt(cameraPosition + vAir + spot, .1);
   #endif
-  return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay);
+  s *= cloudLight(cameraPosition + vAir);
+  return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay * (1. - .86 * uRain));
 }`;
 export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE.ShaderMaterial({ defines: LOOK.defines, uniforms: { ...AIR, ...uniforms }, toneMapped: false, ...more,
   vertexShader: `#include <common>
@@ -169,10 +229,31 @@ export class SkySystem {
             vec2 q = d.xz / (d.y + .12); float a = texture2D(uNoise, q * vec2(.05, .17) + uTime * 2e-5).r, b = texture2D(uNoise, q * vec2(.21, .55) + a * .15).g;
             float ci = smoothstep(.95 - .5 * uCirrus, 1.35 - .35 * uCirrus, a + b * .55) * smoothstep(.02, .22, d.y) * .55;
             c = mix(c, mix(uHor, uSunCol, .55) * (.25 + .85 * uDay), ci);
-            vec3 g = floor(d * 220.); c += step(.9985, hash(g)) * (1. - uDay) * (1. - ci) * smoothstep(.02, .3, d.y) * .7 * hash(g + 3.);
+            // A stereographic sky grid keeps the star cores round. Widen small
+            // points to a pixel footprint and dim them through haze and twilight.
+            if (uDay < .43) {
+              float scale = 104. / (1. + d.y);
+              vec2 p = d.xz * scale;
+              vec3 cell = vec3(floor(p), 1.);
+              float brightness = hash(cell);
+              float radius = clamp(scale * max(.00074, length(dFdy(d)) * .82), .025, .26);
+              if (brightness > .974) {
+                vec2 offset = .3 + .4 * vec2(hash(cell + 2.), hash(cell + 3.));
+                float r = length(fract(p) - offset) / radius;
+                float light = exp(-2. * r * r) * (.07 + .66 * smoothstep(.974, 1., brightness));
+                light *= (1. - smoothstep(.02, .43, uDay)) * (1. - ci) * smoothstep(.03, .32, d.y);
+                c += vec3(.95, .97, 1.) * light * (1. - uRain);
+              }
+            }
           }
-          c += uSunCol * smoothstep(.99997, .999985, m) * 3. * step(-.01, d.y);
-          gl_FragColor = vec4(c, 1.);
+          if (uRain > .0 && d.y > .0) {
+            vec2 uv = d.xz / (d.y + .14) * .13 + uTime * vec2(.0004, -.00019);
+            float folds = texture2D(uNoise, uv).r + .36 * texture2D(uNoise, 3.2 * uv).g;
+            vec3 grey = mix(vec3(.14,.18,.23), vec3(.51,.58,.66), smoothstep(.16,1.18,folds));
+            c = mix(c, grey * (.018 + .94 * uDay), smoothstep(0., .27, d.y) * uRain);
+          }
+          c += uSunCol * smoothstep(.99997, .999985, m) * 3. * step(-.01, d.y) * (1. - smoothstep(.0,.55,uRain));
+          gl_FragColor = vec4(cloudBank(c,d,14500.), 1.);
           #include <colorspace_fragment>
         }` }));
     this.dome.frustumCulled = false; this.dome.renderOrder = -1e6; scene.add(this.dome);
@@ -182,6 +263,20 @@ export class SkySystem {
     this.hemi = new THREE.HemisphereLight(0xbcd4ff, 0x6b5a45, 0.9); scene.add(this.hemi);
     this.dir = new THREE.Vector3(); this.terrainTint = AIR.uTint.value;
     this.buildClouds();
+    // One reusable coverage map. Rebuild only when the cloud field changes.
+    const map = document.createElement("canvas");
+    map.width = map.height = 512;
+    this.mask = map.getContext("2d");
+    const texture = AIR.uCloudMap.value = new THREE.CanvasTexture(map);
+    texture.flipY = false;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    const stamp = this.stamp = document.createElement("canvas");
+    stamp.width = stamp.height = 32;
+    const ctx = stamp.getContext("2d"), soft = ctx.createRadialGradient(16,16,0,16,16,16);
+    soft.addColorStop(0, "rgba(255,255,255,.42)");
+    soft.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = soft;
+    ctx.fillRect(0, 0, 32, 32);
   }
   set(latDeg, dayOfYear, solarHour) {
     const { el, az } = sunPosition(latDeg, dayOfYear, solarHour), deg = el / D2R;
@@ -195,7 +290,19 @@ export class SkySystem {
     this.hemi.color.copy(AIR.uZen.value).lerp(AIR.uHor.value, 0.15 + 0.45 * day).lerp(MOON, 0.3 * (1 - day));        // at dusk mostly the blue from overhead, at night a little moonlight
     this.renderer.toneMappingExposure = 0.62 + 0.2 * day;
     this.night = 1 - day; this.elevationDeg = deg;
+    this.clearSun = this.sun.intensity;
+    this.clearHemi = this.hemi.intensity;
+    this.rainAt(AIR.uWet.value, 0);
     return this;
+  }
+  // A local rain layer thins out above the cloud base. The runway stays wet
+  // when the camera climbs through the layer. Strength is a visual setting.
+  rainAt(strength, height) {
+    AIR.uWet.value = strength;
+    const amount = AIR.uRain.value = precipitationAt(strength, height);
+    this.sun.intensity = this.clearSun * (1 - .86 * amount);
+    this.hemi.intensity = this.clearHemi * (1 + .12 * amount);
+    return amount;
   }
   /** What paint and glass reflect: this sky, with grey-green ground below it. Made anew for each time of day. */
   reflections() {
@@ -219,24 +326,61 @@ export class SkySystem {
         #include <common>
         #include <logdepthbuf_pars_vertex>
         void main() {
-          vec4 mv = viewMatrix * vec4(puff.xyz, 1.); float c = cos(look.w), s = sin(look.w); vQ = position.xy; vO = look.xy; vH = look.z; vS = look.w;
-          vNear = smoothstep(.35, 1.4, length(mv.xyz) / puff.w); mv.xy += position.xy * puff.w; vAir = mv.xyz * mat3(viewMatrix);
-          vR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          vec3 centre = puff.xyz;
+          centre.xz = mod(centre.xz + modelMatrix[3].xz + 40000., 80000.) - 40000.;
+          // Orient each cloud toward the viewer with its base parallel to
+          // the local horizon, even when the cockpit rolls into a turn.
+          vec3 eye = cameraPosition - centre;
+          if (dot(eye.xz, eye.xz) < .001) eye.x = .04;
+          vR = normalize(vec3(eye.z, 0., -eye.x));
+          vU = normalize(cross(eye, vR));
+          vNear = smoothstep(.35, 1.4, length(eye) / puff.w);
+          vQ = position.xy; vO = look.xy; vH = look.z; vS = look.w;
+          vAir = (1.58 * vQ.x * vR + 1.32 * vQ.y * vU) * puff.w - eye;
+          vec4 mv = vec4(mat3(viewMatrix) * vAir, 1.);
           gl_Position = projectionMatrix * mv;
           #include <logdepthbuf_vertex>
         }`,
-      fragmentShader: `varying vec2 vQ, vO; varying vec3 vAir, vR, vU; varying float vH, vNear, vS; ${AIR_GLSL}
+      fragmentShader: `uniform sampler2D uCumulus; uniform float uCumulusReady;
+        varying vec2 vQ, vO; varying vec3 vAir, vR, vU; varying float vH, vNear, vS; ${AIR_GLSL}
         #include <common>
         #include <logdepthbuf_pars_fragment>
         void main() {
           #include <logdepthbuf_fragment>
-          float r = length(vQ), n = texture2D(uNoise, vQ * .17 + vO).r, n2 = texture2D(uNoise, vQ * .42 + vO.yx).g, k = n * .75 + n2 * .35;
-          float a = smoothstep(.05, .55, (1. - r) + (k - .62) * .95) * vNear; if (a < .01) discard;
-          vec3 fwd = normalize(cross(vR, vU)), nrm = normalize(vR * (vQ.x + (n2 - .5) * .9) + vU * (vQ.y + (n - .5) * .9) + fwd * sqrt(max(0., 1.05 - r * r)));
-          float lit = .5 + .5 * dot(nrm, uSun), up = clamp(vH + vQ.y * .22, 0., 1.);
-          vec3 shade = mix(uZen, uHor, .62) * (.42 + .4 * uDay), c = mix(shade, uSunCol * (.1 + .93 * uDay), smoothstep(.12, .95, lit * .62 + up * .5));
-          c += uGlow * pow(max(dot(normalize(vAir), uSun), 0.), 12.) * .35 * (1. - a * .6);
-          gl_FragColor = vec4(inAir(c, vAir), a * .93);
+          // Four integrated volumes. R is optical opacity, G incident top
+          // light and B the difference in lighting from either side. Rotate
+          // the lighting response with the sun rather than painting it on.
+          if (uCumulusReady > .5) {
+            float flip = vS < 3.14159 ? -1. : 1.;
+            vec2 q = vQ * vec2(flip, 1.);
+            q.y += .075 * sin(vS * 3.) * q.x;
+            vec2 cell = step(vec2(.5), vO);
+            vec2 uv = .5 * (cell + clamp(q * .5 + .5, .015, .985));
+            vec3 density = texture2D(uCumulus, uv).rgb;
+            float edge = max(abs(q.x), abs(q.y));
+            float opacity = density.r * vNear * (1. - smoothstep(.90, .998, edge));
+            if (opacity < .012) discard;
+            float top = density.g / max(density.r,.035);
+            float side = (2. * density.b - density.r) / max(density.r,.035);
+            float sun = clamp(.42 + .57 * top - .42 * flip * side * dot(vR,uSun) +
+                              .12 * vQ.y + .17 * (vH - .5), 0., 1.);
+            float rim = pow(max(0.,dot(normalize(vAir),uSun)), 10.) * (1. - density.r);
+            vec3 shade = mix(uZen,uHor,.61) * (.2 + .34 * uDay);
+            vec3 col = mix(shade, uSunCol * (.038 + .98 * uDay), smoothstep(.2,.95,sun));
+            col += uGlow * rim * (.09 + .33 * uDay);
+            col = mix(col, col * vec3(.42,.49,.57), uRain);
+            gl_FragColor = vec4(inAir(col,vAir), opacity * (.91 - .43 * uRain));
+          } else {
+            float r = length(vQ), n = texture2D(uNoise, vQ * .17 + vO).r, n2 = texture2D(uNoise, vQ * .42 + vO.yx).g, k = n * .75 + n2 * .35;
+            float a = smoothstep(.05, .55, (1. - r) + (k - .62) * .95) * vNear; if (a < .01) discard;
+            vec3 fwd = normalize(cross(vR, vU)), nrm = normalize(vR * (vQ.x + (n2 - .5) * .9) + vU * (vQ.y + (n - .5) * .9) + fwd * sqrt(max(0., 1.05 - r * r)));
+            float lit = .5 + .5 * dot(nrm, uSun), up = clamp(vH + vQ.y * .22, 0., 1.);
+            vec3 shade = mix(uZen, uHor, .62) * (.42 + .4 * uDay), c = mix(shade, uSunCol * (.1 + .93 * uDay), smoothstep(.12, .95, lit * .62 + up * .5));
+            c += uGlow * pow(max(dot(normalize(vAir), uSun), 0.), 12.) * .35 * (1. - a * .6);
+            // Suppress sunlit cotton-white cumulus when seen below a rain deck.
+            c = mix(c, c * vec3(.34,.41,.48), uRain);
+            gl_FragColor = vec4(inAir(c, vAir), a * (.93 - .78 * uRain));
+          }
           #include <colorspace_fragment>
         }` });
     this.clouds = new THREE.Mesh(g, mat); this.clouds.frustumCulled = false; this.clouds.renderOrder = 50; this.scene.add(this.clouds); this.list = []; this.sortAt = new THREE.Vector3(1e9, 0, 0);
@@ -246,20 +390,39 @@ export class SkySystem {
     let s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647), out = [];
     const clouds = Math.round(coverage * 330); AIR.uCirrus.value = 0.25 + 0.6 * coverage; AIR.uHaze.value = 1 / (46000 - 18000 * coverage);
     for (let i = 0; i < clouds && out.length < PUFFS - 30; i++) {
-      const r = 38000 * Math.sqrt(0.004 + 0.996 * rnd()), a = rnd() * 2 * Math.PI, x = r * Math.cos(a), z = r * Math.sin(a), w = (260 + 900 * rnd() ** 2) * (0.75 + 0.5 * coverage), h = w * (0.35 + 0.5 * rnd()), n = 8 + Math.round(w / 90), turn = rnd() * Math.PI;
+      const r = 2600 + 35400 * rnd() ** .85, a = rnd() * 2 * Math.PI, x = r * Math.cos(a), z = r * Math.sin(a), w = (260 + 900 * rnd() ** 2) * (0.75 + 0.5 * coverage), h = w * (0.35 + 0.5 * rnd()), n = 8 + Math.round(w / 90), turn = rnd() * Math.PI;
       for (let k = 0; k < n && out.length < PUFFS; k++) {
         const u = (rnd() + rnd() - 1), v = (rnd() + rnd() - 1) * 0.6, up = rnd() ** 1.4 * (1 - 0.75 * Math.hypot(u, v)), size = w * (0.24 + 0.2 * rnd()) * (1 - 0.35 * up);
         out.push([x + w * (u * Math.cos(turn) - v * Math.sin(turn)), baseH + size * 0.55 + up * h, z + w * (u * Math.sin(turn) + v * Math.cos(turn)), size, rnd(), rnd(), up, rnd() * 6.283]);
       }
     }
     this.list = out; this.sortAt.set(1e9, 0, 0);
+    this.mask.fillStyle = "black";
+    this.mask.fillRect(0,0,512,512);
+    const scale = 512 / 80000;
+    for (const [x, ,z, size] of out) {
+      const r = scale * size * 1.62;
+      this.mask.drawImage(this.stamp, 256 + scale * x - r, 256 + scale * z - r, r * 2, r * 2);
+    }
+    AIR.uCloudMap.value.needsUpdate = true;
+    if (AIR.uLayer.value.y !== baseH + 320) AIR.uLayer.value.set(0, baseH + 320, 0);
+    this.relativeEye ??= new THREE.Vector3();
   }
   // each frame: time for water and cirrus; the clouds are sorted again when the camera has moved
-  update(dt, camera) {
-    AIR.uTime.value += dt; const p = camera.position; AIR.uEye.value.copy(p);
+  update(dt, camera, wind) {
+    AIR.uTime.value += dt;
+    AIR.uEye.value.copy(camera.position);
+    // Carry the layer east/south in the local scene, independent of camera.
+    const layer = AIR.uLayer.value;
+    if (wind) {
+      layer.x = (layer.x + dt * wind[1] + 120000) % 80000 - 40000;
+      layer.z = (layer.z - dt * wind[0] + 120000) % 80000 - 40000;
+    }
+    this.clouds.position.set(layer.x, 0, layer.z);
     if (!this.list.length) { this.clouds.geometry.instanceCount = 0; return; }
+    const p = this.relativeEye.copy(camera.position).sub(this.clouds.position);
     if (p.distanceToSquared(this.sortAt) < 60 * 60) return;
-    this.sortAt.copy(p); const L = this.list; for (const c of L) c.d = (c[0] - p.x) ** 2 + (c[1] - p.y) ** 2 + (c[2] - p.z) ** 2;
+    this.sortAt.copy(p); const L = this.list; for (const c of L) c.d = ((c[0] - p.x + 120000) % 80000 - 40000) ** 2 + (c[1] - p.y) ** 2 + ((c[2] - p.z + 120000) % 80000 - 40000) ** 2;
     L.sort((a, b) => b.d - a.d);
     L.forEach((c, i) => { this.puffs.array.set([c[0], c[1], c[2], c[3]], 4 * i); this.looks.array.set([c[4], c[5], c[6], c[7]], 4 * i); });
     this.puffs.needsUpdate = this.looks.needsUpdate = true; this.clouds.geometry.instanceCount = L.length;

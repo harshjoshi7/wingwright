@@ -29,7 +29,7 @@ function decode(bytes, at, n, step) {
 }
 
 export const GROUND_GLSL = `
-uniform sampler2D uField, uNear, uMid, uFar, uCover, uTown;
+uniform sampler2D uField, uNear, uMid, uFar, uCover, uTown, uBuilt;
 vec3 groundPicture(vec2 p) {
   float m = max(abs(p.x), abs(p.y)); vec3 f = texture2D(uField, p / ${2 * FIELD}. + .5).rgb, a = texture2D(uNear, p / ${2 * NEAR}. + .5).rgb, b = texture2D(uMid, p / ${2 * MID}. + .5).rgb, c = texture2D(uFar, p / ${2 * FAR}. + .5).rgb;
   return mix(f, mix(a, mix(b, c, smoothstep(18000., 20400., m)), smoothstep(5400., 6100., m)), smoothstep(1800., 2040., m));
@@ -41,7 +41,7 @@ export class Terrain {
     this.group = new THREE.Group(); scene.add(this.group); this.tiles = new Map(); this.frameNo = 0; this.disposed = false;
     this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0, waiting: new Map(), come: [] };
     const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
-    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none } }; this.blank = [grey, none];
+    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none];
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
     const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
@@ -65,6 +65,34 @@ export class Terrain {
     for (const k of ["Field", "Near", "Mid"]) await put(`u${k}`, `${k.toLowerCase()}.avif`, true);
     files.forget(this.dir);
   }
+  // Rasterise the existing footprints once for this airport. Mip levels
+  // give a soft contact shadow and the neighbourhood's building density.
+  footprints(items) {
+    const size = this.small ? 1024 : 2048, half = size / 2;
+    const ctx = new OffscreenCanvas(size, size).getContext("2d");
+    ctx.setTransform(half / NEAR, 0, 0, -half / NEAR, half, half);
+    ctx.fillStyle = "#fff";
+    for (const o of items) {
+      if (o.what !== "building" || Math.max(Math.abs(o.E), Math.abs(o.N)) > NEAR + 100) continue;
+      ctx.beginPath();
+      if (o.pts) {
+        for (const [E, N] of o.pts) ctx.lineTo(E, N);
+      } else {
+        const { E, N, c, s, a, b } = o;
+        ctx.moveTo(E + c*a - s*b, N + s*a + c*b);
+        ctx.lineTo(E - c*a - s*b, N - s*a + c*b);
+        ctx.lineTo(E - c*a + s*b, N - s*a - c*b);
+        ctx.lineTo(E + c*a + s*b, N + s*a - c*b);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+    const rgba = ctx.getImageData(0, 0, size, size).data;
+    const mask = new Uint8Array(size * size);
+    for (let i = 0; i < mask.length; i++) mask[i] = rgba[4*i + 3];
+    const t = new THREE.DataTexture(mask, size, size, THREE.RedFormat);
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true; this.uniforms.uBuilt.value = t;
+  }
   /** Is this point water? Read from the land-cover picture, one pixel at a time. */
   water(N, E) {
     const img = this.uniforms.uCover.value.image, m = Math.max(Math.abs(N), Math.abs(E)), [half, k] = m < NEAR ? [NEAR, 1] : m < MID ? [MID, 2] : [FAR, 0]; if (!(img.width > 1) || m >= FAR) return false;
@@ -84,7 +112,7 @@ export class Terrain {
     const m = inAir(new THREE.MeshBasicMaterial({ map }), sh => {
       Object.assign(sh.uniforms, this.uniforms, { uPart: { value: new THREE.Vector3(...part) } });
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail;${GROUND_GLSL}
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail, uRelief; uniform float uReliefReady;${GROUND_GLSL}
         vec2 slope(vec2 p, vec2 dx, vec2 dy) { float a = textureGrad(uNoise, p, dx, dy).g; return vec2(a - textureGrad(uNoise, p + vec2(.006, 0.), dx, dy).g, a - textureGrad(uNoise, p + vec2(0., .006), dx, dy).g); }`)
         .replace("#include <map_fragment>", `
         float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
@@ -105,20 +133,83 @@ export class Terrain {
             g *= max(.15, 1. + (near * 1.5 * (1. - smoothstep(15., 90., dist)) + wide * .9 * (1. - smoothstep(60., 260., dist))) * dot(what, vec3(1., .9, .55)));
           }
         #endif
-        vec3 n = normalize(vN); g *= mix(1., clamp((.45 + max(dot(n, uSun), 0.)) / (.45 + max(uSun.y, 0.)), .35, 1.6), .75 * uDay);
-        g *= uTint;
+        vec3 n = normalize(vN);
+        vec3 pick = far < ${NEAR}. ? vec3(0., 1., 0.) : far < ${MID}. ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+        float across = 2. * dot(pick, vec3(${FAR}., ${NEAR}., ${MID}.));
+        float wet = smoothstep(.35, .65, dot(textureGrad(uCover, p / across + .5, px / across, py / across).rgb, pick));
+        // Narrow bands of rock follow elevation. Layer two rotated scales of
+        // tree crowns over green slopes. None of this changes the height grid.
+        if (uReliefReady > .5) {
+          float green = smoothstep(.018,.21,(g.g - max(g.r,g.b)) / (.013 + g.g));
+          float steep = smoothstep(.026,.21,1. - n.y);
+          float land = (1. - wet) * (1. - smoothstep(9000., 26000.,dist));
+          float cliff = steep * (1. - green * .73);
+          float grove = green * (.18 + .82 * max(steep,1. - smoothstep(.048,.145,g.g)));
+          float turf = green * (1. - steep) * (1. - smoothstep(100.,1550.,dist));
+          vec2 line = p + vW.y * vec2(.37, -.81);
+          vec2 turn = mat2(.8, .6, -.6, .8) * p;
+          vec3 broad = texture2D(uRelief, line / 1660.).rgb - .5;
+          vec3 medium = texture2D(uRelief, turn / 472.).rgb - .5;
+          vec3 fine = texture2D(uRelief, p / 113.).rgb - .5;
+          float stone = .73 * broad.r + .68 * medium.r + .51 * fine.r;
+          float leaf = .32 * broad.g + .86 * medium.g + .50 * fine.g;
+          float straw = medium.b * .52 + fine.b * .85;
+          #ifdef DETAIL
+            straw += (texture2D(uRelief, turn / 14.8).b - .5) * (1. - smoothstep(45.,240.,dist));
+          #endif
+          // Screen-space gradient of a height field on the sloped terrain.
+          // The cross products map it back into the tangent plane in metres.
+          float height = (6.2 * stone * cliff + 2.4 * leaf * grove + .155 * straw * turf);
+          vec3 a = dFdx(vW), b = dFdy(vW), u = cross(b,n), v = cross(n,a);
+          float det = dot(a,u);
+          vec3 tilt = sign(det) * (dFdx(height) * u + dFdy(height) * v) / max(abs(det), .0001);
+          float amount = land * min(1., .39 / max(length(tilt), .001));
+          n = normalize(n - amount * tilt);
+          vec3 grass = vec3(.042,.052,.017) * turf + vec3(.008,.009,.006) * grove;
+          g = mix(g, (g + grass) * vec3(.96,.81,.78), land * green * .69);
+          g = mix(g, g * vec3(.79,.87,.98), land * cliff * .70);
+          float contrast = cliff * stone * 1.32 + grove * leaf * 1.45 + turf * straw * .92;
+          g *= clamp(1. + land * contrast, .36, 1.66);
+        }
+        g *= mix(1., clamp((.42 + max(dot(n, uSun), 0.)) / (.42 + max(uSun.y, 0.)), .3, 1.67), .88 * uDay);
+        // Skylight in the shade, strongest on the faces turned away from the sun.
+        g *= mix(vec3(1.), vec3(.75,.85,1.03), (1. - wet) * uDay * smoothstep(.0,.45,uSun.y - dot(n,uSun)));
+        #ifdef DETAIL
+          if (far < ${NEAR}. && dist < 5200.) {
+            vec2 at = p / ${2 * NEAR}. + .5;
+            float town = textureLod(uBuilt, at, 3.).r;
+            float edge = textureLod(uBuilt, at, 0.).r;
+            float base = textureLod(uBuilt, at, 1.).r;
+            float paved = smoothstep(.055,.33,town) * (1. - smoothstep(.015,.048,g.g - g.r));
+            float shadow = min(.56, .56 * edge + .51 * base);
+            float weight = (1. - wet) * (1. - smoothstep(3000.,5200.,dist)) * (1. - smoothstep(5700.,6144.,far));
+            // Do not replace fine aerial imagery where it is available.
+            #ifndef USE_MAP
+              vec3 paving = vec3(.136,.14,.143) * (.77 + .45*textureGrad(uDetail, p/12.,px/12.,py/12.).b);
+              paving *= 1. + .24 * (textureGrad(uNoise,p/110.,px/110.,py/110.).g - .5);
+              g = mix(g, paving, weight * paved * .73);
+            #endif
+            g *= 1. - shadow * weight;
+          }
+        #endif
+        // A passing field of clouds softens the direct light. Rain cools
+        // the ground and suppresses the sun glint on open water.
+        if (uWinter > .5 && wet < .99) {
+          float bank = texture2D(uNoise,p/3200.).r;
+          float snow = smoothstep(.19,.69,bank*.72 + (vW.y-uLayer.y+1720.)*.00055 + .26) * smoothstep(.22,.77,n.y);
+          g = mix(g, vec3(.72,.81,.89)*(.7+.36*bank), snow*(1.-wet)*.94);
+        }
+        g *= uTint * cloudLight(vW) * mix(vec3(1.),vec3(.58,.68,.76),uRain);
         #ifdef SHADE
           if (dist < 2200.) g *= mix(vec3(.32, .37, .49), vec3(1.), mix(1., lightAt(cameraPosition + vAir, 0.), uDay));                    // in the shade the light of the blue sky is left
         #endif
-        vec3 pick = far < ${NEAR}. ? vec3(0., 1., 0.) : far < ${MID}. ? vec3(0., 0., 1.) : vec3(1., 0., 0.); float across = 2. * dot(pick, vec3(${FAR}., ${NEAR}., ${MID}.));
-        float wet = smoothstep(.35, .65, dot(textureGrad(uCover, p / across + .5, px / across, py / across).rgb, pick));
         if (wet > .01) {
           float calm = smoothstep(100., 4000., dist); vec3 v = vAir / dist;
           vec2 s = slope(p / 61. + uTime * .012, px / 61., py / 61.) + slope(p.yx / 190. - uTime * .006, px.yx / 190., py.yx / 190.) * 1.4 + slope(p / 1700. + uTime * .001, px / 1700., py / 1700.) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
           vec3 r = reflect(v, wn); r.y = abs(r.y); float f = .03 + .9 * pow(max(1. - max(dot(-v, wn), 0.), 0.), 5.);
           vec3 sea = textureLod(uMid, p / ${2 * MID}. + .5, 4.).rgb * uTint; float open = smoothstep(.9, .99, textureLod(uCover, p / ${2 * MID}. + .5, 4.).b) * step(far, ${MID}.);
           g = mix(g, sea, open * smoothstep(.01, .05, length(g - sea)));                      // no photographed ships and wakes on open water
-          vec3 w = mix(g * .82, skyCol(normalize(r)) * mix(.8, 1., calm), f); w += uSunCol * uDay * pow(max(dot(normalize(r), uSun), 0.), mix(420., 60., calm)) * mix(2.2, .35, calm);
+          vec3 w = mix(g * .82, skyCol(normalize(r)) * mix(.8, 1., calm), f); w += uSunCol * uDay * (1. - .95 * uRain) * pow(max(dot(normalize(r), uSun), 0.), mix(420., 60., calm)) * mix(2.2, .35, calm);
           g = mix(g, w, wet);
         }
         if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
