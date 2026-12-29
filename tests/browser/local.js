@@ -1,5 +1,5 @@
 /*
- * What desk.js and rain.js share: a small server for the files of this repository on a free port, and a browser that leaves out
+ * What desk.js, rain.js and paint.js share: a small server for the files of this repository on a free port, and a browser that leaves out
  * the drawing itself. The tests read what the simulator does; without a graphics card the drawing takes most of the time.
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
@@ -18,6 +18,7 @@ exports.local = async () => {
   await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   return {
+    browser,
     base: `http://127.0.0.1:${server.address().port}/fly/`,
     async page(options) {
       const p = await browser.newPage(options);

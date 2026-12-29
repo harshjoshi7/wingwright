@@ -31,6 +31,8 @@ export class Graphics {
     let reversed = false; if (!phone) { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
     this.renderer = new THREE.WebGLRenderer({ antialias: phone, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
     const gl = this.gl = this.renderer.getContext(); if (reversed) { const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1); LOOK.defines.REVERSED = 1; }      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
+    // It also forgets to turn round the offset that lifts windows and stripes off the skin, and pushed them under it: every design was plain white. The hangar's newer three.js does this itself.
+    if (reversed) { const offset = gl.polygonOffset.bind(gl); gl.polygonOffset = (factor, units) => offset(-factor, -units); }
     this.reversed = reversed; this.bright = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
     this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
