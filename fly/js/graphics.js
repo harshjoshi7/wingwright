@@ -19,14 +19,14 @@ const PHONE = {
   high: { ratio: [1, 2], photoZ: 18, photos: 400, detail: true, reach: 0.7 }, ultra: { ratio: [1.5, 3], photoZ: 19, photos: 400, detail: true, reach: 1 },
 };
 export const NAMES = Object.keys(LEVELS);
-const KEY = "sixdof-graphics", ROOM = 11.5, FULL = 14;              // work for the graphics card per picture [ms]: below ROOM there is some to spare, above FULL it is too much for 60 a second
+const KEY = "sixdof-graphics", ROOM = 9.5, FULL = 11.5;             // work for the graphics card per picture [ms], in the heavier pictures: below ROOM there is some to spare, above FULL some pictures come late at 60 a second, because the browser needs its share for the page
 
 const pass = (fragment, uniforms) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: "varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }", fragmentShader: `varying vec2 vUv; ${fragment}` });
 
 export class Graphics {
   constructor(phone) {
     this.phone = phone; let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* starts afresh */ }
-    this.auto = !NAMES.includes(kept.pick); this.level = this.auto ? NAMES.includes(kept.level) && kept.level !== "ultra" ? kept.level : phone ? "medium" : "high" : kept.pick; if (phone && this.auto && this.level === "high") this.level = "medium";
+    this.auto = !NAMES.includes(kept.pick); this.level = this.auto ? NAMES.includes(kept.level) && kept.level !== "ultra" ? kept.level : phone ? "medium" : "high" : kept.pick; if (phone && this.auto && this.level === "high") this.level = "medium"; const last = kept.level === this.level && kept.ratio > 0 ? kept.ratio : phone ? Infinity : 1.25;       // it starts as sharp as the last flight ended, not with a struggle
     // Distances stored from far to near need no correction in every pixel, so the card can skip what is hidden. Where that is missing: the way it was.
     let reversed = false; if (!phone) { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
     this.renderer = new THREE.WebGLRenderer({ antialias: phone, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
@@ -35,7 +35,7 @@ export class Graphics {
     if (reversed) { const offset = gl.polygonOffset.bind(gl); gl.polygonOffset = (factor, units) => offset(-factor, -units); }
     this.reversed = reversed; this.bright = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
-    this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
+    this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set(Math.max(this.low, Math.min(this.top, last)));
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
     if (!phone) this.passes();
   }
@@ -66,7 +66,7 @@ export class Graphics {
   get low() { return Math.min(this.top, this.L.ratio[0]); }
   /** The person's choice: a level, or null for automatic. */
   choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.set(); this.keep(); }
-  keep() { try { localStorage.setItem(KEY, JSON.stringify({ pick: this.auto ? "auto" : this.level, level: this.level })); } catch { /* not kept */ } }
+  keep() { try { localStorage.setItem(KEY, JSON.stringify({ pick: this.auto ? "auto" : this.level, level: this.level, ratio: +this.ratio.toFixed(2) })); } catch { /* not kept */ } }
   set(ratio = this.top) {
     const { photoZ, fine, photos, aniso, reach } = this.L; Object.assign(this.quality, { photoZ, fine, photos, aniso, reach }); this.shade.resize(this.L.shade); this.ratio = ratio; this.spent.sum = this.spent.n = this.spent.slow = 0; this.took.length = 0;
     this.defines(); this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size(); this.changed?.();
@@ -194,17 +194,17 @@ export class Graphics {
   /** since: time since the last picture [s]; idle: nothing to be learned from it (loading, out of sight). Sharpness first, then the level if that is automatic. */
   tune(since, idle) {
     const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; return; }
-    s.sum += since; if (++s.n < 8 || s.sum < 1.5) return; const each = s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[this.took.length >> 1] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
-    const { low, top } = this, slow = each > 1 / 52 && (work === null || work > ROOM) || work > FULL && each > 1 / 58;                  // a slow page with an idle graphics card gains nothing from a blurred picture
+    s.sum += since; if (++s.n < 8 || s.sum < 1.5) return; const each = s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[Math.floor(this.took.length * 0.8)] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
+    const { low, top } = this, slow = each > 1 / 55 && (work === null || work > ROOM * 0.65) || work > FULL && (this.auto || each > 1 / 58);                  // late pictures count even when this page alone would fit: a screen recorder or a second window takes its share too. A slow page with an idle graphics card gains nothing from a blurred picture
     if (slow) {
-      s.calm = 0; if (++s.slow < 2) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
+      s.calm = 0; if (++s.slow < 2 && !(work > FULL * 1.15)) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
       const to = this.ratio * (work ? Math.min(0.92, Math.max(0.7, Math.sqrt(ROOM / work))) : 0.85);
-      if (this.ratio > low * 1.02) this.ratio = Math.max(low, to), this.size(); else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; s.wait = now + 20000 * 2 ** Math.min(5, s.tries++); this.changed?.(); }
+      if (this.ratio > low * 1.02) { this.ratio = Math.max(low, to); this.size(); s.wait = Math.max(s.wait, now + 8000); this.keep(); } else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(Math.min(this.top, 1.1)); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; s.wait = now + 20000 * 2 ** Math.min(5, s.tries++); this.changed?.(); }
       return;
     }
     s.slow = 0; if (now < s.wait) return; const up = Math.min(top, this.ratio * 1.12);
-    if (this.ratio < top * 0.98) { if (work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57 && ++s.calm > 4) { s.calm = 0; s.up = work === null; this.ratio = up; this.size(); } return; }
+    if (this.ratio < top * 0.98) { if ((work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57) && ++s.calm > (work !== null ? 2 : 4)) { s.calm = 0; s.up = true; this.ratio = up; this.size(); this.keep(); } return; }
     const full = this.L.reach; if (this.quality.reach < full * 0.99) { if ((work !== null ? work < ROOM * 0.8 : each < 1 / 57) && ++s.calm > 4) { s.calm = 0; this.quality.reach = Math.min(full, this.quality.reach / 0.7); this.changed?.(); } return; }     // fast again: trees and houses come back
-    s.up = false; if (this.auto && !this.phone && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(); this.keep(); }
+    s.up = false; if (this.auto && !this.phone && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(Math.min(this.top, 1.1)); this.keep(); }
   }
 }
