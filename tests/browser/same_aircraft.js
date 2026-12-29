@@ -23,6 +23,8 @@ const DESIGNS = [
   { name: 'low-wing tourer with folding gear', preset: 'tourer', paint: { theme: 'splinter', colors: ['#ffffff', '#123456', '#654321', '#abcdef'], finish: 'metal' } },
   { name: 'short, wide and stubby', preset: 'trainer4', paint: 4, set: { span: 8, area: 17, taper: 1, fusWidth: 1.5, fusLength: 6.6, hArm: 3.9, propDiam: 2.6, dihedralDeg: 6 } },
   { name: 'long low wing, thick tail', preset: 'trainer4', paint: 2, set: { wingMount: 'low', span: 14, area: 17, taper: 0.35, naca: '4415', washoutDeg: -5, hTc: 0.16, vTc: 0.17, vHeight: 2.2, ailIn: 0.4, ailChord: 0.35, rudChord: 0.5 } },
+  { name: 'high wing far forward', preset: 'trainer4', paint: 2, set: { xWing: 1.7, hArm: 5.39 } },
+  { name: 'low wing far back, tail behind the body', preset: 'tourer', paint: 0, set: { xWing: 4.2, hArm: 5 } },
   { name: 'section from the test lab', preset: 'trainer4', paint: 1, foil: true },
 ];
 

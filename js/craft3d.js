@@ -5,7 +5,7 @@
  * Each page brings its own three.js under the name 'three', and physics.js, fuselage.js and airfoil.js must be loaded first.
  */
 import * as THREE from 'three';
-import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20261229d';
+import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20261229j';
 
 const WW = window.WW;
 export const COL = {

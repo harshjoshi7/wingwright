@@ -32,6 +32,8 @@ jobs:
         run: node tests/field.js
       - name: Wing structure
         run: node tests/structure.js && node tests/surfaces.js
+      - name: Wing, tail and body fit together on every design
+        run: node tests/joint.js
       - name: Fuselage structure
         run: node tests/fuselage.js
       - name: Aircraft data files are what their scripts write

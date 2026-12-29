@@ -121,7 +121,7 @@
   function fitOf(a, cr) {
     const sz = a.fusLength / FUS0.L, LE = a.xWing - 0.25 * cr, TE = LE + cr, crh = 2 * a.hArea / (a.hSpan * 1.6), end = Math.max(a.fusLength, a.xWing + a.hArm + 0.62 * crh), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), fit = { end };
     if (a.wingMount !== 'low') {
-      const front = clamp(LE - 0.1, 1.35 * sz, 2.05 * sz), rear = clamp(TE - 0.1, 3.75 * sz, Math.max(3.75 * sz, 0.72 * end));
+      const front = clamp(LE - 0.1, 1.35 * sz, 2.05 * sz), rear = clamp(TE - 0.15, 3.75 * sz, Math.max(3.75 * sz, 0.72 * end));
       if (front < 2.05 * sz || rear > 3.75 * sz) fit.crown = [[1.37, front - 0.68 * sz], [2.05, front], [3.75, rear], [4.4, rear + (end - rear) * 0.65 / 4.53]];
     } else {
       const front = clamp(LE, 0.6 * sz, 1.1 * sz), rear = clamp(TE - 0.05, 3.2 * sz, Math.max(3.2 * sz, 0.75 * end));
@@ -137,11 +137,11 @@
    * up its thickness at most, and a low wing stays clear of the belly, along the whole chord. skin(z): height of the side that meets the body, the lower one of a high wing; thick(z): thickness.
    */
   function seat(a, cr, s) {
-    const high = a.wingMount !== 'low', f = sectionOf(a), th = (a.incidenceDeg || 0) * D2R, si = Math.sin(th), co = Math.cos(th), line = (side) => { const p = []; for (let i = 0; i <= 60; i++) { const u = (1 - Math.cos(Math.PI * i / 60)) / 2, q = (u - 0.25) * cr, v = f(u, side) * cr; p.push([a.xWing + q * co + v * si, v * co - q * si]); } return p; };
+    const high = a.wingMount !== 'low', f = sectionOf(a), th = (a.incidenceDeg || 0) * D2R, si = Math.sin(th), co = Math.cos(th), line = (side) => { const p = []; for (let i = 0; i <= 240; i++) { const u = (1 - Math.cos(Math.PI * i / 240)) / 2, q = (u - 0.25) * cr, v = f(u, side) * cr; p.push([a.xWing + q * co + v * si, v * co - q * si]); } return p; };
     const under = line(-1), upper = line(1), face = high ? under : upper; let y = -1e9;
     under.forEach(([z, d], i) => { if (z > s.spinL && z < s.L) y = Math.max(y, high ? s.topZ(z) - (d + upper[i][1]) / 2 : s.botZ(z) + 0.02 * s.sw - d); });
-    const read = (l, z) => { let i = 0; while (i < 59 && l[i + 1][0] < z) i++; const p = l[i], q = l[i + 1], k = Math.max(0, Math.min(1, (z - p[0]) / (q[0] - p[0] || 1))); return p[1] + k * (q[1] - p[1]); }, skin = (z) => y + read(face, z), thick = (z) => read(upper, z) - read(under, z);
-    return { y, high, LE: face[0][0], TE: face[60][0], skin, thick };
+    const read = (l, z) => { let i = 0; while (i < 239 && l[i + 1][0] < z) i++; const p = l[i], q = l[i + 1], k = Math.max(0, Math.min(1, (z - p[0]) / (q[0] - p[0] || 1))); return p[1] + k * (q[1] - p[1]); }, skin = (z) => y + read(face, z), thick = (z) => read(upper, z) - read(under, z);
+    return { y, high, LE: face[0][0], TE: face[240][0], skin, thick };
   }
   /** Where the parts of an aircraft sit, in the axes of the picture. geom.cr: wing chord at the centre, xcg: centre of gravity behind the nose. */
   function layout(a, geom, xcg) {
