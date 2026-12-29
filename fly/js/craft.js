@@ -68,6 +68,6 @@ export async function buildCraft(s) {
 
   // in the hangar the paint reflects the hall, here the sky; bare metal needs it most
   const paints = new Set(); body.traverse(o => { if (o.material?.isMeshStandardMaterial) paints.add(o.material); });
-  parts.reflect = texture => paints.forEach(m => { if (!m.envMap) m.needsUpdate = true; m.envMap = texture; m.envMapIntensity = 0.7; });
+  parts.reflect = texture => paints.forEach(m => { if (!m.envMap) m.needsUpdate = true; m.envMap = texture; m.envMapIntensity = m.userData.paint && m.metalness < 0.3 ? 0.25 : 0.7; });
   root.userData.parts = parts; return root;
 }

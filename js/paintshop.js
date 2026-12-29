@@ -27,7 +27,7 @@ export function createPaintShop({ view, store, opened }) {
   }
 
   panel.innerHTML = `<div class="shop-head"><div class="looks" role="group" aria-label="Paint shop"><button type="button" data-page="themes">Themes</button><button type="button" data-page="own">Colours</button></div><button type="button" id="shop-x">Done</button></div>
-    <div class="shop-in"><div class="themes" id="themes" role="group" aria-label="Theme">${THEMES.map((t) => `<button type="button" data-theme="${t.id}"><canvas width="224" height="104" aria-hidden="true"></canvas><span>${t.name}</span></button>`).join('')}</div>
+    <div class="shop-in"><div class="themes" id="themes" role="group" aria-label="Theme">${THEMES.map((t) => `<button type="button" data-theme="${t.id}"><canvas width="448" height="208" aria-hidden="true"></canvas><span>${t.name}</span></button>`).join('')}</div>
     <div id="own" hidden><h3>Your own colours</h3><div class="owns" id="owns"></div><label class="shop-tip"><input type="checkbox" id="tip-auto"> <span>Tips in the main colour of the fuselage</span></label>
     <h3>Finish</h3><div class="looks" id="finish" role="group" aria-label="Finish">${Object.entries(FINISHES).map(([k, [n]]) => `<button type="button" data-finish="${k}">${n}</button>`).join('')}</div></div></div>
     <div class="shop-foot"><h3 id="shop-sets">Ready colours</h3><div class="sets" id="sets" role="group" aria-labelledby="shop-sets"></div></div>`;
@@ -46,18 +46,21 @@ export function createPaintShop({ view, store, opened }) {
     if (!job.tip) $('owns').lastChild.firstChild.value = tipColour(job);
     panel.querySelectorAll('[data-set]').forEach((b) => b.setAttribute('aria-pressed', t.sets[b.dataset.set].slice(1).join() === job.colors.join()));
   }
-  function set(q, all) {
+  /** quick: the colour is still being chosen; the fine pictures follow when it stands still. */
+  let settle = 0, quick = false;
+  function set(q, all, moving) {
+    quick = !!moving; clearTimeout(settle); if (moving) settle = setTimeout(() => { quick = false; apply(); }, 350);
     job = paintJob(q); kept[job.theme] = job; store.set('ww-paint', job); show(all);
     if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; apply(); }); }
   }
   /** Puts the paint on the aircraft. */
-  function apply() { view.setOption('paint', job); view.setOption('liftMode', 'off'); }
+  function apply() { view.setOption('quick', quick); view.setOption('paint', job); view.setOption('liftMode', 'off'); }
 
   panel.addEventListener('click', (e) => {
     const q = (k) => { const b = e.target.closest(`[data-${k}]`); return b && b.dataset[k]; }, t = q('theme'), s = q('set'), f = q('finish'), g = q('page');
     if (g) page(g); else if (t && t !== job.theme) set({ ...(kept[t] || { theme: t }), finish: job.finish }, true); else if (s) set({ ...job, colors: theme(job).sets[s].slice(1) }, true); else if (f) set({ ...job, finish: f });
   });
-  $('owns').addEventListener('input', (e) => { const i = +e.target.dataset.own, c = job.colors.slice(); if (i < c.length) { c[i] = e.target.value; set({ ...job, colors: c }); } else set({ ...job, tip: e.target.value }); });
+  $('owns').addEventListener('input', (e) => { const i = +e.target.dataset.own, c = job.colors.slice(); if (i < c.length) { c[i] = e.target.value; set({ ...job, colors: c }, false, true); } else set({ ...job, tip: e.target.value }, false, true); });
   $('tip-auto').addEventListener('change', (e) => set({ ...job, tip: e.target.checked ? null : tipColour(job) }));
   function open(yes) { if (on === yes) return; on = yes; panel.hidden = !yes; button.setAttribute('aria-pressed', yes); document.body.classList.toggle('painting', yes); if (yes) { panel.querySelectorAll('[data-drawn]').forEach((b) => delete b.dataset.drawn); show(true); } opened(yes); }
   $('shop-x').addEventListener('click', () => { open(false); button.focus({ preventScroll: true }); });
