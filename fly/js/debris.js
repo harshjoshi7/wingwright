@@ -13,13 +13,19 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) =>
 /** v turned by the quaternion q = [x, y, z, w]; back = -1 turns it the other way. */
 export const turned = (q, v, back = 1) => { const u = [q[0] * back, q[1] * back, q[2] * back], t = cross(u, v).map(k => 2 * k), c = cross(u, t); return [0, 1, 2].map(i => v[i] + q[3] * t[i] + c[i]); };
 
+/** Whether a weight above the origin stands on these feet [x, y, z]: no gap of half a turn or more between them, seen from above. */
+export function carried(feet) {
+  if (feet.length < 2) return false; const a = feet.map(f => Math.atan2(f[2], f[0])).sort((p, q) => p - q);
+  return a.every((k, i) => (i + 1 < a.length ? a[i + 1] : a[0] + 2 * Math.PI) - k < Math.PI + 0.05);
+}
+
 /** Level ground at height y, or a slope: height at the middle, and its rise to the east and to the south. */
 const sheet = (ground, x, z) => { const h = ground(x, z), a = (ground(x + 1.5, z) - ground(x - 1.5, z)) / 3, b = (ground(x, z + 1.5) - ground(x, z - 1.5)) / 3, l = Math.hypot(a, 1, b); return { x, z, h, a, b, n: [-a / l, 1 / l, -b / l] }; };
 
 export class Part {
   /** half: half its length, width and height [m]; x, v: middle and speed; q: attitude; w: turning [rad/s]; load [kg/m²]. */
   constructor({ half, x, q = [0, 0, 0, 1], v, w = [0, 0, 0], load = 100, floats = false }) {
-    Object.assign(this, { half: half.map(h => Math.max(0.12, h)), x: [...x], q: [...q], v: [...v], w: [...w], load, floats, still: false, touch: false, hard: 0, age: 0, calm: 0 });
+    Object.assign(this, { half: half.map(h => Math.max(0.12, h)), x: [...x], q: [...q], v: [...v], w: [...w], load, floats, still: false, touch: false, hard: 0, age: 0, calm: 0, feet: [] });
     const [a, b, c] = this.half.map(h => h * h); this.I = [(b + c) / 3, (a + c) / 3, (a + b) / 3];
   }
   get speed() { return Math.hypot(...this.v); }
@@ -40,13 +46,15 @@ export class Part {
     // each corner may stand on a roof: so a part lies on a house, or tips over the edge and falls
     const roofs = !field.top || wet ? null : CORNERS.map(c => { const r = turned(this.q, c.map((k, i) => k * this.half[i])), t = field.top([this.x[0] + r[0], 0, this.x[2] + r[2]], true) ?? null; return t !== null && (on || this.x[1] > t) ? t : null; });
     if (field.wood?.(this.x)) { const k = Math.exp(-dt * (0.4 + this.speed / 14)); this.v = this.v.map(v => v * k); this.w = this.w.map(v => v * Math.exp(-dt * 2)); }      // crowns and trunks give way over some 14 m
-    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h) : this.step(h, s, field.wind, roofs, on);
+    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h) : this.step(h, s, field.wind, roofs, on, on ? roof : null);
     if (roof === null) {      // into a wall: it stops there and drops
       const at = field.top?.(this.x) ?? null; if (at !== null && this.x[1] < at - 0.3) { const V = Math.hypot(this.v[0], this.v[2]); this.hard = Math.max(this.hard, V); this.x[0] = was[0]; this.x[2] = was[2]; this.v[0] *= -0.12; this.v[2] *= -0.12; this.w = this.w.map(v => v * 0.6); }
     }
-    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (this.calm > 0.3) this.still = true;
+    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (!this.calm) this.feet.length = 0;
+    // tipping over the edge of a roof starts slowly: a part whose middle hangs in the air lies still only when its corners carry it
+    if (this.calm > 0.3) { if (wet || on || this.x[1] - s.h < Math.hypot(...this.half) + 1 || carried(this.feet)) this.still = true; else { this.calm = 0; this.feet.length = 0; } }
   }
-  step(h, s, wind = [0, 0, 0], roofs = null, on = false) {
+  step(h, s, wind = [0, 0, 0], roofs = null, on = false, under = null) {
     const { x, v, w } = this; v[1] -= G * h;
     const air = [0, 1, 2].map(i => v[i] - (wind[i] || 0)), k = 1 / (1 + 0.6125 * Math.hypot(...air) / this.load * h); for (let i = 0; i < 3; i++) v[i] = (wind[i] || 0) + air[i] * k;
     const W = Math.hypot(...w), hold = Math.exp(-h * 0.35) * (W > 12 ? 12 / W : 1); for (let i = 0; i < 3; i++) { w[i] *= hold; x[i] += v[i] * h; }
@@ -57,7 +65,10 @@ export class Part {
       const r = turned(q, CORNERS[o].map((k, i) => k * this.half[i])), t = roofs?.[o] ?? null, up = t === null ? 0 : t - x[1] - r[1]; if (up > 0 && (on || up < 1.2)) { low.push([r, FLAT]); high = Math.max(high, Math.min(up, 0.3)); continue; }
       const d = (s.h + s.a * (x[0] + r[0] - s.x) + s.b * (x[2] + r[2] - s.z) - x[1] - r[1]) * s.n[1]; if (d > 0) { low.push([r, s.n]); deep = Math.max(deep, d); }
     }
-    if (!low.length) return; this.touch = true;
+    if (under !== null) {      // the ridge of a roof meets the underside between the corners
+      const y = CORNERS[0].map((_, i) => Math.abs(turned(q, CORNERS[0].map((_, j) => i === j ? 1 : 0))[1])), t = Math.min(...this.half.map((k, i) => k / Math.max(1e-6, y[i]))), up = under - x[1] + t; if (up > 0) { low.push([[0, -t, 0], FLAT]); high = Math.max(high, Math.min(up, 0.3)); }
+    }
+    if (!low.length) return; this.touch = true; if (this.speed < 1) for (const [r] of low) { if (this.feet.length > 40) this.feet.shift(); this.feet.push(r); }
     const mu = MU * (1 + Math.max(0, this.age - 8) / 6);      // whatever still slides after some seconds has dug itself in
     for (let turn = 0; turn < 3; turn++) for (const [r, n] of low) {
       const u = cross(w, r), g = [v[0] + u[0], v[1] + u[1], v[2] + u[2]], into = dot(g, n); if (into >= 0) continue;
