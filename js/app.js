@@ -1,5 +1,5 @@
 /* Wingwright UI: inputs, 3D view, HUD, datasheet and charts. */
-import { createScene } from './scene3d.js?v=20261229c';
+import { createScene } from './scene3d.js?v=20261229j';
 
 (function () {
   'use strict';
@@ -244,8 +244,13 @@ import { createScene } from './scene3d.js?v=20261229c';
   const announce = () => document.dispatchEvent(new CustomEvent('ww:render'));
 
   // ------------------------------------------------------------- rendering
+  /** The wing has to stay behind the propeller: a wing set too far forward for its chord moves back. */
+  function clearPropeller() {
+    const least = window.WWFuselage.leastXWing(current); if (current.xWing >= least - 1e-9) return;
+    current.xWing = least; const { inp, f } = inputs.xWing || {}; if (inp && document.activeElement !== inp) { inp.value = display(f, least); rest(f); updateMeta('xWing'); } toast('The wing stays behind the propeller, so it moved back.');
+  }
   function render() {
-    let res;
+    let res; clearPropeller();
     try {
       if (!baseResult) baseResult = W.analyse(baseline);
       res = W.analyse(current);

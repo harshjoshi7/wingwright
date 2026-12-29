@@ -3,10 +3,11 @@
  * It edits the same design as the engineering bench and reads the same analysis; the bench is one click away.
  */
 import * as THREE from 'three';
-import { createWorld } from './world.js?v=20261229c';
-import { createSmoke } from './smoke.js?v=20261229c';
-import { createFraming } from './framing.js?v=20261229c';
-import { setSlider } from './slider.js?v=20261229c';
+import { createWorld } from './world.js?v=20261229j';
+import { createSmoke } from './smoke.js?v=20261229j';
+import { createFraming } from './framing.js?v=20261229j';
+import { createPaintShop } from './paintshop.js?v=20261229j';
+import { setSlider } from './slider.js?v=20261229j';
 
 const App = window.WWApp, J = window.WWJobs, P = window.WW_PRESETS;
 const KT = 0.514444, FT = 0.3048, KMH = 3.6, D2R = Math.PI / 180;
@@ -138,7 +139,7 @@ function start() {
   document.addEventListener('keydown', (e) => { if (e.key.toLowerCase() !== 'h' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' || runNow || homeOn || !body.classList.contains('hangar') || !$('board').hidden || document.querySelector('dialog[open]')) return; bare(!body.classList.contains('bare')); });
   $('btn-board').addEventListener('click', openBoard); $('board-x').addEventListener('click', closeBoard);
   $('board').addEventListener('click', (e) => { const a = e.target.closest('[data-job]'), f = e.target.closest('[data-free]'); if (a) openJob(a.dataset.job, (won[a.dataset.job] || {}).design); else if (f) openFree(f.dataset.free); else if (e.target.id === 'board') closeBoard(); });
-  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('board').hidden) closeBoard(); else if (runNow) endRun(); else if (homeOn) closeHome(); else if (body.classList.contains('bare')) bare(false); });
+  document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (!$('board').hidden) closeBoard(); else if (runNow) endRun(); else if (homeOn) closeHome(); else if (shop.on) shop.open(false); else if (body.classList.contains('bare')) bare(false); });
 
   // ------------------------------------------------------------------ dials
   const DIAL = {
@@ -174,7 +175,7 @@ function start() {
     { id: 'chord', l: 'Wing chord', at: (a, L) => { const e = 0.5, c = L.geom.cr * (1 - (1 - a.taper) * e); return [-e * a.span / 2, wingY(a, L, e), a.xWing + 0.75 * c]; }, axis: [0, 0, 1], pull: (s, d, L) => { const c = L.geom.cr * (1 - (1 - s.taper) * 0.5); return { area: s.area * clamp((c + d / 0.75) / c, 0.45, 2.2) }; }, say: (a) => `Wing area ${nf(a.area, 1)} m²` },
     { id: 'move', l: 'Wing position', at: (a, L) => [0, L.wingY + (a.wingMount === 'low' ? 1.0 : 0.22), a.xWing], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 1.6 - s.xWing, 1.3); return { xWing: s.xWing + d, hArm: s.hArm - d, xFuel: s.xFuel + d }; }, say: (a) => `Wing ${nf(Math.abs(a.xWing - begin.xWing) * 100)} cm ${a.xWing < begin.xWing ? 'forward' : 'back'}` },
     { id: 'tail', l: 'Tail size', at: (a, L) => [-a.hSpan / 2, L.tailY, L.zTail], axis: [-1, 0, 0], pull: (s, d) => { const b = clamp(s.hSpan + 2 * d, 1.6, 6.5); return { hSpan: b, hArea: s.hArea * b / s.hSpan }; }, say: (a) => `Tailplane ${nf(a.hArea, 2)} m²` },
-    { id: 'arm', l: 'Tail length', at: (a, L) => [0, L.shape.yc(0.97), a.fusLength + 0.25], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 2.4 - s.hArm, 3); return { hArm: s.hArm + d, fusLength: s.fusLength + d }; }, say: (a) => `Tail arm ${nf(a.hArm, 2)} m` },
+    { id: 'arm', l: 'Tail length', at: (a, L) => [0, L.shape.yc(0.97), L.shape.L + 0.25], axis: [0, 0, 1], pull: (s, d) => { d = clamp(d, 2.4 - s.hArm, 3); return { hArm: s.hArm + d, fusLength: s.fusLength + d }; }, say: (a) => `Tail arm ${nf(a.hArm, 2)} m` },
     { id: 'fin', l: 'Fin height', at: (a, L) => [0, L.finBase + a.vHeight, L.finTE - L.cv + a.vHeight * 0.7 + 0.25 * L.cv], axis: [0, 1, 0], pull: (s, d) => { const h = clamp(s.vHeight + d, 0.7, 3); return { vHeight: h, vArea: s.vArea * h / s.vHeight }; }, say: (a) => `Fin ${nf(a.vArea, 2)} m²` },
     // control surfaces, shown on their own
     { id: 'ailIn', ctl: 'ail', l: 'Aileron length', at: (a, L) => { const e = a.ailIn, c = L.geom.cr * (1 - (1 - a.taper) * e); return [-e * a.span / 2, wingY(a, L, e) + 0.05, a.xWing + 0.62 * c]; }, axis: [1, 0, 0], pull: (s, d) => ({ ailIn: clamp(s.ailIn - 2 * d / s.span, 0.2, 0.85) }), say: (a) => `Ailerons over the outer ${nf((0.95 - a.ailIn) * a.span / 2, 2)} m` },
@@ -229,18 +230,18 @@ function start() {
 
   // ------------------------------------------------------- control surfaces
   let ctlT = 0;
-  function stopControls() { if (!ctlOn) return; ctlOn = false; body.classList.remove('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'false'); drawTag(true); drawDials(); if (view.craft) Object.values(view.craft.movers).forEach((m) => m.userData.turn(0)); App.render(); }
-  $('btn-ctl').addEventListener('click', () => { if (runNow) return; if (ctlOn) { stopControls(); lookAt('iso'); return; } stopSmoke(); ctlOn = true; ctlT = performance.now(); body.classList.add('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'true'); drawTag(true); drawDials(); $('hint').textContent = 'The flaps end where the ailerons begin. A bigger surface does more and takes workshop hours.'; lookAt('ctl'); });
+  function stopControls() { shop.open(false); if (!ctlOn) return; ctlOn = false; body.classList.remove('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'false'); drawTag(true); drawDials(); if (view.craft) Object.values(view.craft.movers).forEach((m) => m.userData.turn(0)); App.render(); }
+  $('btn-ctl').addEventListener('click', () => { if (runNow) return; if (ctlOn) { stopControls(); lookAt('iso'); return; } stopSmoke(); shop.open(false); ctlOn = true; ctlT = performance.now(); body.classList.add('sizing'); $('btn-ctl').setAttribute('aria-pressed', 'true'); drawTag(true); drawDials(); $('hint').textContent = 'The flaps end where the ailerons begin. A bigger surface does more and takes workshop hours.'; lookAt('ctl'); });
   /** Moves the surface in hand to its stops and back; on opening each one shows itself once. */
   function wave(now) {
-    const c = view.craft, a = App.current, q = PAINT[store.get('ww-paint', 0)] || PAINT[0], dialK = document.activeElement && document.activeElement.matches('#dials input:active') ? document.activeElement.dataset.k : '';
+    const c = view.craft, a = App.current, dialK = document.activeElement && document.activeElement.matches('#dials input:active') ? document.activeElement.dataset.k : '';
     const hand = drag ? drag.h.ctl : { ailMax: 'ail', elevMax: 'elev', rudMax: 'rud' }[dialK], t = (now - ctlT) / 1000, show = ['ail', 'elev', 'rud'][Math.floor(t / 1.8)], s = (k) => (hand === k ? (calm ? 1 : Math.sin(now / 420)) : !hand && !calm && show === k ? Math.sin((t % 1.8) / 1.8 * 2 * Math.PI) : 0) * D2R;
-    const m = c.movers, d = { ailR: s('ail') * a.ailMax, ailL: -s('ail') * a.ailMax, elevL: -s('elev') * a.elevMax, elevR: -s('elev') * a.elevMax, rud: s('rud') * a.rudMax }; Object.keys(d).forEach((k) => { const c = m[k].material; if (c.vertexColors) { c.vertexColors = false; c.needsUpdate = true; } c.color.set(q[1]); m[k].userData.turn(d[k]); });      // one colour all over, also where the tip is painted
+    const m = c.movers, d = { ailR: s('ail') * a.ailMax, ailL: -s('ail') * a.ailMax, elevL: -s('elev') * a.elevMax, elevR: -s('elev') * a.elevMax, rud: s('rud') * a.rudMax }; Object.keys(d).forEach((k) => { const c = m[k].material; if (c.map) { c.map = null; c.needsUpdate = true; } c.color.set(view.paint.colors[1]); m[k].userData.turn(d[k]); });      // one colour all over, also where the tip is painted
   }
 
   // ----------------------------------------------------------------- camera
   const eye = createFraming(view, world, stageEl, calm);
-  const LOOKS = { iso: [-0.62, 0.34, -0.98], top: [-0.001, 1, 0.02], side: [-1, 0.1, 0.02], front: [0.03, 0.14, -1], home: [-0.5, 0.2, -1], smoke: [-0.62, 0.34, 0.95], ctl: [-0.5, 0.62, 0.95] };
+  const LOOKS = { iso: [-0.62, 0.34, -0.98], top: [-0.001, 1, 0.02], side: [-1, 0.1, 0.02], front: [0.03, 0.14, -1], home: [-0.5, 0.2, -1], paint: [-0.9, 0.42, -0.75], smoke: [-0.62, 0.34, 0.95], ctl: [-0.5, 0.62, 0.95] };
   /** Standing room outside the open door is only used by narrow windows, which need the distance. */
   const door = () => stageEl.clientWidth < 1.15 * stageEl.clientHeight;
   function lookAt(name, cut) { eye.frame({ from: LOOKS[name], pad: body.classList.contains('hangar') && !lab ? 44 : 26, door: door() }, cut); }
@@ -348,10 +349,8 @@ function start() {
   $('res-next').addEventListener('click', () => { const id = $('res-next').dataset.job; endRun(); setTimeout(() => openJob(id), calm ? 10 : 320); });
 
   // ------------------------------------------------------------------- rest
-  const PAINT = [['Signal orange', 0xff7a3d, 0x2b3440], ['Primer green', 0xa8b43c, 0x33431f], ['Barn red', 0xc3301f, 0x4a1a14], ['Lake blue', 0x2f7fb8, 0x173a5a], ['Yellow and black', 0xf0be1d, 0x22221f]];
-  $('paints').innerHTML = PAINT.map(([n, c], i) => `<button type="button" data-paint="${i}" aria-label="${n}" title="${n}" style="--c:#${c.toString(16).padStart(6, '0')}"></button>`).join('');
-  function setPaint(i) { const q = PAINT[i] || PAINT[0]; store.set('ww-paint', i); view.setOption('paint2', q[2]); view.setOption('paint', q[1]); view.setOption('liftMode', smokeOn ? 'alpha' : 'off'); document.querySelectorAll('[data-paint]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.paint === String(i))); }
-  $('paints').addEventListener('click', (e) => { const b = e.target.closest('[data-paint]'); if (b) setPaint(+b.dataset.paint); });
+  const shop = createPaintShop({ view, store, opened(on) { lookAt(on ? 'paint' : 'iso'); } });
+  $('btn-paint').addEventListener('click', () => { if (runNow) return; const on = !shop.on; stopSmoke(); stopControls(); shop.open(on); });
   $('h-undo').addEventListener('click', () => $('btn-undo').click()); $('h-reset').addEventListener('click', () => { App.load(App.presetKey, begin); });
   new MutationObserver(() => { $('h-undo').disabled = $('btn-undo').disabled; }).observe($('btn-undo'), { attributes: true });
 
@@ -402,7 +401,7 @@ function start() {
   function drift(dt) { const s = Math.max(0, posed.t - flown), way = Math.min(s, 2.5 * dt) * motion.V; flown = posed.t; view.setPropRate(s ? 0.9 : 1e-9); world.flow(-Math.sin(posed.psi) * way, Math.cos(posed.psi) * way); world.follow(view.rig.position); }
   // the test lab (lab.js) is drawn over the hangar and shares its camera and light
   const tellLab = (on) => { lab = on; body.classList.toggle('in-lab', on); document.dispatchEvent(new CustomEvent('ww:lab', { detail: on })); };
-  function mode(m) { if (runNow) return; closeHome(); bare(false); stopControls(); const anim = $('mode-sel'); if (anim.value) { anim.value = ''; anim.dispatchEvent(new Event('change')); } if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') bench(); else { enter(); setPaint(store.get('ww-paint', 0)); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
+  function mode(m) { if (runNow) return; closeHome(); bare(false); stopControls(); const anim = $('mode-sel'); if (anim.value) { anim.value = ''; anim.dispatchEvent(new Event('change')); } if (lab) tellLab(false); document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m)); store.set('ww-mode', m); if (m === 'bench') bench(); else { enter(); shop.apply(); App.render(); drawTag(true); drawDials(); lookAt('iso', true); if (m === 'lab') { stopSmoke(); tellLab(true); } } }
   document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => mode(b.dataset.mode)));
 
   let last = 0, gy = 0, framed = App.presetKey;

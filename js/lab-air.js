@@ -6,8 +6,8 @@
  * pulled along the span from tip to tip: around the wing section there, or around the fuselage in the middle.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261229c';
-import { setSlider } from './slider.js?v=20261229c';
+import * as Ink from './contour.js?v=20261229j';
+import { setSlider } from './slider.js?v=20261229j';
 
 const D2R = Math.PI / 180, KT = 0.514444, FT = 0.3048, G0 = 9.80665, NC = 12, H_TOP = 8000;      // NC: colour steps along the chord
 const col = (h) => new THREE.Color(h);
@@ -32,7 +32,7 @@ export function createAir(ctx) {
     // sections of wing, tail and fin with their panel flows, and the panels of the fuselage
     const thin = (t) => AF.naca('00' + String(Math.max(4, Math.min(30, Math.round(t * 100)))).padStart(2, '0')), k3 = { wing: A.sectionOf(ac), tail: thin(ac.hTc || 0.09), fin: thin(ac.vTc || 0.09) };
     Object.entries(k3).forEach(([n, w]) => { const id = w.join(); if (shapes[n] && shapes[n].id === id) return; shapes[n] = { id, k: w }; flows[n] = F2.create(AF, w, { n: 32, grid: false }); if (n === 'wing') slice = null; });
-    const hk = [ac.fusLength, ac.fusWidth].join(), sk = ctx.view.craft && ctx.view.craft.skin; if (sk && (!hull || hull.key !== hk)) { hull = B.create((i, j) => { const p = sk.hull(Math.min(1, Math.pow(Math.min(i, NI - 1) / (NI - 1), 1.3)), 2 * Math.PI * (j % NJ) / NJ, 0); if (i === NI) { const q = sk.hull(1, 2 * Math.PI * (j % NJ) / NJ + Math.PI, 0); p.add(q).multiplyScalar(0.5); } return [p.z, p.x, p.y]; }, NI, NJ); hull.key = hk; }
+    const hk = JSON.stringify([ac.fusLength, ac.fusWidth, window.WWFuselage.fitOf(ac, res.model.geom.cr)]), sk = ctx.view.craft && ctx.view.craft.skin; if (sk && (!hull || hull.key !== hk)) { hull = B.create((i, j) => { const p = sk.hull(Math.min(1, Math.pow(Math.min(i, NI - 1) / (NI - 1), 1.3)), 2 * Math.PI * (j % NJ) / NJ, 0); if (i === NI) { const q = sk.hull(1, 2 * Math.PI * (j % NJ) / NJ + Math.PI, 0); p.add(q).multiplyScalar(0.5); } return [p.z, p.x, p.y]; }, NI, NJ); hull.key = hk; }
     wash = hull ? lat.wash(hull.panels.map((p) => p.c), 0.3 * res.model.geom.mac) : null;
   }
   const NI = 30, NJ = 20;

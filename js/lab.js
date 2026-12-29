@@ -4,10 +4,10 @@
  * This file holds what they share: switching, charts, the airfoil network. The numbers come from airfoil.js, lattice.js,
  * structure.js, fuselage.js and analysis.js.
  */
-import { createFoil } from './lab-foil.js?v=20261229c';
-import { createAir } from './lab-air.js?v=20261229c';
-import { createWing } from './lab-wing.js?v=20261229c';
-import { createBody } from './lab-body.js?v=20261229c';
+import { createFoil } from './lab-foil.js?v=20261229j';
+import { createAir } from './lab-air.js?v=20261229j';
+import { createWing } from './lab-wing.js?v=20261229j';
+import { createBody } from './lab-body.js?v=20261229j';
 
 const App = window.WWApp, $ = (id) => document.getElementById(id);
 const nf = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/^-(?=[0.,]*$)/, '').replace('-', '−') : 'none');

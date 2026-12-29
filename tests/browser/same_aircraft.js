@@ -1,6 +1,6 @@
 /*
  * A design must look the same in the simulator as in the hangar. Very different designs are made in the hangar, handed over with
- * the Fly button, and compared point by point: the same shape within 5 mm, the same colours, wheels that stand on the flight
+ * the Fly button, and compared point by point: the same shape within 5 mm, the same colours and pictures of the paint, wheels that stand on the flight
  * model's contact points, and control surfaces that move the way the flight model means.
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
@@ -17,20 +17,23 @@ let failed = 0;
 const say = (ok, text) => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${text}`); };
 
 const DESIGNS = [
-  { name: 'four-seat trainer', preset: 'trainer4', paint: 0 },
+  { name: 'four-seat trainer', preset: 'trainer4', paint: { theme: 'flames' } },
   { name: 'two-seat trainer', preset: 'trainer2', paint: 1 },
-  { name: 'motor glider', preset: 'motorglider', paint: 2 },
-  { name: 'low-wing tourer with folding gear', preset: 'tourer', paint: 3 },
+  { name: 'motor glider', preset: 'motorglider', paint: { theme: 'tiger', tip: '#22aa66', finish: 'satin' } },
+  { name: 'low-wing tourer with folding gear', preset: 'tourer', paint: { theme: 'splinter', colors: ['#ffffff', '#123456', '#654321', '#abcdef'], finish: 'metal' } },
   { name: 'short, wide and stubby', preset: 'trainer4', paint: 4, set: { span: 8, area: 17, taper: 1, fusWidth: 1.5, fusLength: 6.6, hArm: 3.9, propDiam: 2.6, dihedralDeg: 6 } },
   { name: 'long low wing, thick tail', preset: 'trainer4', paint: 2, set: { wingMount: 'low', span: 14, area: 17, taper: 0.35, naca: '4415', washoutDeg: -5, hTc: 0.16, vTc: 0.17, vHeight: 2.2, ailIn: 0.4, ailChord: 0.35, rudChord: 0.5 } },
+  { name: 'high wing far forward', preset: 'trainer4', paint: 2, set: { xWing: 1.7, hArm: 5.39 } },
+  { name: 'low wing far back, tail behind the body', preset: 'tourer', paint: 0, set: { xWing: 4.2, hArm: 5 } },
   { name: 'section from the test lab', preset: 'trainer4', paint: 1, foil: true },
 ];
 
 /** Runs in the page: every point of the drawn aircraft in the hangar's axes, and its colours. */
 function survey(grp, skip) {
-  grp.updateWorldMatrix(true, true); const inv = grp.matrixWorld.clone().invert(), pts = [], cols = [];
+  grp.updateWorldMatrix(true, true); const inv = grp.matrixWorld.clone().invert(), pts = [], cols = [], known = new Map();
+  const print = (cv) => { if (!known.has(cv)) { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let h = 7; for (let i = 0; i < d.length; i += 37) h = (h * 31 + d[i]) | 0; known.set(cv, h); } return known.get(cv); };
   grp.traverse((o) => {
-    if (!o.geometry || skip.includes(o)) return; const m = inv.clone().multiply(o.matrixWorld), p = o.geometry.attributes.position, v = o.position.clone(); cols.push(o.material.color.getHexString());
+    if (!o.geometry || skip.includes(o)) return; const m = inv.clone().multiply(o.matrixWorld), p = o.geometry.attributes.position, v = o.position.clone(); cols.push(`${o.material.color.getHexString()}${o.material.map ? ` picture ${print(o.material.map.image)}` : ''}`);
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); pts.push(+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)); }
   });
   return { pts, cols: [...new Set(cols)].sort() };

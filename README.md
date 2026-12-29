@@ -56,6 +56,10 @@ The tag is primer green while the aircraft is fit to fly. It turns red and says 
 
 What is a game rule and what is calculated: the aircraft results come from the physics described below, with no changes for the game. Workshop hours, medal limits and the budget for each job are my own rules. The Courchevel runway slopes 18.6 %, but the model has no slope, so it is flat here. The smoke does not separate from the wing after the stall.
 
+**Paint** opens the paint shop: 13 themes from a plain cheat line to flames, a shark mouth or camouflage, five sets of ready colours for each, any colours of your own, and a gloss, matt or metallic finish. Wing tips, tail tips and spinner take the main colour of the fuselage unless you choose another. The simulator shows the same paint. The artwork is drawn by [`js/livery.js`](js/livery.js), with no picture files.
+
+![Six paint themes: flames, lightning, chequers, shark mouth, tiger and colour fade](docs/paint.jpg)
+
 ## The test lab
 
 Switch to **Test lab** at the top. It has four stations, and all of them work on the aircraft you have in the hangar.
@@ -381,6 +385,7 @@ Three more checks need [Playwright](https://playwright.dev/) with Chromium:
 
 - `node tests/browser/first_drag.js` opens every screen as after a fresh load and turns the aircraft with the mouse.
 - `node tests/browser/same_aircraft.js` sends seven very different designs from the hangar to the simulator and compares the two drawings point by point.
+- `node tests/browser/livery.js` checks the colours and tips of all 65 ready paint jobs and takes one from the paint shop to the simulator.
 - `node tests/browser/shaders.js` looks for drawing steps whose result the WebGL standard leaves open, such as a power of a negative number. Graphics chips answer those differently, so the scenery could be right on one device and black on another.
 - `node tests/browser/inputs.js` opens broken design files, runs trade studies with ends outside the limits, and compares every slider in the hangar and the Test lab with the number beside it for extreme designs.
 - `node tests/browser/slow_network.js` flies while the scenery files arrive late or are missing.

@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261229c';
+import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261229j';
+import { paintJob } from './livery.js?v=20261229j';
 
 export { LIFT_RAMP };
 
@@ -18,7 +19,7 @@ function buildGhost(a, res) {
     const l = closed ? new THREE.LineLoop(g, mat) : new THREE.Line(g, mat);
     l.computeLineDistances(); l.renderOrder = 5; grp.add(l);
   };
-  const b2 = a.span / 2, dihed = (a.wingMount === 'low' ? 5 : 1.7) * D2R;
+  const b2 = a.span / 2, dihed = (a.dihedralDeg != null ? a.dihedralDeg : (a.wingMount === 'low' ? 5 : 1.7)) * D2R;
   const wy = (s) => Lo.wingY + Math.abs(s) * Math.tan(dihed);
   line([[-b2, wy(b2), a.xWing - 0.25 * geom.ct], [0, wy(0), a.xWing - 0.25 * geom.cr], [b2, wy(b2), a.xWing - 0.25 * geom.ct],
     [b2, wy(b2), a.xWing + 0.75 * geom.ct], [0, wy(0), a.xWing + 0.75 * geom.cr], [-b2, wy(b2), a.xWing + 0.75 * geom.ct]], true);
@@ -30,12 +31,12 @@ function buildGhost(a, res) {
     [0, Lo.finBase + a.vHeight, Lo.finTE - Lo.cv + a.vHeight * sw + 0.55 * Lo.cv], [0, Lo.finBase, Lo.finTE]], true);
   const plan = [], side = [];
   for (let i = 0; i <= 40; i++) {
-    const t = i / 40, z = t * a.fusLength;
+    const t = i / 40, z = t * Lo.shape.L;
     plan.push([Lo.shape.hw(t), Lo.shape.yc(t), z]);
     side.push([0, Lo.shape.top(t), z]);
   }
   for (let i = 40; i >= 0; i--) {
-    const t = i / 40, z = t * a.fusLength;
+    const t = i / 40, z = t * Lo.shape.L;
     plan.push([-Lo.shape.hw(t), Lo.shape.yc(t), z]);
     side.push([0, Lo.shape.bottom(t), z]);
   }
@@ -258,8 +259,8 @@ export function createScene(container, labelLayer) {
     setPropRate(r) { propRate = r; },
     /** Stop drawing while something covers the whole view. */
     setPaused(on) { paused = on; },
-    /** The two colours of the paint as #rrggbb, for the simulator. */
-    get paint() { return [opts.paint || COL.mod, opts.paint2 || 0x2b3440].map((c) => '#' + c.toString(16).padStart(6, '0')); },
+    /** The paint job, for the simulator. */
+    get paint() { return paintJob(opts.paint); },
     get craft() { return craft; }, get rig() { return rig; }, get cg() { return cgPt; },
   };
 }

@@ -70,19 +70,26 @@
   const col = (k) => STATIONS.map((r) => r[k]);
   const F = { hw: monotone(col(0), col(1)), top: monotone(col(0), col(2)), bot: monotone(col(0), col(3)), sq: monotone(col(0), col(4)) };
 
-  /** Outside shape of a fuselage of length L and width W. */
-  function shape(L, W) {
-    const sz = L / FUS0.L, sw = W / FUS0.W;
-    const base = (z) => z / sz; // baseline station for a scaled z
+  /**
+   * Outside shape of a fuselage of length L and width W. fit (from fitOf) moves the cabin and the belly to where the wing needs
+   * them: end = length up to the tail, crown and belly = pairs [station of the 8.28 m body, place on this one].
+   */
+  function shape(L, W, fit) {
+    const sz = L / FUS0.L, sw = W / FUS0.W, end = fit ? fit.end : L;
+    const along = (knots) => { if (!knots && end === L) return (z) => z / sz; const k = [[FUS0.zNose, FUS0.zNose * sz], ...(knots || [[6.2, 6.2 * sz]]), [FUS0.L, end]]; return monotone(k.map((q) => q[1]), k.map((q) => q[0])); };
+    const base = along(fit && fit.crown), low = fit && fit.belly ? along(fit.belly) : base; // station of the 8.28 m body for a place z on this one
     const spinR = 0.17 * sw, spinL = FUS0.zNose * sz;
     const hwZ = (z) => (z < spinL ? spinR * Math.sqrt(Math.max(0, 1 - Math.pow(1 - z / spinL, 2))) : F.hw(base(z)) * sw);
     const topZ = (z) => (z < spinL ? hwZ(z) : F.top(base(z)) * sw);
-    const botZ = (z) => (z < spinL ? -hwZ(z) : F.bot(base(z)) * sw);
+    const botZ = (z) => (z < spinL ? -hwZ(z) : F.bot(low(z)) * sw);
     const s = {
       sz, sw, spinR, spinL, hwZ, topZ, botZ,
-      sqZ: (z) => F.sq(base(z)),
-      hw: (t) => hwZ(t * L), top: (t) => topZ(t * L), bottom: (t) => botZ(t * L),
-      yc: (t) => (topZ(t * L) + botZ(t * L)) / 2,
+      sqZ: (z) => F.sq(base(z)), L: end,
+      /** Where a station of the 8.28 m body lies on this one, and the share of the paint's length at a place z. */
+      at: (b) => { if (b <= FUS0.zNose) return b * sz; let lo = 0, hi = end; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (base(m) < b) lo = m; else hi = m; } return (lo + hi) / 2; },
+      share: (z) => (z < spinL ? z / sz : base(z)) / FUS0.L,
+      hw: (t) => hwZ(t * end), top: (t) => topZ(t * end), bottom: (t) => botZ(t * end),
+      yc: (t) => (topZ(t * end) + botZ(t * end)) / 2,
     };
     /** Surface point at station z and section angle a (a = pi/2 is the top), pushed out by off. */
     s.point = (z, a, off = 0) => {
@@ -95,21 +102,59 @@
       const r = Math.hypot(x, y - c) || 1;
       return [x + off * x / r, y + off * (y - c) / r, z];
     };
+    /** Angle of the skin point at height y on the starboard side of station z. */
+    s.angle = (z, y) => { const tp = topZ(z), bt = botZ(z), q = Math.max(-1, Math.min(1, (2 * y - tp - bt) / (tp - bt))); return Math.asin(Math.sign(q) * Math.pow(Math.abs(q), s.sqZ(z) / 2)); };
     return s;
+  }
+
+  // ------------------------------------------------------- wing and body
+  /** Height of the wing section over its chord line at a share u of the chord, side 1 = upper, in chords. */
+  function sectionOf(a) {
+    const W = node ? require('./physics.js') : root.WW, AF = node ? require('./airfoil.js') : root.WWAirfoil, foil = W.parseFoil(a.foil); if (foil) return (u, side) => AF.surface(foil.k, u, side);
+    const { m, p, t } = W.parseNaca(a.naca) || { m: 0, p: 0.4, t: 0.12 };
+    return (u, side) => (m === 0 ? 0 : u < p ? m / (p * p) * (2 * p * u - u * u) : m / ((1 - p) * (1 - p)) * ((1 - 2 * p) + 2 * p * u - u * u)) + side * 5 * t * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u ** 3 - 0.1036 * u ** 4);
+  }
+  /**
+   * How the body follows the wing, cr = chord at the centre. High wing: the roof runs under the whole wing, so the windscreen moves
+   * forward with it and the back of the cabin moves aft. Low wing: the belly stays flat until behind the wing. The body reaches the tailplane.
+   */
+  function fitOf(a, cr) {
+    const sz = a.fusLength / FUS0.L, LE = a.xWing - 0.25 * cr, TE = LE + cr, crh = 2 * a.hArea / (a.hSpan * 1.6), end = Math.max(a.fusLength, a.xWing + a.hArm + 0.62 * crh), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)), fit = { end };
+    if (a.wingMount !== 'low') {
+      const front = clamp(LE - 0.1, 1.35 * sz, 2.05 * sz), rear = clamp(TE - 0.15, 3.75 * sz, Math.max(3.75 * sz, 0.72 * end));
+      if (front < 2.05 * sz || rear > 3.75 * sz) fit.crown = [[1.37, front - 0.68 * sz], [2.05, front], [3.75, rear], [4.4, rear + (end - rear) * 0.65 / 4.53]];
+    } else {
+      const front = clamp(LE, 0.6 * sz, 1.1 * sz), rear = clamp(TE - 0.05, 3.2 * sz, Math.max(3.2 * sz, 0.75 * end));
+      if (front < 1.1 * sz || rear > 3.2 * sz) fit.belly = [[1.1, front], [3.2, rear], [4.4, rear + (end - rear) * 1.2 / 5.08]];
+    }
+    return fit;
+  }
+  /** Smallest wing position that leaves the propeller 0.1 m free in front of the wing. */
+  const leastXWing = (a) => Math.ceil(100 * (0.25 * 2 * a.area / (a.span * (1 + a.taper)) + 0.75 * FUS0.zNose * a.fusLength / FUS0.L + 0.1)) / 100;
+  const bodyOf = (a, cr) => shape(a.fusLength, a.fusWidth, fitOf(a, cr));
+  /**
+   * The wing on the body, at the centre line: y is the height of its quarter chord. The roof ends inside a high wing, half way
+   * up its thickness at most, and a low wing stays clear of the belly, along the whole chord. skin(z): height of the side that meets the body, the lower one of a high wing; thick(z): thickness.
+   */
+  function seat(a, cr, s) {
+    const high = a.wingMount !== 'low', f = sectionOf(a), th = (a.incidenceDeg || 0) * D2R, si = Math.sin(th), co = Math.cos(th), line = (side) => { const p = []; for (let i = 0; i <= 240; i++) { const u = (1 - Math.cos(Math.PI * i / 240)) / 2, q = (u - 0.25) * cr, v = f(u, side) * cr; p.push([a.xWing + q * co + v * si, v * co - q * si]); } return p; };
+    const under = line(-1), upper = line(1), face = high ? under : upper; let y = -1e9;
+    under.forEach(([z, d], i) => { if (z > s.spinL && z < s.L) y = Math.max(y, high ? s.topZ(z) - (d + upper[i][1]) / 2 : s.botZ(z) + 0.02 * s.sw - d); });
+    const read = (l, z) => { let i = 0; while (i < 239 && l[i + 1][0] < z) i++; const p = l[i], q = l[i + 1], k = Math.max(0, Math.min(1, (z - p[0]) / (q[0] - p[0] || 1))); return p[1] + k * (q[1] - p[1]); }, skin = (z) => y + read(face, z), thick = (z) => read(upper, z) - read(under, z);
+    return { y, high, LE: face[0][0], TE: face[240][0], skin, thick };
   }
   /** Where the parts of an aircraft sit, in the axes of the picture. geom.cr: wing chord at the centre, xcg: centre of gravity behind the nose. */
   function layout(a, geom, xcg) {
-    const s = shape(a.fusLength, a.fusWidth), high = a.wingMount !== 'low';
-    const wingY = high ? s.topZ(a.xWing) + 0.035 * geom.cr : s.botZ(a.xWing) + 0.1;
+    const s = bodyOf(a, geom.cr), root = seat(a, geom.cr, s), wingY = root.y;
     const zTail = a.xWing + a.hArm;
-    const tailY = s.yc(Math.min(0.97, zTail / a.fusLength)) + 0.02;
+    const tailY = s.yc(Math.min(0.97, zTail / s.L)) + 0.02;
     const crh = 2 * a.hArea / (a.hSpan * 1.6);
     const cv = 2 * a.vArea / (a.vHeight * 1.55);
-    const finTE = Math.max(a.fusLength * 0.995, zTail + 0.75 * crh);
-    const finBase = s.top(Math.min(0.97, (finTE - cv) / a.fusLength)) - 0.03;
+    const finTE = Math.max(s.L * 0.995, zTail + 0.75 * crh);
+    const finBase = s.top(Math.min(0.97, (finTE - cv) / s.L)) - 0.03;
     // the main wheels stand at least 0.3 m behind the centre of gravity, so that the aircraft rests on its nose wheel
     const wheels = { nose: 0.95 * s.sz, main: Math.max(a.xWing + 0.5, xcg + 0.3), track: 1.27 * s.sw };
-    return { shape: s, wingY, zTail, tailY, crh, cv, finTE, finBase, groundY: ground(s, a), wheels, cgY: s.yc(Math.min(0.9, xcg / a.fusLength)), geom, H: 1.5 * s.sw };
+    return { shape: s, root, wingY, zTail, tailY, crh, cv, finTE, finBase, groundY: ground(s, a), wheels, cgY: s.yc(Math.min(0.9, xcg / s.L)), geom, H: 1.5 * s.sw };
   }
   /** Height of the ground under the parked aircraft: legs long enough for 0.23 m under the propeller (CS 23.925 asks for 0.18 m with a nose wheel). */
   const ground = (s, a) => Math.min(s.botZ(a.xWing) - 0.64 * s.sw, -a.propDiam / 2 - 0.23);
@@ -301,8 +346,8 @@
 
   /** Where things stand along the body: firewall, spars, gear, end of the cabin, tailplane. geom: from the bench (root chord cr). */
   function places(ac, geom) {
-    const sh = shape(ac.fusLength, ac.fusWidth), high = ac.wingMount !== 'low', fire = 1.56 * sh.sz, crh = 2 * ac.hArea / (ac.hSpan * 1.6), tail = Math.min(0.93 * ac.fusLength, ac.xWing + ac.hArm), end = Math.min(0.97 * ac.fusLength, tail + 0.55 * crh);
-    const fs = Math.max(fire + 0.1, ac.xWing + ((ac.stFront == null ? 0.25 : ac.stFront) - 0.25) * geom.cr), rs = Math.max(fs + 0.25, ac.xWing + ((ac.stRear == null ? 0.7 : ac.stRear) - 0.25) * geom.cr), gear = ac.xWing + 0.5, cabin = Math.max(rs + 0.2, 4.42 * sh.sz);
+    const sh = bodyOf(ac, geom.cr), high = ac.wingMount !== 'low', fire = sh.at(1.56), crh = 2 * ac.hArea / (ac.hSpan * 1.6), tail = Math.min(0.93 * sh.L, ac.xWing + ac.hArm), end = Math.min(0.97 * sh.L, tail + 0.55 * crh);
+    const fs = Math.max(fire + 0.1, ac.xWing + ((ac.stFront == null ? 0.25 : ac.stFront) - 0.25) * geom.cr), rs = Math.max(fs + 0.25, ac.xWing + ((ac.stRear == null ? 0.7 : ac.stRear) - 0.25) * geom.cr), gear = ac.xWing + 0.5, cabin = Math.max(rs + 0.2, sh.at(4.42));
     return { sh, high, fire, fs, rs, gear, onBody: high, cabin, tail: Math.max(tail, cabin + 0.3), end: Math.max(end, cabin + 0.5), h: -ground(sh, ac), fixed: !(ac.gearDA <= 0.02) };
   }
   /** Mass of what the body carries: [{ name, m, z, half }] spread evenly over z - half to z + half, and the wing with its fuel. Raymer's statistics for engine and tail. */
@@ -326,7 +371,7 @@
   function ofAircraft(ac, r, o) {
     const pl = places(ac, r.model.geom), pr = value(ac, 'bdPress') * 1e3, solid = (z, name) => ({ z, name, solid: true }), strong = [solid(pl.fire, 'firewall'), { z: pl.fs, name: 'front spar' }, { z: pl.rs, name: 'rear spar' }, solid(pl.tail, 'tailplane'), solid(pl.end, 'end')];
     if (pl.onBody) { const near = strong.find((s) => !s.solid && Math.abs(s.z - pl.gear) < 0.08); if (near) { near.gear = true; pl.gear = near.z; } else strong.push({ z: pl.gear, name: 'gear', gear: true }); } if (pr) strong.push(solid(pl.cabin, 'pressure bulkhead'));
-    const key = JSON.stringify([ac.fusLength, ac.fusWidth, value(ac, 'bdStr'), value(ac, 'bdFrames'), strong.map((s) => [s.z, s.name])]); let g = o && o.geo; if (!g || g.key !== key) { g = geometry({ at: (z) => (a) => pl.sh.point(z, a), n: value(ac, 'bdStr'), frames: value(ac, 'bdFrames'), strong }); g.key = key; }
+    const key = JSON.stringify([ac.fusLength, ac.fusWidth, fitOf(ac, r.model.geom.cr), value(ac, 'bdStr'), value(ac, 'bdFrames'), strong.map((s) => [s.z, s.name])]); let g = o && o.geo; if (!g || g.key !== key) { g = geometry({ at: (z) => (a) => pl.sh.point(z, a), n: value(ac, 'bdStr'), frames: value(ac, 'bdFrames'), strong }); g.key = key; }
     const B = model(g, { mat: S.MATERIALS[value(ac, 'bdMat')], skin: value(ac, 'bdSkin') / 1e3, strA: value(ac, 'bdStrA') / 1e6, depth: value(ac, 'bdFrame') / 1e3, cap: value(ac, 'bdCap') / 1e6 });
     const frame = (n) => g.frames.find((f) => f.name === n || (n === 'gear' && f.gear)); B.pl = pl; B.vn = r.vn; B.W = r.model.wb.to.m * G0; B.cargo = cargo(ac, r, B, pl, o && o.wing != null ? o.wing : 0.1 * ac.mtow); B.Iyy = ac.mtow * (ac.fusLength * ac.rgy / 2) ** 2; B.tail = (o && o.tail) || [0, 0];
     // fittings, as shares of the way round from the crown: a strut-braced wing hangs its load low on the front frame
@@ -424,7 +469,7 @@
     return out;
   }
 
-  const API = { shape, layout, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
+  const API = { shape, bodyOf, fitOf, leastXWing, layout, FUS0, around, ring, sway, geometry, model, frameSection, strongSection, beam, hang, section, solve, nodal, DEFAULTS, KEYS, value, places, cargo, tailLoad, ofAircraft, gearLoad, sinkRate, required, load, run, breaking, cases, holds, size, layouts, statistic, heightFor, MOMENTS, GAUGE };
   root.WWFuselage = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof self !== 'undefined' ? self : this);

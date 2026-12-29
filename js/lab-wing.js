@@ -4,8 +4,8 @@
  * factor, the pull to destruction, sizing, layouts compared by weight, vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261229c';
-import { setSlider } from './slider.js?v=20261229c';
+import * as Ink from './contour.js?v=20261229j';
+import { setSlider } from './slider.js?v=20261229j';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -69,7 +69,7 @@ export function createWing(ctx) {
   function clear() { if (!grp) return; grp.removeFromParent(); grp.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== mat) o.material.dispose(); }); grp = null; }
   /** Triangles that follow the model: four corners per panel, both wings, and bars for the caps and stringers. */
   function build() {
-    clear(); const craft = ctx.view.craft; if (!craft || !st) return; if (!st.bars) { const by = {}; st.M.rods.forEach((r, i) => { (by[r.bay] || (by[r.bay] = [])).push(i); }); st.bars = st.M.quads.map((q) => (q.kind === 'skin' ? (by[q.bay] || []).filter((i) => st.M.rods[i].n.every((k) => q.n.includes(k))) : [])); } craft.wingParts.forEach((o) => { o.visible = false; }); const M = st.M; grp = new THREE.Group();
+    clear(); const craft = ctx.view.craft; if (!craft || !st) return; if (!st.bars) { const by = {}; st.M.rods.forEach((r, i) => { (by[r.bay] || (by[r.bay] = [])).push(i); }); st.bars = st.M.quads.map((q) => (q.kind === 'skin' ? (by[q.bay] || []).filter((i) => st.M.rods[i].n.every((k) => q.n.includes(k))) : [])); } [...craft.wingParts, craft.root].forEach((o) => { o.visible = false; }); const M = st.M; grp = new THREE.Group();
     const q4 = M.quads.length, ends = M.nb, count = 2 * (q4 + ends * (2 + open().length)) * 6 + (M.per - 1) * 6, geo = (k) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(k * 3), 3)); g.setAttribute('base', new THREE.BufferAttribute(new Float32Array(k * 3), 3)); g.setAttribute('val', new THREE.BufferAttribute(new Float32Array(k * 4), 4)); g.setAttribute('spot', new THREE.BufferAttribute(new Float32Array(k * 2), 2)); return g; };
     mat = mat || Ink.material(null, true); mesh = new THREE.Mesh(geo(count), mat); mesh.frustumCulled = false;
     const e = 2 * q4 * 8 * 3; const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(e), 3)); mesh.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1f2a1b, transparent: true, opacity: 0.26 })); mesh.lines.frustumCulled = false;
@@ -321,7 +321,7 @@ export function createWing(ctx) {
   }
   return {
     open() { on = true; broken = pulling = over = held = null; key = ''; if (study && study.key !== studyKey()) study = null; ctx.world.dim(true); ctx.view.setOption('liftMode', 'off'); controls(); camera(false); ctx.read.innerHTML = '<h2>Building the wing</h2>'; setTimeout(() => { if (on) analyse(false).then(side); }, 30); raf = requestAnimationFrame(tick); canvas().addEventListener('pointermove', point); canvas().addEventListener('pointerleave', point); canvas().addEventListener('pointerdown', grab, true); canvas().addEventListener('pointermove', drag); canvas().addEventListener('pointerup', drop); canvas().addEventListener('pointercancel', drop); },
-    close() { drop(); aim(null); if (study && study.run) study = null; on = false; canvas().removeEventListener('pointerdown', grab, true); canvas().removeEventListener('pointermove', drag); canvas().removeEventListener('pointerup', drop); canvas().removeEventListener('pointercancel', drop); canvas().removeEventListener('pointermove', point); canvas().removeEventListener('pointerleave', point); flag.remove(); tip.remove(); ctx.key.hidden = true; ctx.key.removeEventListener('click', see); token++; sizing = false; cancelAnimationFrame(raf); clearTimeout(calmDown); clear(); if (ctx.view.craft) ctx.view.craft.wingParts.forEach((o) => { o.visible = true; }); ctx.world.dim(false); ctx.tray.removeEventListener('click', press); ctx.side.removeEventListener('click', pick); },
+    close() { drop(); aim(null); if (study && study.run) study = null; on = false; canvas().removeEventListener('pointerdown', grab, true); canvas().removeEventListener('pointermove', drag); canvas().removeEventListener('pointerup', drop); canvas().removeEventListener('pointercancel', drop); canvas().removeEventListener('pointermove', point); canvas().removeEventListener('pointerleave', point); flag.remove(); tip.remove(); ctx.key.hidden = true; ctx.key.removeEventListener('click', see); token++; sizing = false; cancelAnimationFrame(raf); clearTimeout(calmDown); clear(); if (ctx.view.craft) [...ctx.view.craft.wingParts, ctx.view.craft.root].forEach((o) => { o.visible = true; }); ctx.world.dim(false); ctx.tray.removeEventListener('click', press); ctx.side.removeEventListener('click', pick); },
     changed, redraw() { side(); },
     compare, get state() { return { n, res, st, study, skin, broken, busy, view, what, scale, peak }; }, see(k) { what = k; if (k === 'buckle') skin = true; toggles(); paint(); readout(); }, set(q) { n = q; paint(); readout(); }, pull, sizeIt, setView,
   };

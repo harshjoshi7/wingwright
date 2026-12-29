@@ -17,22 +17,22 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1f2a1b">
-  <link rel="stylesheet" href="css/style.css?v=20261229c">
-  <link rel="stylesheet" href="css/hangar.css?v=20261229c">
-  <link rel="stylesheet" href="css/lab.css?v=20261229c">
-  <link rel="stylesheet" href="css/phone.css?v=20261229c" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
+  <link rel="stylesheet" href="css/style.css?v=20261229j">
+  <link rel="stylesheet" href="css/hangar.css?v=20261229j">
+  <link rel="stylesheet" href="css/lab.css?v=20261229j">
+  <link rel="stylesheet" href="css/phone.css?v=20261229j" media="(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
   <link rel="modulepreload" href="vendor/three/three.module.min.js">
   <link rel="modulepreload" href="vendor/three/three.core.min.js">
   <link rel="modulepreload" href="vendor/three/OrbitControls.js">
-  <link rel="modulepreload" href="js/world.js?v=20261229c">
-  <link rel="modulepreload" href="js/smoke.js?v=20261229c">
-  <link rel="modulepreload" href="js/scene3d.js?v=20261229c">
-  <link rel="modulepreload" href="js/craft3d.js?v=20261229c">
-  <link rel="modulepreload" href="js/slider.js?v=20261229c">
-  <link rel="modulepreload" href="js/lab-foil.js?v=20261229c">
-  <link rel="modulepreload" href="js/lab-air.js?v=20261229c">
-  <link rel="modulepreload" href="js/lab-wing.js?v=20261229c">
+  <link rel="modulepreload" href="js/world.js?v=20261229j">
+  <link rel="modulepreload" href="js/smoke.js?v=20261229j">
+  <link rel="modulepreload" href="js/scene3d.js?v=20261229j">
+  <link rel="modulepreload" href="js/craft3d.js?v=20261229j">
+  <link rel="modulepreload" href="js/slider.js?v=20261229j">
+  <link rel="modulepreload" href="js/lab-foil.js?v=20261229j">
+  <link rel="modulepreload" href="js/lab-air.js?v=20261229j">
+  <link rel="modulepreload" href="js/lab-wing.js?v=20261229j">
 </head>
 <body class="hangar">
   <div id="splash" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v20h-2zM2 9h20v3H2zM7 19h10v2H7z"/></svg><b>Wingwright</b><p>Opening the hangar</p></div>
@@ -158,9 +158,10 @@
         <div class="looks" role="group" aria-label="Camera"><button type="button" data-look="iso">3/4</button><button type="button" data-look="side">Side</button><button type="button" data-look="top">Top</button><button type="button" data-look="front">Front</button></div>
         <button type="button" class="b-smoke" id="btn-smoke" aria-pressed="false">Blow smoke</button>
         <button type="button" class="b-smoke" id="btn-ctl" aria-pressed="false">Control surfaces</button>
-        <div class="paints" id="paints" role="group" aria-label="Paint"></div>
+        <button type="button" class="b-smoke b-paint" id="btn-paint" aria-pressed="false"><i aria-hidden="true"></i>Paint</button>
         <div class="fix"><button type="button" id="h-undo" disabled>Undo</button><button type="button" id="h-reset">Start over</button></div>
       </div>
+      <section class="shop" id="shop" aria-label="Paint shop" hidden></section>
       <div class="tunnel"><label for="alpha">Angle of attack</label><output id="alpha-out" for="alpha"></output><input type="range" id="alpha" min="-2" max="22" step="0.1" value="6"><p id="smoke-read" aria-live="polite"></p></div>
       <div class="tray"><p id="hint" class="hint-line"></p><ul id="dials"></ul></div>
       <div class="runbar"><div class="rb-top"><span id="run-say"></span><strong id="run-big"></strong><span id="run-kmh"></span></div><div class="rb-track"><i id="run-fill"></i><div id="run-marks"></div></div><div class="rb-foot"><span id="run-note"></span><button type="button" id="run-skip">Skip to the result</button></div></div>
@@ -355,26 +356,26 @@
 
   <article id="report" class="report" aria-hidden="true"></article>
 
-  <script src="js/physics.js?v=20261229c"></script>
+  <script src="js/physics.js?v=20261229j"></script>
   <script>setTimeout(() => { if (!document.body.classList.contains('loaded')) document.querySelector('#splash p').innerHTML = 'This takes longer than usual. Check the connection, then <a href="">load the page again</a>.'; }, 15000);</script>
-  <script src="js/presets.js?v=20261229c"></script>
-  <script src="js/airfoils.js?v=20261229c"></script>
-  <script src="js/airfoil.js?v=20261229c"></script>
-  <script src="js/flow2d.js?v=20261229c"></script>
-  <script src="js/field.js?v=20261229c"></script>
-  <script src="js/body.js?v=20261229c"></script>
-  <script src="js/lattice.js?v=20261229c"></script>
-  <script src="js/structure.js?v=20261229c"></script>
-  <script src="js/fuselage.js?v=20261229c"></script>
-  <script src="js/analysis.js?v=20261229c"></script>
-  <script src="js/openflight.js?v=20261229c"></script>
-  <script src="js/flysim.js?v=20261229c"></script>
-  <script src="js/charts.js?v=20261229c"></script>
-  <script src="js/c172s_poh.js?v=20261229c"></script>
-  <script src="js/validation.js?v=20261229c"></script>
-  <script src="js/missions.js?v=20261229c"></script>
-  <script type="module" src="js/app.js?v=20261229c"></script>
-  <script type="module" src="js/hangar.js?v=20261229c"></script>
-  <script type="module" src="js/lab.js?v=20261229c"></script>
+  <script src="js/presets.js?v=20261229j"></script>
+  <script src="js/airfoils.js?v=20261229j"></script>
+  <script src="js/airfoil.js?v=20261229j"></script>
+  <script src="js/flow2d.js?v=20261229j"></script>
+  <script src="js/field.js?v=20261229j"></script>
+  <script src="js/body.js?v=20261229j"></script>
+  <script src="js/lattice.js?v=20261229j"></script>
+  <script src="js/structure.js?v=20261229j"></script>
+  <script src="js/fuselage.js?v=20261229j"></script>
+  <script src="js/analysis.js?v=20261229j"></script>
+  <script src="js/openflight.js?v=20261229j"></script>
+  <script src="js/flysim.js?v=20261229j"></script>
+  <script src="js/charts.js?v=20261229j"></script>
+  <script src="js/c172s_poh.js?v=20261229j"></script>
+  <script src="js/validation.js?v=20261229j"></script>
+  <script src="js/missions.js?v=20261229j"></script>
+  <script type="module" src="js/app.js?v=20261229j"></script>
+  <script type="module" src="js/hangar.js?v=20261229j"></script>
+  <script type="module" src="js/lab.js?v=20261229j"></script>
 </body>
 </html>

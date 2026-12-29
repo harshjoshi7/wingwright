@@ -4,8 +4,8 @@
  * loads as arrows, each test up to the break, sizing, and layouts compared by weight.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261229c';
-import { setSlider } from './slider.js?v=20261229c';
+import * as Ink from './contour.js?v=20261229j';
+import { setSlider } from './slider.js?v=20261229j';
 
 const KT = 0.514444, G0 = 9.80665, rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), METAL = [0.75, 0.77, 0.72], STOUT = rgb(0xd9b44a), SHEET = [0.62, 0.65, 0.58], HOLD = rgb(0x1b211a);
 const RAMP = Array.from({ length: 10 }, (_, i) => Ink.heat((i + 0.5) / 10).map((v) => v / 255));
@@ -54,7 +54,7 @@ export function createBody(ctx) {
     grp = new THREE.Group(); mat = mat || Ink.material(null, true); mesh = new THREE.Mesh(buffer((2 * N + 20) * NP * 6), mat); mesh.frustumCulled = false; const lines = new THREE.BufferGeometry(); lines.setAttribute('position', new THREE.BufferAttribute(new Float32Array((g.frames.length * NP + g.n * N) * 6), 3)); mesh.lines = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: 0x1f2a1b, transparent: true, opacity: 0.3 })); mesh.lines.frustumCulled = false;
     ribs = new THREE.Mesh(buffer(g.frames.length * NP * 12), mat); ribs.frustumCulled = false; bars = new THREE.Mesh(buffer(Math.max(1, g.n * N) * 24), mat); bars.frustumCulled = false; forces = new THREE.Group(); grp.add(mesh, mesh.lines, ribs, bars, forces); craft.grp.add(grp);
     // nose and tail tip: carried along, not part of the model
-    const sh = B.pl.sh, L = App.current.fusLength, zs = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); mesh.ends = [zs(sh.spinL, g.z0, 14), zs(g.z1, L, 4)].map((list) => list.map((z) => ({ z, p: F.around((a) => sh.point(z, a), NP) })));
+    const sh = B.pl.sh, L = sh.L, zs = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n); mesh.ends = [zs(sh.spinL, g.z0, 14), zs(g.z1, L, 4)].map((list) => list.map((z) => ({ z, p: F.around((a) => sh.point(z, a), NP) })));
     home = [...craft.zone.nose, ...craft.zone.tail, ...craft.zone.gear].map((o) => ({ o, p: o.position.clone(), q: o.quaternion.clone(), tail: craft.zone.tail.includes(o), gear: craft.zone.gear.includes(o), nose: craft.zone.nose.includes(o) })); craft.zone.trim.forEach((o) => { if (!o.userData.rest) o.userData.rest = o.geometry.attributes.position.array.slice(); });
   }
   function hide(craft) { craft.wingParts.forEach((o) => { o.visible = false; }); craft.zone.hull.forEach((o) => { o.visible = false; }); craft.zone.trim.forEach((o) => { o.visible = skin && o.material.metalness > 0.4; }); }      // of the trim only the glass stays: it says where the windows are
