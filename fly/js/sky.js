@@ -27,7 +27,7 @@ const LIGHT = [
   [90, "#2763b4", "#c6daea", "#fffaf0", "#ffffff", "#ffffff", 1],
 ].map(r => [r[0], ...r.slice(1, 6).map(c => new THREE.Color(c)), r[6]]);
 
-const MOON = new THREE.Color("#8a9cc6");
+const MOON = new THREE.Color("#8a9cc6"), MOONLIGHT = new THREE.Vector3(-0.45, 0.75, 0.48).normalize();
 
 // tileable noise: r = soft clouds, g = a second pattern, b = fine grain; shared by sky, water and ground
 let _noise = null;
@@ -62,7 +62,9 @@ export const AIR = {
   uCumulus: { value: null }, uCumulusReady: { value: 0 },
   uPaving: { value: null }, uPavingReady: { value: 0 },
   uRelief: { value: null }, uReliefReady: { value: 0 },
-  uVolume: { value: 0 }, uWinter: { value: 0 }, uBeam: { value: new THREE.Vector4() },
+  uVolume: { value: 0 }, uWinter: { value: 0 }, uBeam: { value: new THREE.Vector4() }, uBeamK: { value: 0 },
+  uGlare: { value: 1 }, uRun: { value: new THREE.Vector4() }, uRunSize: { value: new THREE.Vector4() },                       // how far lamps go beyond white (graphics.js); the runway: corner and direction, length, width, displaced thresholds
+  uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, uMirrorK: { value: 0 },                                  // the aircraft upside down, for a wet runway (mirror.js)
   uCloudMap: { value: null }, uLayer: { value: new THREE.Vector3() },
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
   uSunCol: { value: new THREE.Color() }, uTint: { value: new THREE.Color() }, uDay: { value: 1 }, uHaze: { value: 1 / 42000 }, uTime: { value: 0 }, uCirrus: { value: 0.4 }, uNoise: { value: null },
@@ -98,6 +100,23 @@ float lightAt(vec3 w, float off) {
   /** Builds every material below root anew with the current choice. */
   renew(root) { root.traverse(o => [o.material].flat().forEach(m => { if (!m) return; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return; m.needsUpdate = true; })); },
 };
+// Light that lamps throw on the ground after dark: those of the runway, and the landing light of the aircraft.
+export const LAMPS_GLSL = `
+uniform vec4 uRun, uRunSize, uBeam; uniform float uBeamK;
+vec3 lampLight(vec3 w) {
+  float dark = 1. - smoothstep(.12, .62, uDay); vec3 sum = vec3(0.);
+  if (uBeamK > 0. && dark > 0.) {                                  // two overlapping pools, long and soft, straight ahead
+    vec2 d = w.xz - uBeam.xy; float ahead = dot(d, uBeam.zw), off = dot(d, vec2(-uBeam.w, uBeam.z)) / (3.2 + .15 * max(ahead, 0.));
+    sum += vec3(1., .93, .8) * uBeamK * dark * 2.8 * smoothstep(1., 26., ahead) * (1. - smoothstep(110., 340., ahead)) / (1. + ahead * ahead / 4200.) * exp(-off * off);
+  }
+  vec2 d = w.xz - uRun.xy; float s = dot(d, uRun.zw), c = dot(d, vec2(-uRun.w, uRun.z)), half_ = uRunSize.y * .5;
+  if (dark <= 0. || uRunSize.x < 1. || abs(c) > half_ + 30. || s < -40. || s > uRunSize.x + 40.) return sum;
+  float a = s - clamp(floor(s / 60. + .5) * 60., 0., uRunSize.x), k = abs(c) - half_ - 1.5, r = a * a + k * k;                          // edge lamps every 60 m
+  sum += vec3(1., .85, .6) * dark * 2.6 / (1. + r * .22) * (1. - smoothstep(200., 700., r));
+  float row = 1. - smoothstep(half_, half_ + 5., abs(c)), g1 = s - uRunSize.z + 2., g2 = uRunSize.x - uRunSize.w + 2. - s, r1 = s + 3., r2 = uRunSize.x + 3. - s;
+  sum += dark * row * (vec3(.12, 1., .32) * (1.5 / (1. + g1 * g1 * .8) + 1.5 / (1. + g2 * g2 * .8)) + vec3(1., .12, .08) * (1.1 / (1. + r1 * r1 * .8) + 1.1 / (1. + r2 * r2 * .8)));
+  return sum;
+}`;
 // inAir: thin is the mean of exp(-y / 2200) between the camera and the point. Written as the difference of the two
 // exponentials over the height difference, it came out negative on an Android phone for everything below the camera, which
 // turned black. This form (exp of the middle height times sinh(u) / u as a series) has only positive factors.
@@ -105,7 +124,7 @@ export const AIR_GLSL = `
 uniform vec3 uSun, uZen, uHor, uGlow, uSunCol, uTint; uniform float uDay, uHaze, uTime, uCirrus, uRain, uWet; uniform sampler2D uNoise;
 // Soft sunlight mask for the same moving cloud layer as the visible puffs.
 uniform sampler2D uCloudMap;
-uniform float uWinter, uVolume; uniform vec4 uBeam;
+uniform float uWinter, uVolume;
 uniform vec3 uLayer;
 float cloudLight(vec3 world) {
   #ifdef DETAIL
@@ -180,13 +199,13 @@ export function inAir(mat, patch) {
 
 // A material for things built in shader code: `vertex` sets pos, nor and vC (colour); `fragment` may change the colour c,
 // the normal n and the light it gives off (glow). Sunlight, sky light and distance are added here.
-const LIGHT_GLSL = `vec3 spot = vec3(0.); vec3 lit(vec3 c, vec3 n) {             // spot: from the painted point to the one that the sun has to reach
+const LIGHT_GLSL = `${LAMPS_GLSL} vec3 spot = vec3(0.); vec3 lit(vec3 c, vec3 n) {             // spot: from the painted point to the one that the sun has to reach
   float day = .12 + .88 * uDay, s = max(dot(n, uSun), 0.) * smoothstep(-.02, .1, uSun.y);
   #ifdef SHADE
     if (s > 0.) s *= lightAt(cameraPosition + vAir + spot, .1);
   #endif
   s *= cloudLight(cameraPosition + vAir);
-  return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay * (1. - .86 * uRain));
+  return c * (mix(mix(uHor, uZen, .3), vec3(dot(uHor, vec3(.33))), .55) * (.5 + .16 * n.y) * day + uSunCol * s * .74 * uDay * (1. - .86 * uRain) + lampLight(cameraPosition + vAir) * max(n.y, .35));
 }`;
 export const surface = (vertex, fragment, uniforms = {}, more = {}) => new THREE.ShaderMaterial({ defines: LOOK.defines, uniforms: { ...AIR, ...uniforms }, toneMapped: false, ...more,
   vertexShader: `#include <common>
@@ -289,7 +308,8 @@ export class SkySystem {
     this.sun.color.copy(AIR.uSunCol.value); this.sun.intensity = 3.4 * day * THREE.MathUtils.clamp((deg + 1) / 6, 0, 1); this.hemi.intensity = 0.8 + 0.4 * day;      // a sun on the horizon lights the ground's haze, no longer the aircraft
     this.hemi.color.copy(AIR.uZen.value).lerp(AIR.uHor.value, 0.15 + 0.45 * day).lerp(MOON, 0.3 * (1 - day));        // at dusk mostly the blue from overhead, at night a little moonlight
     this.renderer.toneMappingExposure = 0.62 + 0.2 * day;
-    this.night = 1 - day; this.elevationDeg = deg;
+    this.night = 1 - day; this.elevationDeg = deg; this.from = this.dir;
+    if (deg < -4) { this.from = MOONLIGHT; this.sun.color.copy(MOON); this.hemi.intensity *= 2.4; this.sun.intensity = 0.9 * THREE.MathUtils.smoothstep(-deg, 4, 9); }      // the aircraft keeps its shape in the dark
     this.clearSun = this.sun.intensity;
     this.clearHemi = this.hemi.intensity;
     this.rainAt(AIR.uWet.value, 0);
@@ -312,7 +332,7 @@ export class SkySystem {
     const old = m.made; m.made = m.maker.fromScene(m.scene, 0, 0.1, 200); old?.dispose(); return m.made.texture;
   }
   follow(pos) {          // the sunlight comes from the same side wherever the aircraft is
-    this.sun.position.copy(pos).addScaledVector(this.dir, 100);
+    this.sun.position.copy(pos).addScaledVector(this.from, 100);
     this.sun.target.position.copy(pos);
   }
   // ---------------------------------------------------------------- cumulus: soft quads lit by the sun, drawn back to front

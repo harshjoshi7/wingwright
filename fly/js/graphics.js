@@ -6,12 +6,13 @@ import { LOOK, AIR } from "./sky.js";
 import { Shade } from "./shade.js";
 
 // ratio: pixels drawn per point of the screen, from and to; samples: per pixel at edges; shade: pixels across a shadow map; corners: darker where things meet;
+// glow: lamps shine beyond white at night and bleed into the picture around them; mirror: sharpness of what a wet runway reflects;
 // photoZ, fine, photos: sharpest level of the aerial photos, four at once, how many are kept; detail: grass and soil close up; reach: how far trees are drawn
 const LEVELS = {
-  low: { ratio: [0.7, 1], samples: 4, shade: 0, corners: 0, photoZ: 17, fine: false, photos: 400, detail: false, aniso: 4, reach: 0.6 },
-  medium: { ratio: [0.85, 1.5], samples: 4, shade: 1024, corners: 0, photoZ: 18, fine: false, photos: 500, detail: true, aniso: 4, reach: 0.8 },
-  high: { ratio: [1, 2], samples: 4, shade: 2048, corners: 8, photoZ: 19, fine: true, photos: 260, detail: true, aniso: 8, reach: 1 },
-  ultra: { ratio: [1.5, 3], samples: 8, shade: 4096, corners: 14, photoZ: 19, fine: true, photos: 420, detail: true, aniso: 16, reach: 1.6 },
+  low: { ratio: [0.7, 1], glow: false, mirror: 0, samples: 4, shade: 0, corners: 0, photoZ: 17, fine: false, photos: 400, detail: false, aniso: 4, reach: 0.6 },
+  medium: { ratio: [0.85, 1.5], glow: true, mirror: 0.35, samples: 4, shade: 1024, corners: 0, photoZ: 18, fine: false, photos: 500, detail: true, aniso: 4, reach: 0.8 },
+  high: { ratio: [1, 2], glow: true, mirror: 0.5, samples: 4, shade: 2048, corners: 8, photoZ: 19, fine: true, photos: 260, detail: true, aniso: 8, reach: 1 },
+  ultra: { ratio: [1.5, 3], glow: true, mirror: 0.75, samples: 8, shade: 4096, corners: 14, photoZ: 19, fine: true, photos: 420, detail: true, aniso: 16, reach: 1.6 },
 };
 const PHONE = {
   low: { ratio: [0.75, 1.25], photoZ: 17, photos: 300, detail: false, reach: 0.4 }, medium: { ratio: [0.75, 2], photoZ: 17, photos: 400, detail: false, reach: 0.55 },
@@ -30,7 +31,7 @@ export class Graphics {
     let reversed = false; if (!phone) { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
     this.renderer = new THREE.WebGLRenderer({ antialias: phone, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
     const gl = this.gl = this.renderer.getContext(); if (reversed) { const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1); LOOK.defines.REVERSED = 1; }      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
-    this.reversed = reversed; this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
+    this.reversed = reversed; this.bright = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
     this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
@@ -52,6 +53,11 @@ export class Graphics {
     // The relief map is sampled at four scales. Use trilinear filtering here
     // to keep the cost of oblique views bounded across the landscape.
     load("ww-relief.png", AIR.uRelief, AIR.uReliefReady, true);
+  }
+  /** After dark the picture keeps values above white, so that lamps can glow. By day nothing needs them, and the picture stays small. */
+  dark(night) {
+    const on = this.bright && !!this.L.glow && night > (this.night ? 0.35 : 0.45); AIR.uGlare.value = on ? 1 + 5 * THREE.MathUtils.smoothstep(night, 0.35, 0.9) : 1;
+    if (on === !!this.night) return; this.night = on; this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size();
   }
   get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
   get top() { const [lo, hi] = this.L.ratio; return Math.max(lo, Math.min(hi, devicePixelRatio * (this.level === "ultra" && !this.phone ? 1.5 : 1))); }
@@ -78,13 +84,28 @@ export class Graphics {
       const depthTexture = new THREE.DepthTexture(w, h, this.reversed ? THREE.FloatType : THREE.UnsignedIntType), most = this.gl.getParameter(this.gl.MAX_SAMPLES);
       this.target = new THREE.WebGLRenderTarget(w, h, { samples: Math.min(most, this.L.samples), depthTexture, resolveDepthBuffer: this.corners && this.L.corners > 0 });
       // the finished colours of the screen go into it, as if it were the screen itself
-      this.target.isXRRenderTarget = true; this.target.texture.colorSpace = THREE.SRGBColorSpace; this.target.texture.internalFormat = "RGBA8";
+      this.target.isXRRenderTarget = true; this.target.texture.colorSpace = THREE.SRGBColorSpace; this.target.texture.internalFormat = this.night ? "RGBA16F" : "RGBA8"; if (this.night) this.target.texture.type = THREE.HalfFloatType;
     } else this.target.setSize(w, h);
     const a = Math.max(1, w >> 1), b = Math.max(1, h >> 1); if (this.corners) (this.nook ??= new THREE.WebGLRenderTarget(a, b, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false })).setSize(a, b);
+    if (this.night) for (let i = 0, x = w >> 2, y = h >> 2; i < 5; i++, x >>= 1, y >>= 1) ((this.halo ??= [])[i] ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })).setSize(Math.max(1, x), Math.max(1, y));
+    else if (this.halo) { this.halo.forEach(t => t.dispose()); this.halo = null; }
   }
   passes() {
     const near = `uniform sampler2D uDepth; uniform vec2 uK; float away(vec2 uv) { float z = texture2D(uDepth, uv).r; ${this.reversed ? "return uK.x / (z + uK.y);" : "return exp2(z * uK.x) - 1.;"} }`;
-    this.uniforms = { uBeads: { value: new THREE.Vector3() }, uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 } };
+    this.uniforms = { uBeads: { value: new THREE.Vector3() }, uPic: { value: null }, uNook: { value: null }, uDepth: { value: null }, uK: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector4() }, uMany: { value: 8 }, uOn: { value: 0 }, uSharp: { value: 0.2 }, uFrom: { value: null }, uStep: { value: new THREE.Vector2() }, uFirst: { value: 0 }, uHalo: { value: null }, uHaloK: { value: 0 } };
+    // The glow of bright lamps: the picture gets smaller five times and keeps only what is bright, then each size is laid softly
+    // over the next larger one. Single bright pixels count less, or the glow of a distant lamp would flicker.
+    this.shrink = pass(`uniform sampler2D uFrom; uniform vec2 uStep; uniform float uFirst;
+      vec4 bright(vec2 uv) { vec3 c = min(texture2D(uFrom, uv).rgb, vec3(6.)); if (uFirst < .5) return vec4(c, 1.); float m = max(c.r, max(c.g, c.b)); return vec4(c * smoothstep(.62, 1.15, m), 1.) / (1. + m); }
+      void main() {
+        vec4 s = bright(vUv) * 4.; for (float x = -1.; x < 2.; x += 2.) for (float y = -1.; y < 2.; y += 2.) s += bright(vUv + vec2(x, y) * uStep) + .5 * bright(vUv + vec2(x, y) * uStep * 2.);
+        gl_FragColor = vec4(s.rgb / s.a, 1.);
+      }`, this.uniforms);
+    this.grow = pass(`uniform sampler2D uFrom; uniform vec2 uStep;
+      void main() {
+        vec3 s = texture2D(uFrom, vUv).rgb * 4.; for (float x = -1.; x < 2.; x += 2.) { s += (texture2D(uFrom, vUv + vec2(x, 0.) * uStep).rgb + texture2D(uFrom, vUv + vec2(0., x) * uStep).rgb) * 2.; for (float y = -1.; y < 2.; y += 2.) s += texture2D(uFrom, vUv + vec2(x, y) * uStep).rgb; }
+        gl_FragColor = vec4(s / 16., 1.);
+      }`, this.uniforms); Object.assign(this.grow, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
     // How much of the open sky the things close by hide from each point, from the distances in the picture. Out: light left, distance.
     this.nooks = pass(`${near} uniform vec2 uPx; uniform vec4 uLens; uniform float uMany;
       vec3 at(vec2 uv) { float d = away(uv); return vec3((uv * 2. - 1. + uLens.zw) / uLens.xy, -1.) * d; }
@@ -99,7 +120,7 @@ export class Graphics {
         }
         gl_FragColor = vec4(1. - smoothstep(0., 1., hid / uMany * 1.5) * (1. - smoothstep(400., 1500., d)), d, 0., 1.);
       }`, this.uniforms);
-    this.last = pass(`${near} uniform sampler2D uPic, uNook; uniform vec2 uPx; uniform float uOn, uSharp; uniform vec3 uBeads;
+    this.last = pass(`${near} uniform sampler2D uPic, uNook, uHalo; uniform vec2 uPx; uniform float uOn, uSharp, uHaloK; uniform vec3 uBeads;
       // One layer on the glass. A bead slowly grows, slips and is swept
       // upwards by airflow. Sample the scene through its rounded edge.
       vec3 windshield(vec3 c) {
@@ -129,7 +150,8 @@ export class Graphics {
           for (int i = 0; i < 4; i++) { vec2 q = texture2D(uNook, vUv + vec2(i < 2 ? -2. : 2., (i & 1) == 0 ? -2. : 2.) * uPx).rg; float w = 1. / (.03 + abs(q.y - min(z, 1500.)) / z); sum += q.x * w; all += w; }
           c *= sum / all;
         }
-        gl_FragColor = vec4(windshield(c), 1.);
+        c = windshield(c); if (uHaloK > 0.) c = min(c, 1.) + texture2D(uHalo, vUv).rgb * uHaloK;
+        gl_FragColor = vec4(c, 1.);
       }`, this.uniforms);
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.sheet = new THREE.Mesh(g, this.last); this.sheet.frustumCulled = false; this.wall = new THREE.Scene(); this.wall.add(this.sheet); this.eye = new THREE.Camera();
   }
@@ -150,9 +172,15 @@ export class Graphics {
       R.setRenderTarget(t); R.render(scene, camera);
       u.uPic.value = t.texture; u.uDepth.value = t.depthTexture; u.uPx.value.set(1 / t.width, 1 / t.height); u.uLens.value.set(m[0], m[5], m[8], m[9]); u.uK.value.set(...(this.reversed ? [n * f / (f - n), n / (f - n)] : [Math.log2(f + 1), 0])); u.uOn.value = nooks ? 1 : 0; u.uMany.value = this.L.corners; u.uSharp.value = 0.2;
       if (nooks) { this.sheet.material = this.nooks; R.setRenderTarget(this.nook); R.render(this.wall, this.eye); u.uNook.value = this.nook.texture; }
-      this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = null;
+      u.uHaloK.value = 0; if (this.night) this.glow(R, u);
+      this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = u.uHalo.value = u.uFrom.value = null;
     }
     this.clock(false);
+  }
+  glow(R, u) {
+    const h = this.halo, draw = (m, from, to, first) => { u.uFrom.value = from.texture; u.uStep.value.set(1 / from.width, 1 / from.height); u.uFirst.value = first ? 1 : 0; this.sheet.material = m; R.setRenderTarget(to); R.render(this.wall, this.eye); }, clears = R.autoClear;
+    h.forEach((t, i) => draw(this.shrink, i ? h[i - 1] : this.target, t, !i)); R.autoClear = false; for (let i = h.length - 1; i > 0; i--) draw(this.grow, h[i], h[i - 1]); R.autoClear = clears;
+    u.uHalo.value = h[0].texture; u.uHaloK.value = 0.3;
   }
   /** How long the graphics card works on a picture, where the browser tells. */
   clock(start) {

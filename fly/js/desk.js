@@ -37,7 +37,7 @@ export function installDesk(ctx) {
     lockNote.hidden=!locked;
   }});
   let overlayTop=0;
-  let page="view", mode="full", shot="", selected="chase", light=false, panel=true, dimmer=1, paused=false, last=0;
+  let page="view", mode="full", shot="", selected="chase", light=null, panel=true, dimmer=1, paused=false, last=0;
   const body=document.body, desk=document.createElement("dialog");
   desk.id="fd";desk.setAttribute("aria-labelledby","fd-title");
   desk.innerHTML=`<header><div><h2 id="fd-title">Flight desk</h2><div id="fd-sub"></div></div><button id="fd-close" aria-label="Close flight desk">Close <kbd>Esc</kbd></button></header>
@@ -52,7 +52,8 @@ export function installDesk(ctx) {
   const rec=recorder(ctx,root), lab=tunnel(ctx,root);
   const blocked=()=>s.enabled&&s.electric;
   const busy=()=>!!ops.state.mission;
-  const toggle=(key,lock=false)=>button("flag-"+key,toggles[key],key==="volume"?!!AIR.uVolume.value:key==="light"?light:s[key],lock);
+  const lit=()=>light??(AIR.uDay.value<.5&&design?.kind!=="glider");          // comes on by itself after dark, until the pilot decides
+  const toggle=(key,lock=false)=>button("flag-"+key,toggles[key],key==="volume"?!!AIR.uVolume.value:key==="light"?lit():s[key],lock);
   const message=t=>note.textContent=t;
   const warn=()=>s.enabled ? [s.motor===2?"Engine out":s.motor===-1?"Left engine out":s.motor?"Right engine out":"",s.gear?"Gear jam":"",s.hydraulic?"Hydraulics":"",s.electric?"Electrical":"",s.ice>.06?"Ice "+pct(s.ice):"",s.engines&&s.fuel<s.capacity*.15?"Low fuel":"",Math.abs(s.wake)>.05?"Wake":""] .filter(Boolean).join(" · ") : "";
   function changeMode(m) {
@@ -62,7 +63,7 @@ export function installDesk(ctx) {
     const custom=["arc","nose","wing"].includes(m);
     setCam(custom?"chase":m);selected=m;shot=custom?m:"";
   }
-  function reset(){S.waypoint=null;overlayTop=0;ops.reset();rec.reset();last=0;light=false;guide.hidden=readings.hidden=switches.hidden=true;}
+  function reset(){S.waypoint=null;overlayTop=0;ops.reset();rec.reset();last=0;light=null;guide.hidden=readings.hidden=switches.hidden=true;}
   function close(){
     rec.stop();lab.close();desk.close();S.paused=paused;last=0;
     if(!pause.open)document.activeElement?.blur();
@@ -96,7 +97,7 @@ export function installDesk(ctx) {
       weather("0.25,0,0,0,0");clock(night?21:11);menu.own=true;changeMode("full");
     }
     fly(job==="engine" && s.engines===1 ? "short" : where);
-    if(job) {ops.start(job);S.message=null;light=job==="night";}
+    if(job) {ops.start(job);S.message=null;light=job==="night"||null;}
   }
   $("fd-go").onclick=()=>menu.on?start("air"):close();
   const select=(dict,k,value)=>row(Object.entries(dict).map(([id,label])=>button(k+"-"+id,label,value===id)));
@@ -206,7 +207,7 @@ export function installDesk(ctx) {
     }
     if(op==="flag"){
       if(id==="volume")AIR.uVolume.value=1-AIR.uVolume.value;
-      else if(id==="light")light=!light;
+      else if(id==="light")light=!lit();
       else {
         if(id==="winter"&&busy())return message("End the mission before changing season.");
         s[id]=!s[id];
@@ -280,7 +281,7 @@ export function installDesk(ctx) {
     scene(){
       cabinPower.value=blocked()?0:dimmer;
       rime.value=s.enabled?s.ice:0;
-      sky.update(light&&!menu.on);
+      sky.update(lit());
     },
     get viewName(){return shot ? views[shot] : "";},
     shot:()=>sky.shot(shot),

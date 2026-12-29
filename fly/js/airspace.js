@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { AIR } from "./sky.js";
 import { curvatureDrop } from "./geo.js";
 import { trafficAt } from "./systems.js";
+import { shapes, single } from "./airport.js";
 
 // Runway distance remaining in thousands of feet, facing each approach.
 function markers(strip) {
@@ -26,19 +27,15 @@ function markers(strip) {
 }
 
 function commuter() {
-  const g = new THREE.Group(), hull = new THREE.MeshStandardMaterial({color:0xe5e7df});
-  const stripe = new THREE.MeshStandardMaterial({color:0x234c68});
-  const shape = (mat,x,y,z,w,h,l,ang=0) => {
-    const part = new THREE.Mesh(new THREE.SphereGeometry(1,16,10), mat);
-    part.scale.set(w,h,l); part.position.set(x,y,z); part.rotation.y = ang; g.add(part);
-  };
-  shape(hull,0,0,0,1.22,1.32,10); shape(stripe,0,.64,-7.1,.84,.56,1.82);
-  shape(stripe,0,1.62,7.4,.16,2.45,1.65);
+  const g = new THREE.Group(), owner = new THREE.Color(0x234c68);
+  shapes().then(S => {
+    g.add(new THREE.Mesh(single(S.commuter,owner.toArray()), new THREE.MeshStandardMaterial({vertexColors:true, roughness:.45})));
+    const discs = new THREE.Mesh(single(S.commuter_discs), new THREE.MeshBasicMaterial({vertexColors:true, transparent:true, opacity:.2, depthWrite:false, side:THREE.DoubleSide}));
+    discs.renderOrder = 11; g.add(discs);
+  }).catch(e => console.warn("traffic", e));
   for (const d of [-1,1]) {
-    shape(hull,d*5.1,-.38,.4,6,.2,1.65,-d*.19);
-    shape(hull,d*2,1,7.5,2.7,.13,1,-d*.2);
-    shape(stripe,d*3.65,-1,-.62,.59,.64,1.81);
-    shape(new THREE.MeshBasicMaterial({color:d === 1 ? 0x29ff80 : 0xff3015}),d*10.8,-.38,1.45,.19,.16,.18);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.13,12,8), new THREE.MeshBasicMaterial({color:d === 1 ? 0x29ff80 : 0xff3015}));
+    lamp.position.set(d*12.3,1.96,-.42); g.add(lamp);
   }
   return g;
 }
@@ -66,8 +63,10 @@ export function airspace({scene, camera, S, plane, AC, displayGround}) {
     }
     if (light && !S.crashed && !(s.enabled && s.electric) && -S.x[2]-current.hA < 55) {
       pt.set(1,0,0).applyQuaternion(plane.quaternion);
-      beam.set(plane.position.x,plane.position.z,pt.x,pt.z);
-    } else beam.set(0,0,0,0);
+      const l = Math.hypot(pt.x,pt.z) || 1;
+      beam.set(plane.position.x,plane.position.z,pt.x/l,pt.z/l);
+      AIR.uBeamK.value = 1 - Math.max(0,-S.x[2]-current.hA-8)/47;
+    } else AIR.uBeamK.value = 0;
   }
   function shot(mode) {
     if (!mode) return false;

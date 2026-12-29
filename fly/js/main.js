@@ -31,6 +31,7 @@ import { installDesk } from "./desk.js";
 import { ICE_LIMIT } from "./systems.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
+import { Mirror } from "./mirror.js";
 import { finishAircraft, finishCabin, updateFinish } from "./finish.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
@@ -66,7 +67,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const drops = gfx ? new Precipitation(scene) : null, seat = new Seat();
-let rainfall = 0;
+const mirror = gfx?.L.mirror !== undefined ? new Mirror(renderer, sky) : null; let rainfall = 0;
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
 finishAircraft(plane, drawn ? design?.model : null, AC.b);
@@ -545,6 +546,7 @@ function placeCameraBehind() {
 function behind() {
   const back = plane.userData.parts.back ?? 16, far = tall() ? Math.max(back, AC.b / 2 / (0.8 * Math.tan(baseFov() * D2R / 2) * view.w / view.h)) : back; return [far, 4 * far / back];
 }
+let wide = 0;                                                      // how much the view behind the aircraft opens with speed [deg]
 function updateCamera(dt) {
   const clear = S.town.view?.value; if (clear) clear.w = wreck.on ? 1 : 0;
   if (wreck.on) { crashView.update(dt, camera, wreck.focus(plane), (plane.userData.parts.back ?? 16) * (wreck.rest ? 1.3 : 1.7), wreck.rest); clear?.set(crashView.at.x, crashView.at.y, crashView.at.z, 1); return; }      // after a crash the camera leaves the aircraft, and trees in front of the wreck fade
@@ -562,6 +564,9 @@ function updateCamera(dt) {
     const gh = displayGround(-camera.position.z, camera.position.x) - curvatureDrop(-camera.position.z, camera.position.x);
     camera.position.y = Math.max(camera.position.y, gh + 1.5);
     camera.lookAt(p.x, p.y + 1, p.z);
+    // the faster, the wider the view: up to 7 degrees more, between 1.5 and 4 times the stall speed
+    const f = still || tall() ? 0 : Math.max(0, Math.min(1, (S.lastV / S.vStall(0) - 1.5) / 2.5)) || 0; wide += (7 * f * f * (3 - 2 * f) - wide) * (1 - Math.exp(-dt * 1.2));
+    camera.fov = baseFov() + wide; camera.updateProjectionMatrix();
   } else if (S.cam === "tower") {
     const aim = S.strip.aimPoint(S.end), side = S.strip.point(S.strip.local(aim.N, aim.E).s, (S.end === 0 ? 1 : -1) * (S.strip.W / 2 + 140));
     camera.position.set(side.E, aim.h + 22 - curvatureDrop(side.N, side.E), -side.N);
@@ -722,7 +727,7 @@ function frame(now) {
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(visualDt, camera, S.wind); S.town.update(camera, S.wind, dtReal);
-  S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
+  S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.dark(sky.night); mirror?.update(inside || !gfx.L.mirror || !gfx.target ? null : [gfx.target.width, gfx.target.height].map(v => Math.max(1, Math.round(v * gfx.L.mirror))), camera, plane, plane.position.y - sh, lamps); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
   if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; if (!$("panel").classList.contains("collapsed")) drawGraphics(); showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
   // HUD

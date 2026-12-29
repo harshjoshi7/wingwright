@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { surface, outline } from "./sky.js";
 import { unzip, NEAR, MID } from "./terrain.js";
 import { curvatureDrop } from "./geo.js";
+import { shapes, crowd, thing } from "./airport.js";
 import { Obstacles, readBuildings, small, hash } from "./obstacles.js";
 
 // walls, roofs of houses, share of conifers, share of pitched roofs
@@ -27,7 +28,7 @@ export class Scenery {
   async load() {
     const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
-    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands));
+    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands)).catch(e => console.warn("airliners", e));
     this.land.footprints(this.obstacles.items);
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
@@ -256,7 +257,7 @@ export class Scenery {
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); if (!this.crowns || !this.tree.value || !this.seen()) return;
+    this.blow(wind, dt); this.park(camera.position); if (!this.crowns || !this.tree.value || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.cut && t0 - this.cutAt > 120) { this.cut = false; this.cutAt = t0; this.at = null; }
     if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }
@@ -271,25 +272,24 @@ export class Scenery {
     this.at = p.clone(); this.stamp++; if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
   }
   // ---------------------------------------------------------------- airliners at the gates
-  airliners(v) {
-    const n = v.length / 3; if (!n) return; const pos = [], nor = [], idx = [], fin = [];
-    const tube = (rings, x = 0, S = 12, f = 0) => { const b = pos.length / 3; for (const [z, r, y] of rings) for (let i = 0; i < S; i++) { const t = i / S * 2 * Math.PI; pos.push(x + r * Math.cos(t), y + r * Math.sin(t), z); nor.push(Math.cos(t), Math.sin(t), 0); fin.push(f); } for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < S; i++) { const a = b + j * S + i, c = b + j * S + (i + 1) % S; idx.push(a, c, a + S, c, c + S, a + S); } };
-    const slab = (r, t, thick, f, up) => { const b = pos.length / 3; for (const s of [1, -1]) for (const [q, k] of [[r[0], 1], [r[1], 1], [t[1], 0.4], [t[0], 0.4]]) { pos.push(q[0] + (up ? s * thick * k / 2 : 0), q[1] + (up ? 0 : s * thick * k / 2), q[2]); nor.push(up ? s : 0, up ? 0 : s, 0); fin.push(f); } idx.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 4, b + 6, b + 5, b + 4, b + 7, b + 6); };
-    tube([[-19, 0.1, 3.4], [-18.2, 1, 3.4], [-16.5, 1.75, 3.6], [-14, 1.98, 3.7], [8, 1.98, 3.7], [14, 1.4, 4.2], [19, 0.35, 4.8]]);
-    for (const s of [-1, 1]) { slab([[s * 1.5, 2.9, -5], [s * 1.5, 2.9, 2.5]], [[s * 17, 4.3, 4], [s * 17, 4.3, 5.6]], 0.7, 0, false); slab([[s * 0.8, 4.6, 14], [s * 0.8, 4.6, 17.5]], [[s * 6.2, 5.2, 17], [s * 6.2, 5.2, 18.6]], 0.35, 0, false); tube([[-6.4, 0.85, 1.75], [-5.4, 1.05, 1.75], [-3, 0.95, 1.8], [-1.6, 0.5, 1.9]], s * 5.7, 10, 0.5); }
-    slab([[0, 5.2, 12.5], [0, 5.2, 18]], [[0, 11.6, 17.4], [0, 11.6, 19.4]], 0.45, 1, true);
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute("fin", new THREE.Float32BufferAttribute(fin, 1)); g.setIndex(idx);
-    const P = [], C = [], c = new THREE.Color(), tails = ["#1f3c78", "#b3242b", "#0f6e6a", "#e0a21b", "#3a3f46", "#5b2d82", "#d5d8da"]; for (let i = 0; i < n; i++) { const E = v[3 * i] / 2, N = v[3 * i + 1] / 2; P.push(E, this.put(N, E), -N, v[3 * i + 2] / 1e4); c.set(tails[Math.floor(hash(E, N) * 7)]); C.push(c.r, c.g, c.b); }
-    g.setAttribute("iPos", attr(P, 4)); g.setAttribute("iCol", attr(C, 3)); g.instanceCount = n;
-    const shape = { head: "attribute vec4 iPos; attribute vec3 iCol; attribute float fin; varying vec3 vQ;", main: "float c = cos(iPos.w), s = sin(iPos.w); pos = iPos.xyz + vec3(c * position.x - s * position.z, position.y, s * position.x + c * position.z); nor = vec3(c * normal.x - s * normal.z, normal.y, s * normal.x + c * normal.z); vC = fin > .8 ? iCol : fin > .3 ? vec3(.55) : vec3(.86); vQ = vec3(position.z, position.y, fin);" }, m = surface(shape,
-      { head: "varying vec3 vQ;", main: "if (vQ.z < .1 && abs(vQ.y - 4.15) < .22 && vQ.x > -15.5 && vQ.x < 12. && abs(n.y) < .6) c0 = mix(c0, vec3(.08, .1, .13), step(.45, fract(vQ.x / .55)));" }); m.side = THREE.DoubleSide; this.add(g, m, outline(shape));
+  async airliners(v) {
+    const n = v.length / 3; if (!n) return; const S = await shapes(); if (this.disposed) return;
+    const c = new THREE.Color(), tails = ["#1f3c78", "#b3242b", "#0f6e6a", "#e0a21b", "#3a3f46", "#5b2d82", "#d5d8da"], P = [], C = [];
+    for (let i = 0; i < n; i++) { const E = v[3 * i] / 2, N = v[3 * i + 1] / 2; P.push(E, this.put(N, E), -N, v[3 * i + 2] / 1e4); c.set(tails[Math.floor(hash(E, N) * 7)]); C.push(c.r, c.g, c.b); }
+    // the full model close up, the simple one far away and for all the shadows
+    const all = crowd(S.airliner_far, P, C), far = crowd(S.airliner_far, P, C), near = crowd(S.airliner, P, C); this.add(near.geo, near.mat); const m = this.add(far.geo, far.mat, all.cast); m.userData.cast.geometry = all.geo; near.cast.dispose(); far.cast.dispose(); this.parked = { P, C, near: near.geo, far: far.geo, all: all.geo, at: null }; this.stamp++;                // the shadows are drawn anew
+  }
+  park(p) {
+    const k = this.parked; if (!k || k.at && Math.hypot(p.x - k.at.x, p.y - k.at.y, p.z - k.at.z) < 25) return; k.at = p.clone(); const n = { near: 0, far: 0 };
+    for (let i = 0; i < k.P.length / 4; i++) { const w = Math.hypot(p.x - k.P[4 * i], p.y - k.P[4 * i + 1], p.z - k.P[4 * i + 2]) < 420 ? "near" : "far", o = n[w]++; k[w].attributes.iPos.array.set(k.P.slice(4 * i, 4 * i + 4), 4 * o); k[w].attributes.iCol.array.set(k.C.slice(3 * i, 3 * i + 3), 3 * o); }
+    for (const w of ["near", "far"]) { k[w].instanceCount = n[w]; k[w].attributes.iPos.needsUpdate = k[w].attributes.iCol.needsUpdate = true; }
   }
   // ---------------------------------------------------------------- windsocks beside both touchdown zones
   socks() {
     this.sock = [0, 1].map(end => {
-      const a = this.strip.aimPoint(end), p = this.strip.point(a.s, (end ? 1 : -1) * (this.strip.W / 2 + 48)), g = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 8, 8).translate(0, 4, 0), new THREE.MeshLambertMaterial({ color: 0xe8e8e4, fog: false }));
-      const cloth = new THREE.Group(); cloth.position.y = 7.8; cloth.rotation.order = "YXZ"; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.62 - 0.075 * i, 0.62 - 0.075 * (i + 1), 1.05, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, 0.52 + 1.05 * i), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xf4f2ec : 0xf0591c, side: THREE.DoubleSide, fog: false })); cloth.add(m); }
-      g.add(pole, cloth); g.position.set(p.E, this.strip.elev(a.s) - curvatureDrop(p.N, p.E), -p.N); this.group.add(g); return cloth;
+      const a = this.strip.aimPoint(end), p = this.strip.point(a.s, (end ? 1 : -1) * (this.strip.W / 2 + 48)), g = new THREE.Group(), cloth = new THREE.Group(); cloth.position.y = 7.8; cloth.rotation.order = "YXZ";
+      shapes().then(S => { if (this.disposed) return; g.add(thing(S.mast)); cloth.add(thing(S.sock, 0.45)); }).catch(e => console.warn("windsocks", e));
+      g.add(cloth); g.position.set(p.E, this.strip.elev(a.s) - curvatureDrop(p.N, p.E), -p.N); this.group.add(g); return cloth;
     }); this.t = 0;
   }
   blow(wind, dt) {                                                                                  // `wind`: velocity of the air, north and east [m/s]; a sock stands straight at about 15 kt
@@ -299,5 +299,5 @@ export class Scenery {
   /** A tree of obstacles.js is knocked over: a stump stays. stand() puts all of them back. */
   fell(o) { this.fallen.push([o.from, o.k, o.wall]); o.from[o.k + 3] = o.wall = Math.min(1.2, o.wall * 0.1); this.cut = true; }
   stand() { for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
-  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.tree?.value?.dispose(); this.cells.clear(); }
+  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.all.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
 }
