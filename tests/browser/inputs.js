@@ -98,15 +98,17 @@ async function airfoils() {
     await p.fill('#foil-naca', code); await p.click('#foil-own button[type=submit]'); await p.waitForTimeout(500); const [t] = await state('foil-t'), [c] = await state('foil-c');
     if (Math.abs(t - +code.slice(2)) > 0.15 || Math.abs(c - +code[0]) > 0.15) bad.push(`NACA ${code}: sliders at ${t} and ${c} %`); bad.push(...(await wrong(p)).map((w) => `NACA ${code}: ${w}`));
   }
-  // from 26 % one key press goes back into the usual range, and the slider then ends where it always does
+  // from 26 % one key press goes back into the usual range; the way back to the loaded section stays open until the next one is loaded
   await p.fill('#foil-naca', '2426'); await p.click('#foil-own button[type=submit]'); await p.waitForTimeout(500); await p.focus('#foil-t'); await p.press('#foil-t', 'PageDown'); await p.waitForTimeout(500);
-  const [t, text] = await state('foil-t'), max = await p.getAttribute('#foil-t', 'max'); if (!(t < 25) || max !== '25' || Math.abs(parseFloat(text) - t) > 0.051) bad.push(`after a key press: ${t}, "${text}", up to ${max}`);
+  const [t, text] = await state('foil-t'), max = await p.getAttribute('#foil-t', 'max'); if (!(t < 25) || Math.abs(max - 26) > 0.15 || Math.abs(parseFloat(text) - t) > 0.051) bad.push(`after a key press: ${t}, "${text}", up to ${max}`);
   // the same with the mouse: a click on the thumb changes nothing, and pulling it down ends in the usual range
   await p.fill('#foil-naca', '2426'); await p.click('#foil-own button[type=submit]'); await p.waitForTimeout(500);
   const b = await p.locator('#foil-t').boundingBox(), y = b.y + b.height / 2, end = b.x + b.width - 8; await p.mouse.move(end, y); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(500);
   { const [v, s] = await state('foil-t'); if (Math.abs(v - 26) > 0.15 || Math.abs(parseFloat(s) - v) > 0.051) bad.push(`after a click on the thumb: ${v}, "${s}"`); }
   await p.mouse.move(end, y); await p.mouse.down(); await p.mouse.move(b.x + b.width / 2, y, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(500);
-  { const [v, s] = await state('foil-t'), m = await p.getAttribute('#foil-t', 'max'); if (Math.abs(v - 15.5) > 1 || Math.abs(parseFloat(s) - v) > 0.051 || m !== '25') bad.push(`after a pull to the middle: ${v}, "${s}", up to ${m}`); }
+  { const [v, s] = await state('foil-t'), m = await p.getAttribute('#foil-t', 'max'); if (Math.abs(v - 15.5) > 1 || Math.abs(parseFloat(s) - v) > 0.051 || Math.abs(m - 26) > 0.15) bad.push(`after a pull to the middle: ${v}, "${s}", up to ${m}`); }
+  await p.fill('#foil-naca', '2412'); await p.click('#foil-own button[type=submit]'); await p.waitForTimeout(500);
+  { const m = await p.getAttribute('#foil-t', 'max'); if (m !== '25') bad.push(`after loading a usual section: up to ${m}`); }
   say(!bad.length, `airfoil codes outside the usual range${bad.length ? ': ' + bad.join('; ') : ''}`); await close(p, 'airfoil codes');
 }
 

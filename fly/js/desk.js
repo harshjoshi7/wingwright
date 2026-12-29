@@ -147,7 +147,7 @@ export function installDesk(ctx) {
       <p>Enable fuel burn, changing weight and balance, surface grip, airframe ice and wake effects. These are gameplay estimates.</p>
       ${s.capacity?`<div class="fd-box">${range("fuel","Fuel at next start",Math.round(s.initial*100),5,100,5,"%")}<p>Tank capacity ≈ ${Math.round(s.capacity)} kg</p></div>`:""}
       <h3>Current aircraft</h3>
-      ${stats([["Fuel",s.fuel.toFixed(1)+" kg"],["Flow",s.flow.toFixed(1)+" kg/h"],["Mass",Math.round(AC.m*s.massRatio)+" kg"],["CG aft", (100*s.cg).toFixed(2)+"%"],["Tire grip",pct(s.grip)],["Airframe ice",pct(s.ice)]])}</div>
+      ${stats([["Fuel",s.fuel.toFixed(1)+" kg"],["Flow",s.flow.toFixed(1)+" kg/h"],["Mass",Math.round(AC.m*s.massRatio)+" kg"],["CG aft", (100*s.cg).toFixed(2)+"%"],["Tyre grip",pct(s.grip)],["Airframe ice",pct(s.ice)]])}</div>
       <div class="fd-box"><h3>Failure training</h3><p>${off?lock?"Failures are set by the active mission.":menu.on?"Start a flight to inject a failure.":"Turn on advanced systems to inject a failure.":"Failures take effect on resume. Restarting clears them."}</p>
       ${row([...(s.engines?[button("fail-2","All engines out",s.motor===2,off)]:[]),
         ...(s.engines>1?[button("fail-left","Left engine",s.motor===-1,off),button("fail-right","Right engine",s.motor===1,off)]:[]),
@@ -162,7 +162,7 @@ export function installDesk(ctx) {
       ${row(Object.entries({info:"Field info",traffic:"Traffic",takeoff:"Depart",land:"Land",go:"Go around",sos:"Mayday",read:"Read back"}).map(([key,label])=>button("call-"+key,label,key==="read"&&!!pending,lock||key==="read"&&!pending)))}
       <p>Simulated local text radio. Clearances use runway position and nearby traffic. Read back the last clearance to confirm it.</p></div>
       <div class="fd-box"><h3>Direct to</h3>${row(Object.entries({...routes,off:"Clear"}).map(([key,label])=>button("nav-"+key,label,key===route,menu.on)))}
-      <h3>${fix?fix.label+" · "+heading(fix.hdg)+" · "+(fix.d/1852).toFixed(2)+" NM":"No route selected"}</h3>
+      <h3>${fix?fix.label+" · "+heading(fix.hdg)+" · "+(fix.d/1852).toFixed(1)+" nm":"No route selected"}</h3>
       ${row([button("hdg","Set heading bug",false,!fix||lock||S.airborneFor<1),button("ctl-ap","Autopilot",S.apOn,lock||busy()),button("ctl-ils","ILS approach",false,lock||busy())])}
       <p>The heading bug sets the current bearing once. Engage autopilot to follow it. The approach button arms automatic landing when established on final.</p></div></div>`;
   }
@@ -202,7 +202,7 @@ export function installDesk(ctx) {
     if(op==="cam") {selected=id;if(!menu.on)camera(id);}
     if(op==="weather"){
       if(busy())return message("End the mission before changing weather.");
-      const [,met,hr,cold]=climates[id];freeFlight();weather(met);clock(hr);s.winter=cold;AIR.uWinter.value=+cold;menu.own=true;
+      const [,met,hr,cold]=climates[id];freeFlight();weather(met);clock(hr);s.winter=cold;AIR.uWinter.value=+cold;menu.own=true;ctx.autoNote();
     }
     if(op==="flag"){
       if(id==="volume")AIR.uVolume.value=1-AIR.uVolume.value;
@@ -212,6 +212,7 @@ export function installDesk(ctx) {
         s[id]=!s[id];
         if(id==="enabled")S.env.systems=s.enabled?s:null;
         if(id==="winter")AIR.uWinter.value=+s.winter;
+        ctx.autoNote();
         if(id==="electric"&&s.electric){
           if(S.apOn)ctx.apDisengage(false);S.fdOn=false;S.ap.on=false;apButtons();
         }
@@ -262,7 +263,7 @@ export function installDesk(ctx) {
     const now=performance.now();if(now-last<100)return;last=now;
     const route=ops.state.route,fix=route?ops.target():null;
     S.waypoint=fix;
-    const status=[ops.guidance(v),fix?fix.label+"  "+heading(fix.hdg)+"  "+(fix.d/1852).toFixed(2)+" NM":"",warn()];
+    const status=[ops.guidance(v),fix&&!(route==="runway"&&mode==="full"&&S.showHud)?fix.label+"  "+heading(fix.hdg)+"  "+(fix.d/1852).toFixed(1)+" nm":"",warn()];
     if(mode==="compact"&&(v.warning||v.message))status.push(v.warning||v.message);
     guide.textContent=status.filter(Boolean).join("   /   ");
     guide.hidden=!guide.textContent||mode==="cinema"||pause.open||map.open;

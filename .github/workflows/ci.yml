@@ -64,6 +64,10 @@ jobs:
         run: node tests/browser/in_the_air.js
       - name: The view turns and Esc opens the menu everywhere, wrecks come to rest
         run: node tests/browser/view_and_menu.js
+      - name: Flight desk, missions, failures, replay and Test Lab
+        run: node tests/browser/desk.js
+      - name: Rain in every cockpit
+        run: node tests/browser/rain.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -97,6 +101,8 @@ jobs:
         run: node tests/js/check_flying.mjs --ready
       - name: Automatic landings in every weather
         run: node tests/js/check_autoland.mjs
+      - name: Fuel, ice, grip, failures, traffic, missions and wind tunnel
+        run: node tests/js/check_systems.mjs
       - name: The six landing challenges can be won
         run: node tests/js/check_challenges.mjs
       - name: Flying into buildings, trees and parked airliners, and how far the wreck slides

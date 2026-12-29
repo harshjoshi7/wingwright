@@ -28,6 +28,7 @@ import { pauseMenu } from "./pause.js";
 import { phoneScreen } from "./phone.js";
 import { flightMap } from "./map.js";
 import { installDesk } from "./desk.js";
+import { ICE_LIMIT } from "./systems.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
 import { finishAircraft, finishCabin, updateFinish } from "./finish.js";
@@ -187,6 +188,7 @@ function applyRain() {
   if (S.systems) S.systems.wet = rainfall;
   $("rainLbl").textContent = rainfall ? Math.round(100 * rainfall) + " %" : "Off";
   if (S.strip) sky.rainAt(rainfall, camera.position.y - S.strip.hA);
+  autoNote();
 }
 function applySky() {
   const hr = +$("time").value;
@@ -309,6 +311,7 @@ function apStart() {               // initialise guidance with the current condi
 }
 function apEngage() {
   if (S.systems?.enabled && S.systems.electric) { flash("No electrical power", "Repair in Flight desk", 3); return false; }
+  if (S.env.systems?.ice > ICE_LIMIT) { flash("Too much ice for the autopilot", "Switch anti-ice on in Flight desk and fly by hand until it is gone", 5, "#a35200"); return false; }
   if (!airborne()) { flash("The autopilot works in the air only", "Take off first, or start from the 3 mile final", 2.5, "#a35200"); return false; }
   if (S.fdOn) S.ap.sync(apM(), S.c.de, input.throttle); else apStart();
   S.apOn = true; S.ap.on = true; S.apDiscAt = -1e9;
@@ -378,18 +381,19 @@ $("apAPR").onclick = () => {
   S.fdOn = true;
   const Vapp = S.approachSpeed(); S.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: crs }, tas(Vapp, m.h)); S.ap.V_ias = Vapp;
   S.ap.psi_sel = crs; apSelFields(); apButtons();
-  const bar = S.autolandBar(); if (bar) flash("Take over before touchdown", `${barText(bar)}. Until then the autopilot flies the approach`, 6, "#a35200");
+  const bar = S.autolandBar(); if (bar === "ice") flash("Switch anti-ice on", "Ice builds up here. The autopilot hands over when there is too much of it", 6, "#a35200");
+  else if (bar) flash("Take over before touchdown", `${barText(bar)}. Until then the autopilot flies the approach`, 6, "#a35200");
 };
 /** Why the autopilot does not land this aircraft here in this weather. */
 function barText(bar) {
   const [all, side] = S.autolandWind().map(v => Math.floor(v / KT + 0.01));
-  return { runway: "This runway is too short for the autopilot to stop on", turbulence: "Too rough for the autopilot to land", wind: `Too windy: the autopilot lands this aircraft in up to ${all} kt`, crosswind: `Too much crosswind: the autopilot lands this aircraft in up to ${side} kt from the side` }[bar];
+  return { ice: "Ice builds up here, and the autopilot lands only with anti-ice on", wet: "This runway is too short for the autopilot to stop on while it is wet", runway: "This runway is too short for the autopilot to stop on", turbulence: "Too rough for the autopilot to land", wind: `Too windy: the autopilot lands this aircraft in up to ${all} kt`, crosswind: `Too much crosswind: the autopilot lands this aircraft in up to ${side} kt from the side` }[bar];
 }
 /** The menu offers the automatic landing only where the autopilot can do it. */
 function autoNote() {
   if (!S.strip || !S.wf || glider) return;
   const b = document.querySelector("#mStart [data-start=auto]"), bar = S.autolandBar(); b.dataset.said ??= b.lastElementChild.textContent; b.dataset.bar = bar ?? "";
-  b.setAttribute("aria-disabled", !!bar); b.lastElementChild.textContent = bar ? `${barText(bar)}. ${bar === "runway" ? "Choose another airport" : "Choose a calmer sky"}` : b.dataset.said;
+  b.setAttribute("aria-disabled", !!bar); b.lastElementChild.textContent = bar ? `${barText(bar)}. ${bar === "runway" ? "Choose another airport" : bar === "wet" ? "Choose another airport or dry weather" : bar === "ice" ? "Choose weather without ice" : "Choose a calmer sky"}` : b.dataset.said;
 }
 $("selHdg").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selHdg"); if (v !== null) { S.ap.setHdg((v % 360) * D2R); apButtons(); } } };
 $("selAlt").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selAlt"); if (v !== null) { S.ap.setAlt(apM(), v * 0.3048); apButtons(); } } };
@@ -589,7 +593,7 @@ function clock(v) { $("time").value = v; $("time").dispatchEvent(new Event("inpu
 $("clock").oninput = e => { menu.own = true; clock(+e.target.value); };
 function openMenu() {
   desk?.leaveFlight();
-  pause.show(false); menu.on = true; menu.at = menu.turn = menu.tilt = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
+  pause.show(false); menu.on = true; menu.at = menu.turn = menu.tilt = 0; document.body.classList.remove("flying"); settings(false); S.paused = false; pages.scrollTop = 0; camera.fov = 38; layout(); showOff(); placeNote(); autoNote(); $("clock").value = $("time").value; $("clockOut").value = $("timeLbl").textContent;
   $("mKeys").textContent = hud.touch ? glider ? "The stick is on the right." : "The stick is on the right, the throttle on the left." : glider ? "Arrow keys steer, X works the speed brake. Press H for the rest." : "Arrow keys steer, + and \u2212 set the throttle. Press H for the rest.";
 }
 function fly(start) {
@@ -603,7 +607,7 @@ function fly(start) {
   }
   document.activeElement?.blur();
 }
-document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => (b.dataset.start === "auto" && b.dataset.bar ? pages.scrollTo({ top: $(b.dataset.bar === "runway" ? "mPlace" : "mSky").offsetTop, behavior: still ? "auto" : "smooth" }) : fly(b.dataset.start)); });
+document.querySelectorAll("[data-start]").forEach(b => { b.onclick = () => (b.dataset.start === "auto" && b.dataset.bar ? pages.scrollTo({ top: $(["runway", "wet"].includes(b.dataset.bar) ? "mPlace" : "mSky").offsetTop, behavior: still ? "auto" : "smooth" }) : fly(b.dataset.start)); });
 $("btnMenu").onclick = e => { if (phone.on) openMenu(); else pause.show(true, !e.detail); }; $("btnCam").onclick = () => setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);
 pages.addEventListener("keydown", e => e.stopPropagation());                                  // keys in the menu do not move the aircraft
 const SIZE = design ? Math.max(0.8, Math.hypot(design.geom.b, design.geom.L) / 16.2) : 1;                                                    // the pictures below are for an aircraft as large as the C-101
@@ -659,6 +663,7 @@ function frame(now) {
   }
   // pilot override: stick moved beyond 0.35 disconnects the AP (flight director stays on)
   if (!desk?.open && S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
+  if (S.apOn && S.env.systems?.ice > ICE_LIMIT) { apDisengage(false); apButtons(); flash("Autopilot off: too much ice", "Fly by hand. Switch anti-ice on in Flight desk", 8, "#a35200"); }
   if (!desk?.open && S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; S.landed = false; if (S.running) flash("Parking brake released", "", 2, "#1f2a1b"); }
   if (!S.paused && !S.crashed && ground()) {                                   // nobody flies behind the curtain
     S.acc += dtReal;
@@ -794,7 +799,7 @@ const toPlanes = () => { pages.scrollTo({ top: $("mPlane").offsetTop, behavior: 
 $("toPlanes").onclick = e => { e.preventDefault(); toPlanes(); }; $("toTasks").onclick = e => { e.preventDefault(); pages.scrollTo({ top: $("mTask").offsetTop, behavior: still ? "auto" : "smooth" }); }; document.querySelectorAll("[data-planes]").forEach(b => { b.onclick = () => { openMenu(); toPlanes(); }; });
 if (design && !ready && innerWidth >= 1100) settings(true);   // a design starts with its flight-test card open
 desk = installDesk({ S, AC, design, input, menu, plane, camera, scene, displayGround, fly, setCam, layout, weather, clock, rwyName, gear, flaps, switchEngine,
-  airbrake, freeFlight, pause, map, settings, setAssist, apGuidance, apSelFields, apButtons, apDisengage });
+  airbrake, autoNote, freeFlight, pause, map, settings, setAssist, apGuidance, apSelFields, apButtons, apDisengage });
 phone.start(); layout();
 // a click leaves no focus on the board, so the space bar stays the wheel brake
 $("board").addEventListener("click", e => { if (e.detail) e.target.closest("button")?.blur(); });
@@ -831,7 +836,7 @@ let opened = false;
 function ground() { return S.land.there || !!S.land.problem || !renderer.capabilities; }
 function curtain() {
   const there = ground(); document.body.classList.toggle("ready-to-fly", there || opened && menu.on); document.body.classList.toggle("no-ground", !there);
-  if (there && !opened) { opened = true; if (design && !ready) fly("runway"); if (designError) flash(...designNote); }
+  if (there && !opened) { opened = true; gfx?.extras(); if (design && !ready) fly("runway"); if (designError) flash(...designNote); }
   if (S.land.problem && !S.land.told) { S.land.told = true; flash("Part of the scenery is missing", S.land.problem, S.land.hMid ? 12 : 1e6, "#a35200"); }
 }
 requestAnimationFrame(frame);

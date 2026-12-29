@@ -198,6 +198,9 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     // the messages keep to what is left of the picture beside the small map
     const m = mini.getBoundingClientRect(); if (m.width && (phone.on || !keys.width)) { const left = m.left < W / 2, gap = left ? m.right + 12 : W - m.left + 8; hud.part = W > 1.4 * H || W > 1000 ? [gap, W - gap] : left ? [gap, W - 12] : [8, W - gap]; }
     else if (end < W && keys.width && !hud.part) hud.part = [keys.right + 12, end - 12];
+    // on an upright tablet the desk's guide line moves into the space beside the small map
+    const beside = !phone.on && m.width && m.top < 110 && m.left < W / 2 && W - 2 * m.right < 560, desk = document.body.style;
+    desk.setProperty("--guide-x", beside ? `${Math.round((m.right + W) / 2)}px` : ""); desk.setProperty("--guide-w", beside ? `${Math.round(W - m.right - 24)}px` : "");
     if (!open) return;
     if (touch) big.style.cssText = "";
     else {      // between the keys and above the dials, so that the instruments stay in sight

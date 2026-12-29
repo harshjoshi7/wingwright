@@ -1,7 +1,8 @@
 /*
  * One rule for every slider beside the 3D view: thumb, number and spoken text show the same value. A design can hold more
  * than a slider usually offers, such as NACA 2426 with its 26 % on a slider up to 25 %. The slider then reaches as far as
- * that value, and goes back to its usual ends once the value is inside them again.
+ * that value, and goes back to its usual ends once the value is inside them again. An airfoil that was loaded keeps the
+ * longer slider until the next one is loaded, so that its own thickness and camber stay within reach.
  */
 const EPS = 1e-9, MOVES = /^(Arrow|Page|Home|End)/;
 

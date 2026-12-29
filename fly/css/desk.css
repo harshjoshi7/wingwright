@@ -115,7 +115,7 @@ body:not(.flying) :is(#fd-brief,#fd-guide,#fd-switches),body:has(#panel:not(.col
   #fd-switches { max-width:90vw; bottom:55px; }
   #fd-switches button { padding:6px; }
 }
-@media (pointer:coarse) { #fd-open { left:50%; transform:translateX(-50%); top:26px; } #fd-guide { top:66px; } }
+@media (pointer:coarse) { #fd-open { left:50%; transform:translateX(-50%); top:26px; } #fd-guide { top:66px; left:var(--guide-x,50%); max-width:var(--guide-w,70vw); } }
 
 body.touch[data-fd-mode="cinema"] #fd-open:not(:hover,:focus-visible) { opacity:.65; }
 body.phone.flying #fd-open { left:auto; transform:none; right:14px; top:calc(var(--st,0px) + 76px); font-size:13px; }

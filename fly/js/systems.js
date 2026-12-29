@@ -17,6 +17,13 @@ export function resetSystems(s) {
     grip: 1, side: 1, massRatio: 1, cg: 0 });
 }
 
+// Share of the dry tyre grip left on a wet or snowy runway, for braking.
+export const gripOn = s => 1 - .72 * s.wet * (s.winter ? 1 : .52);
+// More ice than this and the autopilot hands over: the speed it holds was chosen for a clean wing.
+export const ICE_LIMIT = .35;
+const antiIce = s => s.heat && !s.electric;
+export const iceAhead = s => !antiIce(s) && (s.ice > ICE_LIMIT / 2 || s.winter && s.wet > 0);
+
 // Shared by the sky and the aircraft. The layer follows runway elevation,
 // while the 20 m ground-clearance limit follows the terrain under the plane.
 export function precipitationAt(strength, layerHeight) {
@@ -38,9 +45,9 @@ export function tickSystems(f, s, dt, height, layerHeight = height) {
   s.massRatio = 1 + (s.fuel - s.capacity + s.payload) / s.mass;
   s.cg = ((s.capacity - s.fuel) * .16 + .31 * s.payload) / (s.massRatio * s.mass);
   const localWet = s.winter && height > 20 ? precipitationAt(s.wet, layerHeight) : 0;
-  s.ice = clamp(s.ice + dt * (s.heat && !s.electric ? -.032 : localWet > 0 ? .009 * localWet : -.0017), 0, 1);
+  s.ice = clamp(s.ice + dt * (antiIce(s) ? -.032 : localWet > 0 ? .009 * localWet : -.0017), 0, 1);
   const film = s.wet * (s.winter ? 1 : .52);
-  s.grip = 1 - film * .72;
+  s.grip = gripOn(s);
   s.side = 1 - film * .59;
   if (s.timed > 0) {
     s.timed = Math.max(0,s.timed - dt);

@@ -34,6 +34,11 @@ export class Graphics {
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
     this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set();
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
+    if (!phone) this.passes();
+  }
+  /** The finer surfaces, 2.9 MB. Asked for once the world is on the screen, so that they do not share a slow line with it. */
+  extras() {
+    const phone = this.phone;
     // Data maps use linear samples. The original materials remain usable
     // until each map finishes loading, or indefinitely if it is missing.
     const load = (file, map, ready, tile, anisotropy = 1) => {
@@ -47,7 +52,6 @@ export class Graphics {
     // The relief map is sampled at four scales. Use trilinear filtering here
     // to keep the cost of oblique views bounded across the landscape.
     load("ww-relief.png", AIR.uRelief, AIR.uReliefReady, true);
-    if (!phone) this.passes();
   }
   get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
   get top() { const [lo, hi] = this.L.ratio; return Math.max(lo, Math.min(hi, devicePixelRatio * (this.level === "ultra" && !this.phone ? 1.5 : 1))); }

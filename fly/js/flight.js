@@ -5,7 +5,7 @@ import { AC, GEAR, AIRFRAME_POINTS, TO_FLAP, maxLift, setAircraft, rk4Wind, aero
 import { Autopilot, measure } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
-import { resetSystems, tickSystems, wakeAt, trafficAt } from "./systems.js";
+import { resetSystems, tickSystems, wakeAt, trafficAt, gripOn, iceAhead } from "./systems.js";
 import { Assist, keyReach } from "./assist.js";
 
 export const DT = 1 / 240;
@@ -84,10 +84,14 @@ export class Flight {
   /** The most wind the autopilot lands in, from what it managed in simulated landings of every aircraft: [any direction, from
       the side] at 20 ft [m/s], in up to moderate turbulence. A light, slow aircraft takes less. */
   autolandWind() { const vs = this.vStall(1); return [Math.min(25 * KT, 0.5 * vs), Math.min(12 * KT, 0.35 * vs)]; }
-  /** What keeps the autopilot from landing here in this weather: "runway", "turbulence", "wind", "crosswind" or null. */
+  /** What keeps the autopilot from landing here in this weather: "ice", "runway", "wet" (too short only because of the rain),
+      "turbulence", "wind", "crosswind" or null. */
   autolandBar() {
     const aim = this.strip.aimPoint(this.end), V = tas(this.design ? 1.3 * this.vStall(1) : 70 * KT, aim.h);
-    if ((this.end === 0 ? aim.s : this.strip.L - aim.s) + 4.8 * V + V * V / (this.design?.jet ? 6.2 : 3.4) > this.strip.L) return "runway";       // to the aiming point, float, braking
+    const sys = this.systems?.enabled ? this.systems : null; if (sys && iceAhead(sys)) return "ice";
+    const float = (this.end === 0 ? aim.s : this.strip.L - aim.s) + 4.8 * V, brake = V * V / (this.design?.jet ? 6.2 : 3.4);       // to the aiming point, float, braking
+    if (float + brake > this.strip.L) return "runway";
+    if (sys && float + brake / (0.44 + 0.56 * gripOn(sys)) > this.strip.L) return "wet";       // drag and rolling resistance do 44 % of the work, the brakes the rest
     const [n, e] = this.wf.W20, hdg = this.course(), [all, side] = this.autolandWind(), over = (v, most) => v > most + 0.25;
     return this.wf.turbW20 > 31 * KT ? "turbulence" : over(Math.hypot(n, e), all) ? "wind" : over(Math.abs(e * Math.cos(hdg) - n * Math.sin(hdg)), side) ? "crosswind" : null;
   }

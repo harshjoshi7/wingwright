@@ -3,6 +3,8 @@
 //   node tests/js/check_autoland.mjs [aircraft ...]     (default: all with an engine; exit code 1 on failure)
 import { setup, fly, designs, ready, AIRPORTS, KT } from "./pilot.mjs";
 import { tas } from "../../../fly/js/flight.js";
+import { systems } from "../../../fly/js/systems.js";
+import { AC } from "../../../fly/js/physics.js";
 
 const SKY = { "calm": [0, 0, 0], "light breeze": [6, 1 / 3, 10], "crosswind": [12, 1 / 3, 70], "bumpy": [14, 2 / 3, 30], "rough": [22, 1, 40] };      // the simulator's five skies: kt, turbulence, from
 const names = process.argv.length > 2 ? process.argv.slice(2) : ["navion", ...ready].filter(n => designs[n]?.kind !== "glider");
@@ -30,4 +32,13 @@ const bar = (name, airport, w) => start(name, airport, w).f.autolandBar();
 say(bar("cub", 1, [20, 1 / 3, 0]) === "wind" && bar("a320", 1, [20, 1 / 3, 0]) === null, "20 kt on the nose: too much for the Cub, not for the airliner");
 say(bar("c172p", 1, [16, 1 / 3, 90]) === "crosswind", "16 kt from the side is too much for the Cessna", `limits ${setup("c172p").f.autolandWind().map(v => (v / KT).toFixed(0)).join(" and ")} kt`);
 say(bar("f16", 4, [0, 0, 0]) === "runway" && bar("a320", 4, [0, 0, 0]) === "runway" && bar("dhc6", 4, [0, 0, 0]) === null, "London City is too short for the fighter and the airliner, not for the Twin Otter");
+// with the advanced systems on: ice and wet runways
+const iced = (name, airport, on) => { const s = start(name, airport, SKY["light breeze"]), sys = s.f.systems = systems(s.f.design, AC.m); Object.assign(sys, { enabled: true, wet: 0.8, winter: true }, on); return s; };
+say(iced("c172p", 0, {}).f.autolandBar() === "ice" && iced("a320", 1, {}).f.autolandBar() === "ice" && iced("c172p", 0, { heat: true, electric: true }).f.autolandBar() === "ice", "not offered in icing without anti-ice, or without the power for it");
+say(iced("a320", 2, { winter: false }).f.autolandBar() === "wet" && iced("a320", 1, { winter: false }).f.autolandBar() === null, "the airliner in rain: not at Gibraltar, but at San Francisco");
+for (const [name, at] of [["c172p", 0], ["cub", 2], ["dr400", 4], ["a320", 1], ["f16", 1]]) {
+  const s = iced(name, at, { heat: true }), f = s.f, aim = f.strip.aimPoint(0), m = f.measured(), V = f.approachSpeed(), free = !f.autolandBar();
+  f.ap.engage(m, f.c.de, s.inp.throttle); f.apOn = f.fdOn = true; f.ap.setApr(m, { N: aim.N, E: aim.E, h: aim.h, course: f.course() }, tas(V, m.h)); f.ap.V_ias = V;
+  fly(s, 900, () => [], () => f.autolandDone); say(free && !f.crashed && f.autolandDone && f.autolandResult.onRunway, `${name}: lands itself on snow at ${AIRPORTS[at].icao} with anti-ice on`);
+}
 console.log(fails ? `\n${fails} failed` : "\nall passed"); process.exit(fails ? 1 : 0);

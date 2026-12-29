@@ -126,7 +126,7 @@ export function operations({S, design, rwyName, input, missionChanged, solarHour
       pending = ""; return reply;
     }
     if (call === "info") return reply = field + " tower · Runway " + runway + ". " + wind + (s.wet > .05 ? " Wet runway." : " Dry runway.");
-    if (call === "traffic") return reply = s.traffic ? "Commuter bearing " + degrees(Math.atan2(lead.E-S.x[1],lead.N-S.x[0])) + "°, " + (distance/1852).toFixed(1) + " NM, " + altitude + " ft." + (conflict ? " Traffic alert." : "") : "No simulated traffic.";
+    if (call === "traffic") return reply = s.traffic ? "Commuter bearing " + degrees(Math.atan2(lead.E-S.x[1],lead.N-S.x[0])) + "°, " + (distance/1852).toFixed(1) + " nm, " + altitude + " ft." + (conflict ? " Traffic alert." : "") : "No simulated traffic.";
     pending = "";
     if (call === "sos") {
       declared = !!s.motor; return reply = "Mayday received. Priority runway " + runway + ". Emergency crews standing by. " + wind;
@@ -142,7 +142,7 @@ export function operations({S, design, rwyName, input, missionChanged, solarHour
       pending = "Cleared for takeoff, runway " + runway + ".";
     } else {
       const diff = Math.abs((at.hdg-degrees(S.course())+540)%360-180);
-      if (!air || at.d > 18520 || diff > 40 || Math.hypot(m.vN,m.vE) < 1 || !aligned(Math.atan2(m.vE,m.vN))) return reply = "Report established on final within 10 NM.";
+      if (!air || at.d > 18520 || diff > 40 || Math.hypot(m.vN,m.vE) < 1 || !aligned(Math.atan2(m.vE,m.vN))) return reply = "Report established on final within 10 nm.";
       pending = "Cleared to land, runway " + runway + ".";
     }
     return reply = pending + " " + wind + " Read back.";

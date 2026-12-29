@@ -1,10 +1,9 @@
-// Run from the local project with the simulator on localhost port 4778 and Playwright available.
-// Uses a disposable browser context with external resources disabled.
-const {chromium}=require("playwright"), assert=require("node:assert/strict");
-let browser;
+// The Flight desk used like a pilot would: systems, radio, missions, replay and the Test Lab. Nothing is loaded from outside.
+const {local}=require("./local.js"), assert=require("node:assert/strict");
+let here;
 (async()=>{
- browser=await chromium.launch({channel:process.env.WWBROWSER||"chrome",headless:true,args:['--enable-unsafe-swiftshader']});
- const p=await browser.newPage({viewport:{width:1040,height:680}});
+ here=await local();
+ const p=await here.page({viewport:{width:1040,height:680}});
  const errors=[];p.setDefaultTimeout(24000);
  await p.route('https://**/*',r=>r.abort());
  p.on('pageerror',e=>{errors.push(e.message);console.log('EXCEPTION',e.stack.slice(0,550))});
@@ -14,7 +13,7 @@ let browser;
  read=async s=>p.locator(s).innerText(),sim=fn=>p.evaluate(fn),hit=k=>p.keyboard.press(k),
  wait=ms=>p.waitForTimeout(ms);
  const open=async (name='c172p')=>{
- await p.goto('http://127.0.0.1:4778/fly/?seed=42&test='+name+'#aircraft='+name,{waitUntil:"domcontentloaded"});
+ await p.goto(here.base+'?seed=42&test='+name+'#aircraft='+name,{waitUntil:"domcontentloaded"});
  await p.locator('#splash').waitFor({state:'hidden',timeout:55000});
  console.log("ready",await sim(()=>[__sim.place.icao,__sim.design?.name,__sim.systems?.engines]));
  };
@@ -60,4 +59,4 @@ let browser;
  await hit("o");await tab('jobs');assert.match(await read('#fd-content'),/75 XP/);
  console.log("PASS real stable flight XP, timed engine out, Mayday, restart");
 assert.equal(errors.length,0);console.log('PASSED');
-})().catch(e=>{console.log(e.stack);process.exitCode=1}).finally(async()=>{await browser?.close()});
+})().catch(e=>{console.log(e.stack);process.exitCode=1}).finally(async()=>{await here?.close()});

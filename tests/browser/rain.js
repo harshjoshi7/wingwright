@@ -1,12 +1,11 @@
-// Run the local preview first, then run node tests/browser/rain.js with Playwright on NODE_PATH.
-const {chromium}=require("playwright");
+// Rain in the cockpit of every aircraft, kept from one flight to the next, and what it sounds like.
+const {local}=require("./local.js");
 const assert=require('node:assert/strict');
-const base="http://127.0.0.1:4778/fly/";
 const planes=['c172p','c101','f16','a320','p51d','spitfire','cub','dr400','dhc6','navion','ask21'];
 (async()=>{
- const browser=await chromium.launch({channel:process.env.CHANNEL||"chrome",headless:true});
+ const here=await local(),{base}=here;
  try {
-  const p=await browser.newPage({viewport:{width:900,height:600}});
+  const p=await here.page({viewport:{width:900,height:600}});
   const errors=[];
   p.on('pageerror',e=>errors.push(e.message));
   p.on('console',e=>{if(e.type()==="error"&&!e.text().includes("net::ERR_"))errors.push(e.text().slice(0,280))});
@@ -59,5 +58,5 @@ const planes=['c172p','c101','f16','a320','p51d','spitfire','cub','dr400','dhc6'
   });
   assert.deepEqual(layer,[[.8,.8],[.8,.8],[.4,.8],[0,.8],[0,.8]]);
   assert.deepEqual(errors,[]);console.log("PASS all 11 aircraft, saved rain, sound and layer checks");
- }finally{await browser.close()}
+ }finally{await here.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
