@@ -663,6 +663,7 @@ function frame(now) {
   }
   // pilot override: stick moved beyond 0.35 disconnects the AP (flight director stays on)
   if (!desk?.open && S.apOn && (Math.abs(input.stick[0]) > 0.35 || Math.abs(input.stick[1]) > 0.35)) { apDisengage(true); apButtons(); }
+  if (menu.on && S.systems) S.systems.ice = 0;                                   // the aircraft behind the menu flies on for as long as somebody reads
   if (S.apOn && S.env.systems?.ice > ICE_LIMIT) { apDisengage(false); apButtons(); flash("Autopilot off: too much ice", "Fly by hand. Switch anti-ice on in Flight desk", 8, "#a35200"); }
   if (!desk?.open && S.park && input.throttle > S.parkThrottle + 0.02) { S.park = false; S.landed = false; if (S.running) flash("Parking brake released", "", 2, "#1f2a1b"); }
   if (!S.paused && !S.crashed && ground()) {                                   // nobody flies behind the curtain
