@@ -1,6 +1,7 @@
 /*
  * The first thing a visitor does with an aircraft on the screen is to turn it with the mouse. Every screen is opened in a new
  * browser profile, as after a fresh load, and must follow the very first drag wherever no panel covers the view.
+ * The one thing in the view that a drag moves by itself is the sheet of air in the test lab: a drag that takes hold of it has to move it.
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
 'use strict';
@@ -50,11 +51,12 @@ async function check(browser, base, s, [width, height]) {
       return out;
     });
     const state = () => p.evaluate((foil) => (foil ? +document.getElementById('foil-a').value : WWHangar.view.controls.getAzimuthalAngle()), s.lab === 'foil');
+    const sheet = () => p.evaluate(() => document.querySelector('.air-grip').getAttribute('aria-valuenow'));
     // the airfoil station has no aircraft: there a drag up or down tilts the airfoil
     const [dx, dy, least, what] = s.lab === 'foil' ? [0, 30, 0.5, 'tilt the airfoil'] : [50, 0, 0.05, 'turn the aircraft'], pts = s.lab === 'foil' ? at.slice(0, 1) : at, still = [];
     for (const [x, y] of pts) {
-      const a = await state(); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up();
-      let moved = false; for (let i = 0; i < 20 && !moved; i++) { moved = Math.abs(await state() - a) >= least; if (!moved) await p.waitForTimeout(50); }
+      const a = await state(); await p.mouse.move(x, y); await p.mouse.down(); const held = await p.evaluate(() => document.body.classList.contains('pulling')), was = held && await sheet(); await p.mouse.move(x + dx / 2, y + dy / 2); await p.mouse.move(x + dx, y + dy); await p.mouse.up();
+      let moved = false; for (let i = 0; i < 20 && !moved; i++) { moved = held ? await sheet() !== was : Math.abs(await state() - a) >= least; if (!moved) await p.waitForTimeout(50); }
       if (!moved) still.push(`${Math.round(x)},${Math.round(y)}`);
     }
     say(pts.length && !still.length, `${label}: ${pts.length - still.length} of ${pts.length} drags ${what}${still.length ? ', not from ' + still.join(' ') : ''}`);
