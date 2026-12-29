@@ -104,7 +104,7 @@ const coating = `
     }
     float sheen = clamp((1. - roughnessFactor) * 1.18, .12, .82);
     #ifdef WW_ART
-      float fresnel = (.022 + .42 * grazing) * sheen;      // designs from the hangar: a black coat stays black under a blue sky
+      float fresnel = (.022 + .12 * grazing) * sheen;      // designs from the hangar: the material reflects the sky already, so black stays black
     #else
       float fresnel = (.085 + .68 * grazing) * sheen;
     #endif
