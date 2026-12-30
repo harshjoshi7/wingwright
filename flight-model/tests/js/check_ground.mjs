@@ -1,6 +1,6 @@
 // Nothing of an aircraft sinks into the runway. Every aircraft tries to take off with the stick held back, with little and with full
 // power, with the flying help and without, and touches the ground with a wing. Measured are the points on its outside that
-// tests/browser/touch.js compares with the drawn aircraft.
+// tests/browser/ground.js compares with the drawn aircraft.
 //   node tests/js/check_ground.mjs [aircraft ...]
 import { setup, aloft, designs, D2R } from "./pilot.mjs";
 import { TOUCH, GEAR, dcm, quatFromEuler } from "../../../fly/js/physics.js";

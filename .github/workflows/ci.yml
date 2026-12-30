@@ -55,7 +55,7 @@ jobs:
       - name: A design looks the same in the hangar and in the simulator
         run: node tests/browser/same_aircraft.js
       - name: What touches the ground is what is drawn, and wheels stand on the runway
-        run: node tests/browser/touch.js
+        run: node tests/browser/ground.js
       - name: Windows of a design are seen in the simulator
         run: node tests/browser/paint.js
       - name: The paint shop paints the aircraft, and the simulator shows the same

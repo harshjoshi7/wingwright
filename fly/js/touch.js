@@ -1,4 +1,4 @@
-// Written by tests/browser/touch.js --write: do not edit by hand.
+// Written by tests/browser/ground.js --write: do not edit by hand.
 // The lowest points of the ready aircraft as they are drawn, in body axes from the centre of gravity (x forward, y right, z down) [m];
 // a point with y > 0 stands for both sides. stand: with the wheels down, without the wheels. belly: with the wheels up, for those that fold.
 // stroke: how far the drawn main wheels move from hanging free to fully pressed in.

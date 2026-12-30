@@ -3,8 +3,8 @@
  * (fly/js/touch.js for the ready aircraft, js/flysim.js for a design). Here the drawn aircraft are measured:
  *   - no drawn part reaches the ground more than 3 cm before one of those points does, nose up, nose down or banked (5 cm with the wheels up);
  *   - the drawn wheels stand on the runway, neither in it nor above it.
- *   node tests/browser/touch.js [aircraft ...]          measure and compare
- *   node tests/browser/touch.js --write                 measure the ready aircraft again and write fly/js/touch.js
+ *   node tests/browser/ground.js [aircraft ...]          measure and compare
+ *   node tests/browser/ground.js --write                 measure the ready aircraft again and write fly/js/touch.js
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
 'use strict';
@@ -89,7 +89,7 @@ const FLAT = TILT.filter(([a, r]) => a >= -10 && a <= 20 && r <= 30);
   const queue = [...list]; await Promise.all([1, 2, 3].map(async () => { while (queue.length) await one(queue.shift()); }));
   if (write) {
     const rows = READY.filter((n) => got[n]).map((n) => { const s = got[n]; return `  ${n}: { stand: ${JSON.stringify(few(s.down, TILT))}, belly: ${s.retract && n !== 'navion' ? JSON.stringify(few(s.up, FLAT)) : 'null'}, stroke: ${+s.stroke.toFixed(3)} },`; });
-    fs.writeFileSync(OUT, `// Written by tests/browser/touch.js --write: do not edit by hand.\n// The lowest points of the ready aircraft as they are drawn, in body axes from the centre of gravity (x forward, y right, z down) [m];\n// a point with y > 0 stands for both sides. stand: with the wheels down, without the wheels. belly: with the wheels up, for those that fold.\n// stroke: how far the drawn main wheels move from hanging free to fully pressed in.\nexport const OUTSIDE = {\n${rows.join('\n')}\n};\n`);
+    fs.writeFileSync(OUT, `// Written by tests/browser/ground.js --write: do not edit by hand.\n// The lowest points of the ready aircraft as they are drawn, in body axes from the centre of gravity (x forward, y right, z down) [m];\n// a point with y > 0 stands for both sides. stand: with the wheels down, without the wheels. belly: with the wheels up, for those that fold.\n// stroke: how far the drawn main wheels move from hanging free to fully pressed in.\nexport const OUTSIDE = {\n${rows.join('\n')}\n};\n`);
     console.log(rows.map((r) => r.slice(0, 900)).join('\n'));
   }
   await browser.close(); server.close(); if (!write) console.log(failed ? `${failed} failed` : 'All passed'); process.exit(failed ? 1 : 0);
