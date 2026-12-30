@@ -275,7 +275,10 @@ export class SkySystem {
           gl_FragColor = vec4(cloudBank(c,d,14500.), 1.);
           #include <colorspace_fragment>
         }` }));
-    this.dome.frustumCulled = false; this.dome.renderOrder = -1e6; scene.add(this.dome);
+    this.dome.frustumCulled = false; this.dome.renderOrder = -1e6;
+    // Painted before everything else, so it has to come before the group of houses and trees as well (scenery.js, renderOrder -1): three.js compares groups first.
+    // Outside such a group the sky was painted over the houses and trees on every device without REVERSED, all phones among them: only pale shapes were left.
+    const back = new THREE.Group(); back.renderOrder = LOOK.defines.REVERSED ? 0 : -2; back.add(this.dome); scene.add(back);
     this.plain = this.dome.material; if (LOOK.defines.REVERSED) { this.dome.material = this.dome.material.clone(); Object.assign(this.dome.material, { uniforms: AIR, defines: { BEHIND: 1 }, depthTest: true }); this.dome.renderOrder = 1e6; }
     this.sun = new THREE.DirectionalLight(0xffffff, 2.5);
     scene.add(this.sun); scene.add(this.sun.target);
