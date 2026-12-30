@@ -4,6 +4,7 @@
 // No DOM: used by main.js and tested in Node (tests/js/check_design.mjs).
 import { G0, NAVION } from "./physics.js";
 import { scaledGains } from "./autopilot.js";
+import { OUTSIDE } from "./touch.js";
 
 const D2R = Math.PI / 180;
 const MAX_LINK = 20000;
@@ -76,6 +77,7 @@ export function check(d) {
   if (d.flaps) for (const [n, r] of Object.entries(FLAPS)) if (!ok(d.flaps[n], r)) bad(`flaps.${n}`);
   if (d.flaps && d.flaps.dCLmax !== undefined && !ok(d.flaps.dCLmax, [0, 3])) bad("flaps.dCLmax");
   if (d.geom.surf && !(list(d.geom.surf, 5, [0.05, 1]) && d.geom.surf[1] > d.geom.surf[0])) bad("geom.surf");
+  if (d.geom.low !== undefined && !(Array.isArray(d.geom.low) && d.geom.low.length > 1 && d.geom.low.length <= 16 && d.geom.low.every(q => list(q, 3, [-30, 20])))) bad("geom.low");
   for (const [n, r] of Object.entries(PLACE)) if (d.geom[n] !== undefined && !ok(d.geom[n], r)) bad(`geom.${n}`);
   const f = d.shape;
   if (f && (!Object.entries(SHAPE).every(([n, r]) => ok(f[n], r)) || !/^\d{4}$/.test(f.naca) || typeof f.foil !== "string" || f.foil.length > 600 || !(f.paint === null || painted(f.paint)))) bad("shape");
@@ -127,6 +129,9 @@ export function setupDesign(d) {
   if (rest || 0.7 * zm > 0.9 * ym) gear.forEach(k => { k.slip = 0.1; });          // tail wheel, or a narrow track that full sideways grip would tip over: grip builds up to about 6 degrees of slip (assumed)
   const zWing = g.zWing ?? (g.high ? -0.85 : 0.40) * g.w, zTip = zWing - d.b / 2 * Math.tan(g.dihedral * D2R);
   const frame = [[g.xNose, 0, 0.1], [g.xNose - g.L, 0, g.zTail ?? -0.15 * g.w], [g.xWing, -d.b / 2, zTip], [g.xWing, d.b / 2, zTip], [g.xNose - g.L, 0, g.zFin ?? -0.3 * g.w - g.vHeight]];
+  // The underside as the hangar draws it. A link made before 30 Dec 2026 has only the belly and the end of the tail cone.
+  const zBelly = g.zBelly ?? 0.56 * g.w, zEnd = (g.zTail ?? -0.15 * g.w) + 0.05 * g.w, ct = 2 * d.S / d.b * g.taper / (1 + g.taper), twist = Math.tan((g.inc + (d.shape?.washout ?? -3)) * D2R), low = (g.low || [[g.xNose - 0.05 * g.L, 0, zBelly * 0.6], [1, 0, zBelly], [-1, 0, zBelly], [g.xNose - g.L, 0, zEnd], [g.xTail - 0.7 * g.hArea / g.hSpan, g.hSpan / 2, zEnd]]);
+  const outside = OUTSIDE[d.model] || { stand: [...low, ...[[0.24, 0.01], [0.08, 0.04], [-0.72, 0.01]].map(([x, z]) => [g.xWing + x * ct, d.b / 2, zTip + (z - x * twist) * ct])], belly: null };
   const limits = d.limits || { de: 28, da: 20, dr: 16 };    // deg: the Cessna 172 travel Wingwright's estimates assume
   const vs = d.predict.vsEAS;
   // the inputs of the hangar's drawing by their names there
@@ -136,7 +141,7 @@ export function setupDesign(d) {
     naca: pic.naca, foil: pic.foil, hArea: g.hArea, hSpan: g.hSpan, hTc: pic.hTc, vArea: g.vArea, vHeight: g.vHeight, vTc: pic.vTc, propDiam: g.propD, gearDA: d.gear.retract ? 0 : 1, ailIn, ailOut, ailChord, elevChord, rudChord, paint: pic.paint, xCG: g.xNose,
   };
   return {
-    ac, gear, frame, limits, shape, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
+    ac, gear, frame, outside, limits, shape, geom: { ...g, zWing, S: d.S, b: d.b }, name: String(d.name || "Wingwright design").slice(0, 80), predict: d.predict, cruise: d.cruise || null, retract: !!d.gear.retract, jet: !!d.jet, kind: d.kind || (d.jet ? "jet" : "prop"), engines: d.engines || 1, look: d.look || null, rest, takeoffFlap: d.takeoffFlap || 0, model: READY[d.model] ? d.model : null, spool: d.spool || 0, airbrake: !!d.brake,
     strength: d.struct ? { limit: d.struct.limit, breaks: d.struct.breaks, where: [0, 1].map(i => String(d.struct.where?.[i] ?? "the wing").slice(0, 60)), vd: d.struct.vd, vf: d.struct.vf, hz: d.struct.hz, tip: d.struct.tip } : null,
     editUrl: WINGWRIGHT + (/^#p=[\w.%&=+*-]*$/.test(d.link || "") ? d.link : ""),
     gains: fastFlare(scaledGains(ref, ac), ac), lim: { de: limits.de * D2R, da: limits.da * D2R, dr: limits.dr * D2R }, mainGear: [gear[1].r, gear[2].r],

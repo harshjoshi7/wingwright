@@ -52,7 +52,7 @@ const out = {
   aero: { CL0: CL - d.CLa * alpha0, CLa: d.CLa, CLq: d.CLq, CLadot: 0.3 * d.CLq, CLde: d.CLde, CDp, K, Mcr: MCR, Cm0: -d.Cma * alpha0, Cma: d.Cma, Cmq: d.Cmq, Cmadot: 0.4 * d.Cmq, Cmde: d.Cmde,
     CYb: d.CYb, CYp: d.CYp, CYr: d.CYr, CYdr: X.controls.CYdr, Clb: d.Clb, Clp: d.Clp, Clr: d.Clr, Clda, Cldr: X.controls.Cldr, Cnb: d.Cnb, Cnp: d.Cnp, Cnr: d.Cnr, Cnda: Clda * X.controls.yawPerRoll, Cndr: X.controls.Cndr },
   CLmax, flaps: { dCL, cdTO: 0.02, cdL: 0.07 }, thrust: { h: H, V, T: H.map((h) => V.map((v) => thrust(v, h))) }, limits: { de: 20, da: 20, dr: 20 }, spool: 1.4, brake: 0.045,
-  gear: { nose: [x + 4.62, 1.57], main: [x - 0.25, 1.59, 1.57], retract: true },
+  gear: { nose: [x + 4.62, 1.61], main: [x - 0.25, 1.59, 1.645], retract: true }      /* the wheels as drawn, 1.57 m below the centre of gravity, plus what the struts give at rest */,
   geom: { xNose: cg, L: 12.25, w: 1.1, high: false, struts: false, xWing: cg - ac.xWing, taper: 0.6, dihedral: 5, inc: 1, xTail: cg - ac.xWing - ac.hArm, hArea: ac.hArea, hSpan: ac.hSpan, vArea: 2.46, vHeight: 1.68, propD: 1 },
   cruise: { h: 7620, V: 300 * KT, a: null },
   predict: { h: H, roc: best.map((e) => e.roc), vy: best.map((e) => e.vy), vmax: best.map((e) => e.vmax), vsEAS: 99 * KT, toRoll: H.map((h) => (h > 5000 ? null : roll(h))), vLof: 115 * KT },

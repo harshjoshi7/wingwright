@@ -123,7 +123,7 @@ const orbit = new OrbitControls(camera, renderer.domElement); orbit.enabled = fa
 
 // ------------------------------------------------------------------ world state: the flight (flight.js) plus what the page adds
 let desk;
-const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, engine, tailwind, broken, sample }), {
+const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, engine, tailwind, broken, scrape, sample }), {
   place: null, frame: null, land: null, acc: 0, paused: false,
   cam: "chase", camModes: ["cockpit", "chase", "tower", "orbit"], look: [0, 0],
   wind: [0, 0, 0], turb: 0, message: null, msgUntil: 0, landing: null, off: 0,
@@ -510,6 +510,8 @@ function broken(b) {
   if (b.struck) return flash("A wing is gone", `It hit a ${b.struck}`, 12, "#b3201b");
   flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
 }
+/** The tail came down on the ground while the wheels still roll, or in the flare. */
+function scrape() { if (menu.on) return; sound.hit(0.5); flash("Tail strike", "The tail scrapes along the ground. Let the nose down a little", 4, "#a35200"); }
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
 function crash(why, how) {
   desk?.crash();

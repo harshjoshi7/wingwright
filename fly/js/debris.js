@@ -5,7 +5,7 @@
 //
 // The distances are matched to the mean skid lengths of real crashes in DOE-STD-3014, table B-18: 60 ft for light
 // aircraft, 246 to 447 ft for fighters, 1,440 ft for airliners.
-import { AIRFRAME_POINTS, GEAR, dcm, quatFromEuler } from "./physics.js";
+import { AIRFRAME_POINTS, TOUCH, dcm, quatFromEuler } from "./physics.js";
 
 const G = 9.81, STEP = 1 / 240, LOOK = 1 / 60, MU = 0.65, FLAT = [0, 1, 0], CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].map(o => [o & 1 ? 1 : -1, o & 2 ? 1 : -1, o & 4 ? 1 : -1]);
 export const rnd = (a, b) => a + Math.random() * (b - a);
@@ -144,7 +144,7 @@ export class Slide {
     const [cy, sy] = [Math.cos(s.e[2]), Math.sin(s.e[2])], over = Math.abs(s.e[0]) > 1.6 ? Math.PI * Math.sign(s.e[0]) : 0, k = Math.exp(-dt * 2.2);
     const roll = over + (wet ? 0 : -Math.atan(gE * cy - gN * sy) * (over ? -1 : 1)), pitch = wet ? -0.02 * Math.min(6, s.afloat * 0.3) : Math.atan(gN * cy + gE * sy); s.e[0] = roll + (s.e[0] - roll) * k; s.e[1] = pitch + (s.e[1] - pitch) * k; s.e[2] += s.yaw * dt * Math.min(1, V / 15);
     x.splice(9, 4, ...quatFromEuler(...s.e)); x.fill(0, 3, 9);
-    const C = dcm(x), low = Math.max(...[...AIRFRAME_POINTS, [GEAR.points[1].r[0], 0, GEAR.points[1].r[2] * 0.45]].map(r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2]));
+    const C = dcm(x), low = Math.max(...[...AIRFRAME_POINTS, ...TOUCH.belly].map(r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2]));
     let z = -x[2]; if (wet) s.afloat += dt; else s.afloat = 0;
     const rest = wet ? here + 0.55 * low - Math.min(2.6 + low, Math.max(0, s.afloat - 6) * 0.05) : here + low, climb = wet ? 0 : V * grade; s.up -= G * dt; z += s.up * dt; s.touch = z < rest + 0.12;
     if (z <= rest) { const into = climb - s.up; if (s.age > 0.3 && V > 12 && into > 7) return { kind: "ground", v: [...s.v, -s.up], V, violent: true }; z += Math.min(rest - z, Math.max(5 * dt, (rest - z) * 0.2)); s.up = Math.max(s.up, climb); }

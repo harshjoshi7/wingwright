@@ -372,6 +372,7 @@ node tests/charts.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_any_design.mjs
 node flight-model/tests/js/check_crash.mjs
+node flight-model/tests/js/check_ground.mjs
 node flight-model/tests/js/check_engine.mjs
 node flight-model/tests/js/check_challenges.mjs
 node flight-model/tests/js/check_autoland.mjs
@@ -391,6 +392,7 @@ Three more checks need [Playwright](https://playwright.dev/) with Chromium:
 - `node tests/browser/slow_network.js` flies while the scenery files arrive late or are missing.
 - `node tests/browser/map.js` checks the map in 11 window sizes.
 - `node tests/browser/in_the_air.js` plays the five stability modes for nine designs in all four views: the aircraft must be high above the land, wholly in the picture and clear of the panels. It also checks that nothing is sunk into the floor in the hangar, the bench and the test lab.
+- `node tests/browser/ground.js` measures the drawn aircraft and compares it with what the simulator lets touch the ground.
 - `node tests/browser/view_and_menu.js` drags the view from about 60 places on the screen in every situation, opens the menu with Esc, and crashes three aircraft to see how far the wreck slides.
 
 The simulator is at `/fly/` on the same server. Its Python model and checks are described in [`flight-model/README.md`](flight-model/README.md).
