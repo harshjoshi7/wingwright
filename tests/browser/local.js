@@ -10,13 +10,13 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..', '..'), TYPE = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.avif': 'image/avif', '.png': 'image/png', '.webp': 'image/webp' };
 
 /** @returns {{ base: string, browser: import('playwright').Browser, page: (options) => Promise, close: () => Promise }} base ends in /fly/ */
-exports.local = async () => {
+exports.local = async (args = []) => {
   const server = http.createServer((q, r) => {
     let f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0])); if (f.endsWith(path.sep)) f = path.join(f, 'index.html');
     fs.readFile(f, (e, d) => { if (e || !f.startsWith(ROOT)) { r.writeHead(404); r.end(); } else { r.writeHead(200, { 'Content-Type': TYPE[path.extname(f)] || 'application/octet-stream' }); r.end(d); } });
   });
   await new Promise((ok) => { server.listen(0, '127.0.0.1', ok); });
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', ...args] });
   return {
     browser,
     base: `http://127.0.0.1:${server.address().port}/fly/`,

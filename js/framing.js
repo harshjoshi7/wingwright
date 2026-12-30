@@ -47,7 +47,15 @@ export function createFraming(view, world, stageEl, calm) {
     const t = Math.min(hi, far), one = size(t, 1), fov = t < hi ? Math.min(80, 2 * Math.atan(f.H / 2 / Math.min(w / one.w, h / one.h)) * 180 / Math.PI) : base, s = size(t, lens(fov));
     return { pos: c.clone().addScaledVector(back, t), tgt: c, fov, x: f.l + f.w / 2 - f.W / 2 - s.x, y: f.t + f.h / 2 - f.H / 2 + s.y };
   }
-  function lens(fov) { cam.fov = fov; const w = stageEl.clientWidth, h = stageEl.clientHeight; if (w && h) { cam.aspect = w / h; cam.setViewOffset(w, h, -shift.x, -shift.y, w, h); } cam.updateProjectionMatrix(); }
+  // two fingers move the picture; pinching to zoom is up to OrbitControls
+  const pan = { x: 0, y: 0 }, down = new Map(); let mid = null; const middle = () => { const [a, b] = down.values(); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  stageEl.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; if (e.isPrimary) down.clear(); down.set(e.pointerId, [e.clientX, e.clientY]); mid = down.size === 2 ? middle() : null; });
+  stageEl.addEventListener('pointermove', (e) => {
+    if (!down.has(e.pointerId)) return; down.set(e.pointerId, [e.clientX, e.clientY]); if (!mid || !ctl.enabled) return;
+    const m = middle(), most = (v, l) => Math.max(-0.45 * l, Math.min(0.45 * l, v)); pan.x = most(pan.x + m[0] - mid[0], stageEl.clientWidth); pan.y = most(pan.y + m[1] - mid[1], stageEl.clientHeight); mid = m; own = true; lens(cam.fov);
+  });
+  for (const t of ['pointerup', 'pointercancel']) stageEl.addEventListener(t, (e) => { down.delete(e.pointerId); mid = null; });
+  function lens(fov) { cam.fov = fov; const w = stageEl.clientWidth, h = stageEl.clientHeight; if (w && h) { cam.aspect = w / h; cam.setViewOffset(w, h, -shift.x - pan.x, -shift.y - pan.y, w, h); } cam.updateProjectionMatrix(); }
   function put(s) { cam.position.copy(s.pos); ctl.target.copy(s.tgt); shift.x = s.x; shift.y = s.y; lens(s.fov); }
 
   function step(now) { const e = Math.min(1, (now - move.t) / 900), k = ease(e), a = move.from, b = move.to; cam.position.lerpVectors(a.pos, b.pos, k); ctl.target.lerpVectors(a.tgt, b.tgt, k); shift.x = lerp(a.x, b.x, k); shift.y = lerp(a.y, b.y, k); lens(lerp(a.fov, b.fov, k)); if (e >= 1) move = null; }
@@ -70,7 +78,7 @@ export function createFraming(view, world, stageEl, calm) {
     free,
     /** Shows the aircraft (or a part of it) in the free part of the window. */
     frame(o, cut) {
-      if (!view.craft || !stageEl.clientWidth) return; const s = solve(o); last = { o, at: s.pos.clone() }; own = false; cam.near = o.open ? 1 : 0.5; cam.far = o.open ? 30000 : 9000; ctl.maxDistance = o.open ? 2 * s.pos.distanceTo(s.tgt) : 34; ctl.maxPolarAngle = Math.PI * (o.open ? 0.8 : 0.5);
+      if (!view.craft || !stageEl.clientWidth) return; const s = solve(o); pan.x = pan.y = 0; last = { o, at: s.pos.clone() }; own = false; cam.near = o.open ? 1 : 0.5; cam.far = o.open ? 30000 : 9000; ctl.maxDistance = o.open ? 2 * s.pos.distanceTo(s.tgt) : 34; ctl.maxPolarAngle = Math.PI * (o.open ? 0.8 : 0.5);
       if (cut || calm) { move = null; put(s); } else move = { t: performance.now(), from: { pos: cam.position.clone(), tgt: ctl.target.clone(), fov: cam.fov, x: shift.x, y: shift.y }, to: s };
     },
     /** After a change of the window or of a panel: the same view again, unless the visitor has moved the camera. */

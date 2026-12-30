@@ -1,4 +1,5 @@
 /* Phones only: index.html links this file for a touch screen of phone size, so nothing here reaches a computer or a tablet. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 button, a, label, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .tray ul { grid-auto-columns: minmax(150px, max-content); }      /* the third ruler looks in from the edge, so one sees that there is more */
 

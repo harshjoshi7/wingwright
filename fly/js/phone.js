@@ -23,22 +23,22 @@ const HELP = `<dl><dt>Stick, right thumb</dt><dd>Drag down to raise the nose, up
   <dt>At the top</dt><dd>Left: airspeed and heading. Right: height above the ground and climb in feet per minute. The speed turns amber close to the stall and red when it is too fast for the wing.</dd>
   <dt>Map</dt><dd>The way you are heading is at the top. The pink mark on the edge points to the runway. Tap the map for the large one.</dd>
   <dt>Assist</dt><dd>It holds the attitude, prevents a stall and works the rudder. Switch it off in the menu and you get the rudder and the trim yourself.</dd>
-  <dt>Look around</dt><dd>Drag across the picture.</dd></dl><p class="note">Tap anywhere to close.</p>`;
+  <dt>Look around</dt><dd>Drag with one finger to turn the view, with two to move it, and pinch to zoom. View ahead puts it back.</dd></dl><p class="note">Tap anywhere to close.</p>`;
 // where the existing controls go on a phone
 const ROWS = { start: ["btnRunway", "btnApproach", "btnCruise"], auto: ["apAPR", "apAP"], plane: ["btnEngine", "btnAssist", "btnSound"], more: ["btnMenu", "btnMore"], data: ["counters"] };
 const CLOSES = "#btnRunway, #btnApproach, #btnCruise, #apAPR, #apAP, #btnEngine, #btnMenu, #btnMore, #pHow, #pClose";
 
-/** S: the flight. menu: { on } while the start menu is open. layout: to call when the free part of the picture changes. */
-export function phoneScreen({ S, input, hud, menu, layout }) {
+/** S: the flight. menu: { on } while the start menu is open. away(): the view has been turned, moved or zoomed; ahead(): puts it back. layout: to call when the free part of the picture changes. */
+export function phoneScreen({ S, input, hud, menu, layout, away, ahead }) {
   const make = (tag, id, html) => { const e = document.createElement(tag); e.id = id; e.innerHTML = html; return e; };
   let on = false, moved = [], open = false, held = false, was = false, state = "", tick = 0, creditTimer = 0, lock = null;
-  let bar, sheet, shade, again, go, info, how, help, acts, yaw;
+  let bar, sheet, shade, again, go, info, how, help, acts, yaw, front;
 
   function build() {
     bar = make("div", "pBar", BAR); shade = make("div", "pShade", ""); sheet = make("div", "pSheet", SHEET); sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-label", "Flight menu");
     again = make("div", "pAgain", `<button type="button">On the runway</button><button type="button">3 mile final</button>`);
     go = make("button", "pGo", `${icon(GO)}<span>Continue</span>`); info = make("button", "pInfo", "i"); info.setAttribute("aria-label", "Map sources"); how = make("button", "pHow", "How to fly"); help = make("div", "pHelp", HELP);
-    acts = make("div", "pActs", ""); yaw = make("div", "pYaw", "");
+    acts = make("div", "pActs", ""); yaw = make("div", "pYaw", ""); front = make("button", "pAhead", "View ahead"); front.type = "button"; front.hidden = true; front.onclick = ahead; acts.append(front);
     $("board").append(bar, again, go); document.body.append(shade, sheet, info); $("touch").append(yaw, acts); document.querySelector("#help .card").append(help); sheet.querySelector("[data-row=more]").append(how);
     $("pMenu").onclick = () => show(true); shade.onclick = $("pClose").onclick = () => show(false);
     $("pPause").onclick = go.onclick = () => { S.paused = !S.paused; };
@@ -111,7 +111,7 @@ export function phoneScreen({ S, input, hud, menu, layout }) {
       if (!on || menu.on) return;
       const c = $("pBall"), px = c.clientWidth, d = hud.dpr, g = c.getContext("2d"); if (!px) return; if (c.width !== Math.round(px * d)) c.width = c.height = Math.round(px * d);
       g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, px, px); g.save(); g.translate(px / 2, px / 2); g.textAlign = "center"; g.textBaseline = "middle"; hud.ball(g, px / 2, s); g.restore();
-      const t = performance.now(); if (t - tick < 100) return; tick = t;
+      const t = performance.now(); if (t - tick < 100) return; tick = t; if (front.hidden === away()) front.hidden = !front.hidden;
       const put = (id, v) => { if ($(id).textContent !== v) $(id).textContent = v; }, v = s.Veas / KT, [stall, most] = [s.speedBugs[0][0], s.speedBugs.find(b => b[1] === "#ff4b3a")?.[0] ?? Infinity], rate = Math.round(s.vs / FT * 60 / 10) * 10, h = Math.max(0, s.agl) / FT;
       put("pSpeed", `${Math.round(v)} kt`); put("pCourse", `${String(Math.round(s.psi * 180 / Math.PI + 360) % 360).padStart(3, "0")}°`);
       put("pHeight", Number.isFinite(h) ? `${(h < 200 ? Math.round(h) : Math.round(h / 10) * 10).toLocaleString("en-GB")} ft` : "--"); put("pClimb", `${rate > 0 ? "+" : rate < 0 ? "−" : ""}${Math.abs(rate).toLocaleString("en-GB")} ft/min`);
