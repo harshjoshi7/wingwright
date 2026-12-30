@@ -163,10 +163,13 @@ export function createAir(ctx) {
   // ------------------------------------------------- pulling the sheet along the span
   const grip = document.createElement('div'); grip.className = 'grip air-grip'; grip.hidden = true; grip.tabIndex = 0; grip.setAttribute('role', 'slider'); grip.setAttribute('aria-label', 'Cut plane along the span'); grip.setAttribute('aria-valuemin', -97); grip.setAttribute('aria-valuemax', 97); grip.innerHTML = '<i></i><span><b></b><button type="button">Hide</button></span>'; const words = grip.querySelector('b'), label = words.parentElement; let laid = '';
   const seat = new THREE.Vector3(), next = new THREE.Vector3(), away = new THREE.Vector3(); let pull = null, rough = false;   // rough: a coarser grid at the fuselage while the sheet is moving
+  /** Moves the handle further down the sheet where the card covers the sheet's top. */
+  const free = (a) => { const c = ctx.tag.getBoundingClientRect(), o = ctx.view.renderer.domElement.getBoundingClientRect(), x = o.left + a[0], y = o.top + a[1]; if (c.width && x > c.left - 24 && x < c.right + 24 && y > c.top && y < c.bottom + 28) a[1] = c.bottom + 28 - o.top; };
   const onScreen = (p, out) => { const cv = ctx.view.renderer.domElement; out.copy(p); grp.localToWorld(out).project(ctx.view.camera); return [(out.x + 1) / 2 * cv.clientWidth, (1 - out.y) / 2 * cv.clientHeight, out.z]; };
   function place() {
     grip.hidden = !on || !grp || !sheet || colour !== 'field' || document.body.classList.contains('bare'); if (grip.hidden) return; const a = onScreen(sheet.top, seat), b = onScreen(away.copy(sheet.top).setX(sheet.top.x + 0.5), next); if (a[2] > 1) { grip.hidden = true; return; }
-    const dx = (b[0] - a[0]) / 0.5, dy = (b[1] - a[1]) / 0.5; grip.ax = [dx, dy]; grip.style.transform = `translate(${a[0].toFixed(1)}px,${a[1].toFixed(1)}px)`; grip.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
+    const dx = (b[0] - a[0]) / 0.5, dy = (b[1] - a[1]) / 0.5; grip.ax = [dx, dy]; free(a);
+    grip.style.transform = `translate(${a[0].toFixed(1)}px,${a[1].toFixed(1)}px)`; grip.firstChild.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
     const text = Math.abs(cut) < inside() ? 'Air around the fuselage' : `Air around the wing, ${where()}`; if (words.textContent !== text) { words.textContent = text; grip.setAttribute('aria-valuetext', text); grip.setAttribute('aria-valuenow', Math.round(100 * cut)); }
     // the label stays inside the window and keeps clear of the card and the charts; under the colour scale it moves below the handle
     const spot = `${Math.round(a[0])} ${Math.round(a[1])} ${text}`; if (spot === laid) return; laid = spot;
