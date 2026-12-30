@@ -1,10 +1,12 @@
 /* Phones only: index.html links this file for a touch screen of phone size, so nothing here reaches a computer or a tablet. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 button, a, label, select { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .tray ul { grid-auto-columns: minmax(150px, max-content); }      /* the third ruler looks in from the edge, so one sees that there is more */
 
 @media (orientation: portrait) {
+  .benchbar { gap: 6px; } .benchbar button { padding-inline: 11px; }
   .side { left: 10px; flex-flow: row wrap; justify-content: flex-end; pointer-events: none; } .side > * { pointer-events: auto; }      /* two rows, so that they keep clear of the grip on the wing tip */
-  .side > .b-paint { position: static; }
+  .side > .b-paint { position: static; } .sizing .side > :not(#btn-ctl) { display: none; }      /* the grips of the control surfaces need the room */
   .vtools { flex-wrap: wrap; overflow: visible; gap: 6px; } .vtools .seg button { padding: 0 8px; font-size: 13.5px; } .vtools .chk { padding: 0 9px; font-size: 13.5px; } .vtools .modectl { font-size: 13.5px; } .viewport { height: 70vh; }
   .lab-row { gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .lab-row > * { flex: none; } .lab-row .fix button { padding: 0 9px; font-size: 13.5px; } .lab-row .lab-sel { font-size: 0; } .lab-row .lab-sel select { margin: 0; width: 164px; font-size: 14px; }
   .lab :is(#wing-comp, #body-comp) { flex: 0 1 auto; } .lab .tag-act:has(:is(#wing-comp, #body-comp)) { flex-wrap: nowrap; } .lab .tag-act:has(:is(#wing-comp, #body-comp)) button { padding: 4px 10px; font-size: 15px; line-height: 1.1; }

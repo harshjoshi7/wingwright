@@ -66,6 +66,8 @@ jobs:
         run: node tests/browser/inputs.js
       - name: A phone shows every house, stays sharp and gets its picture back
         run: node tests/browser/phone.js
+      - name: Fingers on a phone turn, move and zoom the view, and a tap starts the sound
+        run: node tests/browser/touch.js
       - name: The simulator keeps going when scenery files come late or not at all
         run: node tests/browser/slow_network.js
       - name: The map shows the way to the runway from everywhere

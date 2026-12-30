@@ -86,14 +86,14 @@ const blob = rgb => { const c = document.createElement("canvas"); c.width = c.he
 const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
-const hud = new Hud($("hud"), $("dials")), sound = new Sound(design?.kind);
+const hud = new Hud($("hud"), $("dials")), sound = new Sound(design?.kind, matchMedia("(pointer: coarse)").matches);
 const input = new PilotInput(renderer.domElement); input.lever = design?.lever ?? 1;
 const drawTouch = bindTouchControls(input, $("touch"));
 const drawKeys = bindKeys(input, $("keys")), sideKeys = ["btnFlaps", "btnGear", "btnAirbrake", "btnEngine", "btnAssist", "apAP", "btnCam", "btnSound", "btnPause", "btnAll"].map($);
 const placeKeys = () => { const touch = document.body.classList.contains("touch"); sideKeys.forEach(b => touch ? $("btnMore").before(b) : $("acts").append(b)); };       // with a keyboard they stand at the side, with their key
 const useTouch = () => { document.body.classList.add("touch"); placeKeys(); layout(); };
 // The picture fills the window, with the instruments on top of it. A wide, low window keeps at most 90 degrees across.
-const view = { w: 0, h: 0, board: 0 };
+const view = { w: 0, h: 0, board: 0, aside: 0, lift: 0, near: 1, pan: [0, 0] };      // near: share of the usual distance; pan: how far two fingers moved the picture, as a share of it
 const menu = { on: false, at: 0, turn: 0, tilt: 0, rest: 0, own: false };              // the start menu; see further down
 const inCabin = () => S.cam === "cockpit" && !menu.on && !wreck.on && !phone.on && view.w > view.h * 1.15;                      // room for the panel: the dials are on it
 const tall = () => phone.on && !menu.on && view.w < view.h;            // a phone held upright: a wider lens, and the camera stands back until the whole wing is in the picture
@@ -108,9 +108,13 @@ function layout() {
 
   hud.side = $("keys").offsetWidth ? $("keys").offsetWidth + 24 : 0; hud.resize();
   (gfx ?? renderer).resize?.(view.w, view.h); camera.aspect = view.w / Math.max(1, view.h); camera.fov = baseFov();
-  camera.setViewOffset(view.w, view.h, aside, lift, view.w, view.h);                     // the middle of the view sits above the instruments
-  map.place();
+  view.aside = aside; view.lift = lift; aim();
+  map.place(); if (menu.on) { const tabs = $("navTop").parentElement; tabs.scrollLeft = tabs.scrollWidth; }      // where large text needs more room than there is, the tab one is on stays in sight
 }
+/** The middle of the view sits above the instruments; two fingers move it from there (pan). */
+function aim() { camera.setViewOffset(view.w, view.h, view.aside - view.pan[0] * view.w, view.lift - view.pan[1] * view.h, view.w, view.h); }
+/** Back to the usual look at the aircraft: straight ahead, from the usual distance, in the middle. */
+function lookAhead() { S.look = [0, 0]; view.near = 1; view.pan = [0, 0]; aim(); }
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");   // sized with everything else at the start
 else addEventListener("pointerdown", e => { if (e.pointerType === "touch" && !document.body.classList.contains("touch")) useTouch(); });
 placeKeys(); try { document.body.classList.toggle("nokeys", localStorage.getItem("sixdof-keys") === "0"); } catch { /* shown */ } $("btnKeys").setAttribute("aria-pressed", !document.body.classList.contains("nokeys"));
@@ -125,7 +129,7 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, 
   wind: [0, 0, 0], turb: 0, message: null, msgUntil: 0, landing: null, off: 0,
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
-const phone = phoneScreen({ S, input, hud, menu, layout });
+const phone = phoneScreen({ S, input, hud, menu, layout, away: () => S.cam !== "tower" && (Math.hypot(...S.look) > 0.06 || Math.abs(view.near - 1) > 0.05 || Math.hypot(...view.pan) > 0.02), ahead: lookAhead });
 const map = flightMap({ S, hud, menu, phone, camera, flash, again: () => resetOnApproach(), small: quality.small });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 let task = challenge;                                               // the challenge being flown; free flight ends it
@@ -425,7 +429,7 @@ $("selSpd").onchange = () => { if (S.apOn || S.fdOn) { const v = apField("selSpd
 function setCam(m) {
   desk?.clearCamera(m);
   seat.reset();
-  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0]; layout();
+  S.cam = m; orbit.enabled = m === "orbit"; S.look = [0, 0]; view.near = 1; view.pan = [0, 0]; layout();
   document.querySelectorAll("[data-cam]").forEach(b => b.classList.toggle("on", b.dataset.cam === m));
   camera.fov = baseFov(); camera.updateProjectionMatrix();
   if (m === "orbit") { const p = planePos(); orbit.target.copy(p); camera.position.copy(p).add(new THREE.Vector3(12, 5, 12)); }
@@ -434,6 +438,12 @@ function setCam(m) {
 // Turning the view by dragging, in every situation (turn.js). The aircraft follows the mouse, as in the hangar; in the cockpit the pilot looks where the mouse goes.
 const drag = turning({
   may: () => document.body.classList.contains("ready-to-fly") && !(S.cam === "orbit" && !menu.on && !wreck.on),                          // the orbit view turns itself (OrbitControls)
+  two: () => S.cam !== "tower" && !menu.on && !wreck.on,
+  both(dx, dy, k) {
+    const most = v => Math.max(-0.45, Math.min(0.45, v)); view.pan = [most(view.pan[0] + dx / view.w), most(view.pan[1] + dy / view.h)]; aim();
+    if (S.cam !== "orbit") view.near = Math.max(S.cam === "cockpit" ? 0.5 : 0.35, Math.min(S.cam === "cockpit" ? 1.2 : 4, view.near / k));               // the orbit view zooms by itself
+    if (S.cam === "cockpit") { camera.fov = baseFov() * view.near; camera.updateProjectionMatrix(); }
+  },
   turn(dx, dy, e) {
     const k = 0.005;
     if (menu.on) { menu.turn += dx * k; if (e.pointerType !== "touch") menu.tilt = Math.max(-0.4, Math.min(1.1, menu.tilt + dy * k)); menu.rest = 1.5; return; }      // a finger that moves up or down scrolls the page
@@ -569,7 +579,7 @@ function placeCameraBehind() {
 }
 /** How far behind the aircraft the camera follows, and how far above it [m]. */
 function behind() {
-  const back = plane.userData.parts.back ?? 16, far = tall() ? Math.max(back, AC.b / 2 / (0.8 * Math.tan(baseFov() * D2R / 2) * view.w / view.h)) : back; return [far, 4 * far / back];
+  const back = plane.userData.parts.back ?? 16, far = tall() ? Math.max(back, AC.b / 2 / (0.8 * Math.tan(baseFov() * D2R / 2) * view.w / view.h)) : back; return [far * view.near, 4 * far / back * view.near];
 }
 let wide = 0;                                                      // how much the view behind the aircraft opens with speed [deg]
 function updateCamera(dt) {
@@ -669,7 +679,6 @@ function showCounters({ a, nz, agl }) {
 function frame(now) {
   requestAnimationFrame(frame);
   const since = (now - last) / 1000, dtReal = Math.min(0.1, since); last = now; phone.before();
-  if (phone.on && !drag.on && !S.paused) S.look = S.look.map(v => v * Math.exp(-dtReal * 1.5));       // after a look around, back to the view ahead
   for (const ev of desk?.open ? [] : input.update(dtReal, !S.x || input.keys.has("ShiftLeft") || input.keys.has("ShiftRight") ? undefined : S.reach(), S.assisted)) {
     if (menu.on) continue;
     if (ev === "camera") setCam(S.camModes[(S.camModes.indexOf(S.cam) + 1) % S.camModes.length]);

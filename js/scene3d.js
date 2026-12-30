@@ -235,11 +235,14 @@ export function createScene(container, labelLayer) {
     frameHooks.forEach((f) => f(now));
     if (!paused) renderer.render(scene, camera);
     const w = container.clientWidth, h = container.clientHeight;
+    const bar = document.querySelector('.vtools')?.getBoundingClientRect(), box = bar?.width ? container.getBoundingClientRect() : null;
     for (const k in labels) {
       const L = labels[k];
       v.copy(L.pos).project(camera);
       const vis = v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
-      L.el.style.visibility = vis ? 'visible' : 'hidden';
+      // not half behind the switches over the picture
+      const at = box && [box.left + (v.x + 1) / 2 * w, box.top + (1 - v.y) / 2 * h], under = at && at[1] - 30 < bar.bottom && at[1] > bar.top && at[0] + 80 > bar.left && at[0] - 92 < bar.right;
+      L.el.style.visibility = vis && !under ? 'visible' : 'hidden';
       L.el.style.transform = `translate(${((v.x + 1) / 2 * w).toFixed(1)}px, ${((1 - v.y) / 2 * h).toFixed(1)}px)`;
     }
     afterHooks.forEach((f) => f());
