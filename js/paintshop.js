@@ -2,7 +2,7 @@
  * The paint shop: a panel in the hangar with the themes of livery.js, ready colours for each and any colour of one's own.
  * What is chosen is kept for the next visit and goes along to the simulator.
  */
-import { THEMES, FINISHES, paintJob, theme, tipColour, draw } from './livery.js?v=20261230b';
+import { THEMES, FINISHES, paintJob, theme, tipColour, draw } from './livery.js?v=20261230c';
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /** Colours side by side with sharp edges. */
