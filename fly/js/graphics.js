@@ -220,8 +220,10 @@ export class Graphics {
   }
   /** since: time since the last picture [s]; idle: nothing to be learned from it (loading, out of sight). Sharpness first, then the level if that is automatic. */
   tune(since, idle) {
-    const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; return; }
-    s.sum += since; if (++s.n < 8 || s.sum < 1.5) return; const each = s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[Math.floor(this.took.length * 0.8)] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
+    const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; s.gaps = []; return; }
+    s.sum += since; if (this.phone) (s.gaps ??= []).push(since); if (++s.n < 8 || s.sum < 1.5) return;
+    // on a phone the usual gap counts: a few late pictures while the landscape comes in say nothing about the chip
+    const usual = this.phone ? s.gaps.sort((a, b) => a - b)[Math.floor(s.gaps.length * 0.7)] : 0; s.gaps = []; const each = usual || s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[Math.floor(this.took.length * 0.8)] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
     if (this.phone) return this.steady(each, now); const { low, top } = this, slow = each > 1 / 55 && (work === null || work > ROOM * 0.65) || work > FULL && (this.auto || each > 1 / 58);                  // late pictures count even when this page alone would fit: a screen recorder or a second window takes its share too. A slow page with an idle graphics card gains nothing from a blurred picture
     if (slow) {
       s.calm = 0; if (++s.slow < 2 && !(work > FULL * 1.15)) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
@@ -251,6 +253,6 @@ export class Graphics {
       return;
     }
     s.slow = 0; s.from = null; if (s.cap || now < s.wait) return;
-    if (each < 1 / 56 && this.ratio < top * 0.98 && ++s.calm > 3) { s.calm = 0; s.up = true; this.ratio = Math.min(top, this.ratio * 1.12); this.size(); this.keep(); } else if (this.ratio >= top * 0.98) s.up = false;
+    if (each < 1 / 56 && this.ratio < top * 0.98 && ++s.calm > 1) { s.calm = 0; s.up = true; this.ratio = Math.min(top, this.ratio * 1.12); this.size(); this.keep(); } else if (this.ratio >= top * 0.98) s.up = false;
   }
 }

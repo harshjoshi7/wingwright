@@ -39,9 +39,10 @@ const there = (p) => p.waitForFunction(() => window.__sim && __sim.land && __sim
       const g = __gfx, tune = g.tune; let now = performance.now(); const real = performance.now.bind(performance), run = (fps, secs) => { const reach = []; for (let t = 0; t < secs;) { const s = 1 / fps(g.ratio); t += s; now += s * 1000; g.tune(s, false); reach.push(g.quality.reach); } return Math.min(...reach); };
       performance.now = () => now; g.auto = true; g.level = 'high'; g.set(1); g.L.ratio; Object.defineProperty(g, 'top', { get: () => 2, configurable: true }); Object.defineProperty(g, 'low', { get: () => 0.9, configurable: true }); g.set(1.8);
       run(() => 30, 40); const saving = [g.ratio, g.level]; g.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; g.set(1.8);
-      const reach = run((r) => Math.min(60, 60 / (0.6 * r * r)), 60), heavy = [g.ratio, g.level]; delete g.top; delete g.low; performance.now = real; g.set(1); return { saving, heavy, reach, full: g.L.reach };
+      const reach = run((r) => Math.min(60, 60 / (0.6 * r * r)), 60), heavy = [g.ratio, g.level]; g.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; g.set(1.5); let i = 0; run(() => ++i % 20 ? 60 : 3, 6); const busy = g.ratio; delete g.top; delete g.low; performance.now = real; g.set(1); return { saving, heavy, busy, reach, full: g.L.reach };
     });
     say(rule.saving[0] === 1.8 && rule.saving[1] === 'high', `battery saving at 30 pictures a second: sharpness stays ${rule.saving[0]}, level ${rule.saving[1]}`);
+    say(rule.busy >= 1.5, `late pictures while the landscape loads: sharpness 1.5 to ${rule.busy.toFixed(2)}`);
     say(rule.heavy[0] < 1.8 && rule.heavy[0] >= 0.9 && rule.heavy[1] === 'high' && rule.reach === rule.full, `a chip that is too slow: sharpness 1.8 to ${rule.heavy[0].toFixed(2)}, level ${rule.heavy[1]}, trees kept`);
 
     const lost = await p.evaluate(async () => {

@@ -196,7 +196,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
     }
     mini.style.setProperty("--d", `${size}px`); const px = Math.round(size * dpr); if (face.width !== px) face.width = face.height = px;
     // the messages keep to what is left of the picture beside the small map
-    const m = mini.getBoundingClientRect(); if (m.width && (phone.on || !keys.width)) { const left = m.left < W / 2, gap = left ? m.right + 12 : W - m.left + 8; hud.part = W > 1.4 * H || W > 1000 ? [gap, W - gap] : left ? [gap, W - 12] : [8, W - gap]; }
+    const m = mini.getBoundingClientRect(); disc = phone.on && m.width ? m : null; if (m.width && (phone.on || !keys.width)) { const left = m.left < W / 2, gap = left ? m.right + 12 : W - m.left + 8; hud.part = W > 1.4 * H || W > 1000 ? [gap, W - gap] : left ? [gap, W - 12] : [8, W - gap]; }
     else if (end < W && keys.width && !hud.part) hud.part = [keys.right + 12, end - 12];
     // on an upright tablet the desk's guide line moves into the space beside the small map
     const beside = !phone.on && m.width && m.top < 110 && m.left < W / 2 && W - 2 * m.right < 560, desk = document.body.style;
@@ -211,12 +211,12 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   }
 
   // ---------------------------------------------------------------- the flag over the runway, in the view itself
-  const v3 = new Vector3();
+  const v3 = new Vector3(); let disc = null;      // disc: where the small map lies on a phone
   hud.under = g => {
     if (!to || menu.on || !S.showHud || S.crashed || open) return; const s = S.strip, m = s.point(s.L / 2, 0), near = Math.min(1, (to.away / NM - 1) / 0.4); if (near <= 0) return;
     v3.set(m.E, s.elev(s.L / 2) - curvatureDrop(m.N, m.E) + 4, -m.N).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1) return;
     const x = (v3.x + 1) / 2 * hud.ow, y = (1 - v3.y) / 2 * hud.oh, up = phone.on ? 34 : 46, t = to.name, d = miles(to.away), px = phone.on ? 12 : 14;
-    g.save(); g.globalAlpha = near; g.textBaseline = "middle"; g.textAlign = "left"; g.font = font(px, true); const a = g.measureText(t).width; g.font = font(px); const b = g.measureText(d).width, w = a + b + px * 2.2, h = px * 1.8, q = hud.said, l = Math.max(6, Math.min(hud.ow - w - 6, x - w / 2));      // l: the label's left edge, always on the screen
+    g.save(); g.globalAlpha = near; g.textBaseline = "middle"; g.textAlign = "left"; g.font = font(px, true); const a = g.measureText(t).width; g.font = font(px); const b = g.measureText(d).width, w = a + b + px * 2.2, h = px * 1.8, q = hud.said, most = disc && x < disc.left && y - up > disc.top - 6 && y - up - h < disc.bottom + 6 ? disc.left - 6 : hud.ow - 6, l = Math.max(6, Math.min(most - w, x - w / 2));      // l: the label's left edge, always on the screen and beside the small map
     if (q && l + w > q[0] && l < q[2] && y - up < q[3] + 12 + h && y > q[1]) { g.restore(); return; }                  // never half behind a message
     g.strokeStyle = "#141c1199"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - up); g.stroke(); g.strokeStyle = WAY; g.lineWidth = 2; g.stroke();
     g.fillStyle = "#141c11d0"; g.beginPath(); g.roundRect(l, y - up - h, w, h, 6); g.fill(); g.fillStyle = WAY; g.fillRect(l + 5, y - up - 2, w - 10, 2);
