@@ -1,6 +1,7 @@
 // How evenly the simulator runs on a real computer: a real browser window over the whole screen, an aircraft on its way to
 // Innsbruck, once looking ahead and once while the mouse turns the view, as people do.   node tests/browser/pace.mjs [address or folder] ...
 // CARD=strong asks for the faster of two graphics cards; the answer names the card that was really used.
+// PHONE=iphone or android shows the page as a phone does (size, sharpness, touch), upright; AIRPORT=LXGB flies elsewhere.
 // Without an address it tests this folder. Every address is flown `ROUNDS` times in turn, so that a busy moment hits all.
 // Prints per flight: screen rate, pictures a second, gaps between pictures [ms] as middle/90 %/99 %/longest, work of the
 // processor and the graphics card per picture, and how unevenly the ground moves from picture to picture [%].
@@ -25,6 +26,9 @@ const { targetInfos } = await send("Target.getTargets", {}, null); sid = (await 
 const NOTE = `(() => { const N = window.__pace = { rows: null }, own = requestAnimationFrame.bind(window), p = v => [v.x, v.y, v.z];
   window.requestAnimationFrame = f => own(now => { const a = performance.now(); f(now); if (N.rows) N.rows.push([now, performance.now() - a, ...p(__camera.position), ...p(__plane.position), __gfx.work ?? 0, __gfx.ratio]); }); })()`;
 await send("Page.enable"); await send("Page.addScriptToEvaluateOnNewDocument", { source: NOTE });
+const PHONE = { iphone: [390, 760, 3, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"], android: [412, 820, 2.625, "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"] }[process.env.PHONE];
+if (PHONE) { const [width, height, deviceScaleFactor, userAgent] = PHONE; await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: true }); await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }); await send("Emulation.setUserAgentOverride", { userAgent }); }
+const finger = (type, x, y) => PHONE ? send("Input.dispatchTouchEvent", { type: { mousePressed: "touchStart", mouseMoved: "touchMove", mouseReleased: "touchEnd" }[type], touchPoints: type === "mouseReleased" ? [] : [{ x, y }] }) : send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, ...(type === "mouseMoved" ? {} : { clickCount: 1 }) });
 const of = (v, f) => { const s = [...v].sort((a, b) => a - b); return +(s[Math.floor(f * (s.length - 1))] ?? 0).toFixed(1); }, four = v => [.5, .9, .99, 1].map(f => of(v, f)).join("/");
 function sum(R) {
   const gap = R.slice(1).map((r, i) => r[0] - R[i][0]), speed = R.slice(1).map((r, i) => Math.hypot(r[5] - R[i][5], r[6] - R[i][6], r[7] - R[i][7]) / (r[0] - R[i][0]) * 1000), mid = of(speed, .5);
@@ -36,12 +40,13 @@ const all = []; try {
   const places = await Promise.all(sites.map(async s => [s, /^https?:/.test(s) ? s.replace(/\/$/, "") : await serve(resolve(s))]));
   for (let round = 1; round <= ROUNDS; round++) for (const [name, base] of places) {
     await send("Page.navigate", { url: `${base}/fly/#aircraft=${process.env.AIRCRAFT || "c172p"}` }); await sleep(500); await until("document.body.classList.contains('ready-to-fly')"); await sleep(1500);
+    if (process.env.AIRPORT) { await js(`(() => { const a = document.getElementById("airport"); a.value = [...a.options].findIndex(o => o.textContent.includes("${process.env.AIRPORT}")); a.dispatchEvent(new Event("change")); })()`); await until(`__sim.place.icao === "${process.env.AIRPORT}" && __sim.land.there && !!__sim.town?.crowns`); }
     await js("document.querySelector('[data-start=air]').click()"); await sleep(1000);
     const size = await js("({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, level: __gfx.level, card: (() => { const g = __gfx.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; })() })"), x = size.w / 2, y = size.h * .3;
-    const turn = async s => { let at = x, way = 9; const t = Date.now(); await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }); while (Date.now() - t < s * 1000) { at += way; if (at > size.w * .72 || at < size.w * .28) way = -way; await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at, y: y + 25 * Math.sin(at / 90), button: "left", buttons: 1 }); await sleep(12); } await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at, y, button: "left", buttons: 0, clickCount: 1 }); };
+    const turn = async s => { let at = x, way = 9; const t = Date.now(); await finger("mousePressed", x, y); while (Date.now() - t < s * 1000) { at += way; if (at > size.w * .72 || at < size.w * .28) way = -way; await finger("mouseMoved", at, y + 25 * Math.sin(at / 90)); await sleep(12); } await finger("mouseReleased", at, y); };
     await turn(6); const row = { site: name, round, ...size };                                                     // the picture settles
     await js("__pace.rows = []"); await sleep(SECONDS * 1000); row.straight = sum(await js("(() => { const r = __pace.rows; __pace.rows = null; return r; })()"));
-    await js("__pace.rows = []"); await turn(SECONDS); row.turning = sum(await js("(() => { const r = __pace.rows; __pace.rows = null; return r; })()"));
+    await js("__pace.rows = []"); await turn(SECONDS); row.turning = sum(await js("(() => { const r = __pace.rows; __pace.rows = null; return r; })()")); row.after = await js("({ level: __gfx.level, ratio: __gfx.ratio, photos: __sim.land.photos.ok, photos_missing: __sim.land.photos.failed, lost: __gfx.gl.isContextLost(), told: document.getElementById('no3d')?.offsetParent ? document.getElementById('no3d').textContent : '' })");
     if (process.env.PICTURES) await writeFile(`${process.env.PICTURES}/pace-${all.length}.jpg`, Buffer.from((await send("Page.captureScreenshot", { format: "jpeg", quality: 85 })).data, "base64"));
     await send("Page.navigate", { url: "about:blank" }); await sleep(500);
     if (round === 1) { row.screen_rate = await js("new Promise(ok => { const d = []; let l = 0; const f = t => { if (l) d.push(t - l); l = t; d.length < 120 ? requestAnimationFrame(f) : ok(Math.round(1000 / d.sort((a, b) => a - b)[60])); }; requestAnimationFrame(f); })").catch(() => null); }

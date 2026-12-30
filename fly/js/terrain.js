@@ -72,8 +72,10 @@ export class Terrain {
     };
     // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
     const quick = ["Field", "Near", "Mid"].map(k => put(`u${k}`, `${k.toLowerCase()}-quick.avif`, true).catch(() => {})); Promise.all(quick).then(() => { this.painted = true; });
-    await Promise.all([put("uFar", "far.avif", true), put("uCover", "cover.png", false), put("uTown", "trees.png", false), ...quick]);
-    for (const k of ["Field", "Near", "Mid"]) await put(`u${k}`, `${k.toLowerCase()}.avif`, true);
+    let missing = null; const tried = p => p.catch(e => { missing ??= e; });          // a picture that does not come takes none of the others with it
+    await Promise.all([tried(put("uFar", "far.avif", true)), tried(put("uCover", "cover.png", false)), tried(put("uTown", "trees.png", false)), ...quick]);
+    for (const k of ["Field", "Near", "Mid"]) await tried(put(`u${k}`, `${k.toLowerCase()}.avif`, true));
+    if (missing) throw missing;
     files.forget(this.dir);
   }
   /** A ground picture as the program can read it: uField, uNear, uMid or uFar. */
