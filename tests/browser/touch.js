@@ -1,6 +1,7 @@
 /*
  * What fingers do on a phone: a tap starts the sound, tabs never run into each other, one finger turns the view, which stays there,
  * two fingers move and zoom it, a drag may begin on a button, and "View ahead" puts everything back.
+ * The runway's label in the view keeps clear of the buttons.
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
 'use strict';
@@ -69,6 +70,22 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
     await p.touchscreen.tap(x, y); await p.waitForTimeout(1200); const state = await p.evaluate(() => window.heard?.state); say(state === 'running', `the first tap starts the sound${state === 'running' ? '' : `, but it is ${state}`}`); await p.close();
   };
 
+  // the runway's label in the view, with the runway brought to every part of the screen
+  const label = async (width, height) => {
+    const { p, errors } = await open(base, width, height); await p.waitForFunction(() => window.__sim && document.body.classList.contains('ready-to-fly'), null, { timeout: 90000 });
+    await p.tap('#mGo'); await p.waitForTimeout(14000);      // until the messages are gone, which would hide the label
+    const r = await p.evaluate(async () => {
+      const own = CanvasRenderingContext2D.prototype.roundRect; let at = null; CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) { if (Math.abs(h - 21.6) < 0.1) at = [x, y, x + w, y + h]; return own.call(this, x, y, w, h, r); };
+      const frame = () => new Promise(requestAnimationFrame), bad = new Set(); let seen = 0;
+      for (let v = -0.5; v <= 0.5; v += 0.05) for (let u = -0.4; u <= 0.4; u += 0.1) {
+        __sim.look = [u, v]; await frame(); at = null; await frame(); await frame(); if (!at) continue; seen++;
+        for (const k of ['pBar', 'fd-open', 'pActs', 'tThrottle', 'tStick', 'mini']) { const b = document.getElementById(k).getBoundingClientRect(); if (b.width && at[2] > b.left && at[0] < b.right && at[3] > b.top && at[1] < b.bottom) bad.add(k); }
+      }
+      return { seen, bad: [...bad] };
+    });
+    say(r.seen > 15 && !r.bad.length, `${width} x ${height}: the runway's label, seen ${r.seen} times, keeps clear of the buttons${r.bad.length ? `, but not of ${r.bad.join(', ')}` : ''}`); say(!errors.length, `${width} x ${height}: no errors with the label${errors.length ? `: ${errors[0]}` : ''}`); await p.close();
+  };
+
   const hangar = async (mode) => {
     const { p, errors, drag } = await open(`${site}?view=${mode}`, 390, 760, { 'ww-seen': '1' }); await p.waitForFunction(() => window.WWHangar && document.body.classList.contains('loaded'), null, { timeout: 60000 }); await p.waitForTimeout(1600);
     const at = await p.evaluate(() => { for (let y = innerHeight * 0.3; y < innerHeight; y += 12) for (let x = 60; x < innerWidth - 60; x += 12) if ([-30, 0, 30].every((d) => document.elementFromPoint(x + d, y)?.tagName === 'CANVAS')) return [x, y]; return null; });
@@ -82,6 +99,7 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
 
   const safe = (f) => f.catch((e) => say(false, e.message.split('\n')[0]));
   await Promise.all([flight(390, 760), flight(800, 360), sound()].map(safe));
+  await Promise.all([label(390, 760), label(800, 360)].map(safe));
   await Promise.all([hangar('hangar'), hangar('bench'), tabs(base, 'simulator', () => document.body.classList.contains('ready-to-fly')), tabs(site, 'hangar', () => document.body.classList.contains('loaded'), { 'ww-seen': '1' })].map(safe));
   await close(); console.log(failed ? `${failed} failed` : 'All good'); process.exit(failed ? 1 : 0);
 })();

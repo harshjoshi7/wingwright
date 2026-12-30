@@ -211,17 +211,25 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
   }
 
   // ---------------------------------------------------------------- the flag over the runway, in the view itself
-  const v3 = new Vector3(); let disc = null;      // disc: where the small map lies on a phone
+  const v3 = new Vector3(); let disc = null, solid = [];      // disc: where the small map lies on a phone; solid: the controls that lie on the view there, from the top
   hud.under = g => {
     if (!to || menu.on || !S.showHud || S.crashed || open) return; const s = S.strip, m = s.point(s.L / 2, 0), near = Math.min(1, (to.away / NM - 1) / 0.4); if (near <= 0) return;
     v3.set(m.E, s.elev(s.L / 2) - curvatureDrop(m.N, m.E) + 4, -m.N).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1) return;
     const x = (v3.x + 1) / 2 * hud.ow, y = (1 - v3.y) / 2 * hud.oh, up = phone.on ? 34 : 46, t = to.name, d = miles(to.away), px = phone.on ? 12 : 14;
     g.save(); g.globalAlpha = near; g.textBaseline = "middle"; g.textAlign = "left"; g.font = font(px, true); const a = g.measureText(t).width; g.font = font(px); const b = g.measureText(d).width, w = a + b + px * 2.2, h = px * 1.8, q = hud.said, beside = disc && y - up > disc.top - 6 && y - up - h < disc.bottom + 6, most = beside ? disc.left - 6 : hud.ow - 6, l = Math.max(6, Math.min(most - w, x - w / 2));      // l: the label's left edge, always on the screen and beside the small map
     if (beside && x > disc.left - 8) { g.restore(); return; }                                                         // behind the small map, which names the runway itself
-    if (q && l + w > q[0] && l < q[2] && y - up < q[3] + 12 + h && y > q[1]) { g.restore(); return; }                  // never half behind a message
-    g.strokeStyle = "#141c1199"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - up); g.stroke(); g.strokeStyle = WAY; g.lineWidth = 2; g.stroke();
-    g.fillStyle = "#141c11d0"; g.beginPath(); g.roundRect(l, y - up - h, w, h, 6); g.fill(); g.fillStyle = WAY; g.fillRect(l + 5, y - up - 2, w - 10, 2);
-    g.fillStyle = INK; g.font = font(px, true); g.fillText(t, l + px * 0.7, y - up - h / 2 + 1); g.font = font(px); g.fillText(d, l + px * 1.3 + a, y - up - h / 2 + 1); g.restore();
+    let low = y - up, left = l;                                                                                       // low: the label's lower edge
+    const hits = b => left + w > b.left - 6 && left < b.right + 6 && low > b.top - 6 && low - h < b.bottom + 6;
+    for (const b of solid) if (hits(b)) {                                                                             // clear of a control: below it if the runway stays free, or else beside it
+      if (b.bottom + 7 + h < y - 4) low = b.bottom + 7 + h;
+      else if (x > b.right + 12 && b.right + 7 + w < most) left = b.right + 7;
+      else if (x < b.left - 12 && b.left - 7 - w > 6) left = b.left - 7 - w;
+    }
+    if (solid.some(hits) || low !== y - up && disc && hits(disc)) { g.restore(); return; }
+    if (q && left + w > q[0] && left < q[2] && low < q[3] + 12 + h && y > q[1]) { g.restore(); return; }                  // never half behind a message
+    g.strokeStyle = "#141c1199"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x, low); g.stroke(); g.strokeStyle = WAY; g.lineWidth = 2; g.stroke();
+    g.fillStyle = "#141c11d0"; g.beginPath(); g.roundRect(left, low - h, w, h, 6); g.fill(); g.fillStyle = WAY; g.fillRect(left + 5, low - 2, w - 10, 2);
+    g.fillStyle = INK; g.font = font(px, true); g.fillText(t, left + px * 0.7, low - h / 2 + 1); g.font = font(px); g.fillText(d, left + px * 1.3 + a, low - h / 2 + 1); g.restore();
   };
 
   return {
@@ -237,7 +245,7 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
       if (!S.paused && (told < 2 ? out > EDGE[told] : now - warned > 45000 && Math.abs(off) > 90)) { warned = now; told = out > EDGE[1] ? 2 : 1; flash(told === 1 ? "The scenery ends ahead" : "There is no more scenery here", `Turn ${off < 0 ? "left" : "right"} to ${three(to.course)}: ${to.name.toLowerCase()} is ${miles(to.away)} away`, 9, "#a35200"); }
       if (now - turned > 28 && mini.offsetWidth && !mini.classList.contains("none")) { round(range && turned ? Math.min(0.2, (now - turned) / 1000) : 0); turned = now; }
       if (open && (!drawn || !S.paused && now - drawn > 60)) { large(); drawn = now; }
-      if (now - tick < 150) return; tick = now; const put = (e, t) => { if (e.textContent !== t) e.textContent = t; }, [b, i] = mini.querySelectorAll("b, i"), min = to.away / Math.max(1, to.v) / 60;
+      if (now - tick < 150) return; tick = now; if (phone.on) { const [m, ...b] = [mini, ...["pBar", "fd-open", "tThrottle", "tStick", "pActs"].map($)].map(e => e?.getBoundingClientRect()); disc = m.width ? m : null; solid = b.filter(r => r?.width); } else solid = []; const put = (e, t) => { if (e.textContent !== t) e.textContent = t; }, [b, i] = mini.querySelectorAll("b, i"), min = to.away / Math.max(1, to.v) / 60;
       put(b, to.on ? "On the runway" : to.name); put(i, to.on ? "" : phone.on ? miles(to.away) : `${miles(to.away)}, heading ${three(to.course)}`); mini.setAttribute("aria-label", `Map. ${b.textContent} ${i.textContent}. Open the large map`);
       if (!open) return;
       put(line, to.on ? `You are on ${to.name.toLowerCase()}.` : `${to.name} is ${miles(to.away)} away. ${Math.abs(off) < 8 ? "Keep" : `Turn ${off < 0 ? "left" : "right"} to`} heading ${three(to.course)}${to.v > 15 && !S.contacts.length ? `, about ${Math.max(1, Math.round(min))} ${min < 1.5 ? "minute" : "minutes"} at this speed` : ""}.`);
