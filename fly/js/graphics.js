@@ -252,6 +252,8 @@ export class Graphics {
       else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; s.from = null; this.set(Math.min(this.top, 1.1)); this.keep(); }
       return;
     }
+    // the last step up cost smoothness: take it back and wait longer before the next try
+    if (s.up && each > 1 / 54) { s.up = false; s.calm = 0; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); this.ratio = Math.max(low, this.ratio / 1.12); this.size(); this.keep(); return; }
     s.slow = 0; s.from = null; if (s.cap || now < s.wait) return;
     if (each < 1 / 56 && this.ratio < top * 0.98 && ++s.calm > 1) { s.calm = 0; s.up = true; this.ratio = Math.min(top, this.ratio * 1.12); this.size(); this.keep(); } else if (this.ratio >= top * 0.98) s.up = false;
   }
