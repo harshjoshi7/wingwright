@@ -35,5 +35,8 @@ for (const name of names) {
   { const s = aloft(name, 30, 1.3, {}), f = s.f; f.x.splice(9, 4, ...quatFromEuler(32 * D2R, 0, f.course())); f.x[5] = 2; f.setAssisted(false); let deep = -9; f.x[2] = -(f.strip.hA + 0); { const C = dcm(f.x); f.x[2] = -(f.strip.hA + 3 + Math.max(...TOUCH.hard.map(r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2]))); } f.x.fill(0, 6, 9);
     for (let i = 0; i < 2400 && !f.crashed; i++) { f.x.splice(9, 4, ...quatFromEuler(32 * D2R, 0, f.course())); f.x.fill(0, 6, 9); f.step(s.inp); deep = Math.max(deep, depth(f)); }
     say(f.crashed && deep < 0.12, "a wing that touches the ground ends the flight at once", `${(100 * deep).toFixed(1)} cm, ${why(s)}`); }
+  // straight into the ground at high speed, or far below it (a mountain that loads late): a crash with a place and a speed, so that the wreck can be drawn
+  { const bad = [[-0.05, 250], [-20, 120], [-500, 60], [-3000, 60]].filter(([h, V]) => [-80, -20, 0, 40].some(up => { const s = aloft(name, 30, 1.3, {}), f = s.f; f.x[2] = -(f.strip.hA + h); f.x[3] = V; f.x.splice(9, 4, ...quatFromEuler(0.3, up * D2R, f.course())); for (let i = 0; i < 5 && !f.crashed; i++) f.step(s.inp); return !f.crashed || !f.x.every(Number.isFinite) || /Numerical/.test(why(s)); }));
+    say(!bad.length, "deep in the ground it is a crash with finite numbers", bad.join(" | ")); }
 }
 console.log(`\n${pass} passed, ${fails} failed`); process.exit(fails ? 1 : 0);

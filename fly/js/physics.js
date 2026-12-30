@@ -61,6 +61,7 @@ export let AC = NAVION;
 // A tail on the runway: the skin and the bumper under it hardly give, so the spring is as stiff as the time step allows (it swings
 // at SKID_W rad/s with the share of the mass that the tail carries), and metal on asphalt rubs. Assumed values.
 const SKID_W = 75, SKID_MU = 0.4;
+const SKID_MOST = 0.3;        // m: no more force than at this depth. A scraping tail stays far below it; in a dive into the ground the numbers must stay finite
 /** Sorts the outside points of an aircraft. o: { stand, belly } lists of [x, y, z], y > 0 standing for both sides; frame: as AIRFRAME_POINTS; main: main wheel. */
 export function touchPoints(o, frame, main, ac) {
   const both = l => l.flatMap(p => (p[1] ? [p, [p[0], -p[1], p[2]]] : [p])), half = Math.abs(frame[2][1]), fin = [...frame[4], 4], hard = [fin], skids = [];
@@ -261,7 +262,7 @@ export function gearForces(x, ctrl, env) {
   }
   for (const g of TOUCH.skids) {
     const pn = mulCT(C, g.r), pen = env.ground(x[0] + pn[0], x[1] + pn[1]) + x[2] + pn[2]; if (pen <= 0) continue;
-    const r = g.r, vn = mulCT(C, [vel[0] + om[1] * r[2] - om[2] * r[1], vel[1] + om[2] * r[0] - om[0] * r[2], vel[2] + om[0] * r[1] - om[1] * r[0]]), vUp = -vn[2], Fn = Math.max(0, g.k * pen - g.c * vUp);
+    const r = g.r, vn = mulCT(C, [vel[0] + om[1] * r[2] - om[2] * r[1], vel[1] + om[2] * r[0] - om[0] * r[2], vel[2] + om[0] * r[1] - om[1] * r[0]]), vUp = -vn[2], Fn = Math.min(g.k * SKID_MOST, Math.max(0, g.k * pen - g.c * vUp));
     const v = Math.hypot(vn[0], vn[1]), rub = -SKID_MU * Fn * Math.tanh(v / 0.3) / Math.max(v, 1e-6), fb = mulC(C, [rub * vn[0], rub * vn[1], -Fn]), mb = cross(r, fb);
     for (let i = 0; i < 3; i++) { F[i] += fb[i]; M[i] += mb[i]; }
     skids.push({ Fn, pen, vUp, v });
