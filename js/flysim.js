@@ -74,7 +74,7 @@
         xNose: x, L: ac.fusLength, w: ac.fusWidth, high: ac.wingMount !== 'low', struts: !!ac.struts, xWing: x - ac.xWing, taper: ac.taper,
         dihedral: ac.dihedralDeg || 0, inc: ac.incidenceDeg, xTail: x - ac.xWing - ac.hArm, hArea: ac.hArea, hSpan: ac.hSpan,
         vArea: ac.vArea, vHeight: ac.vHeight, propD: ac.propDiam, surf: [size.ailIn, size.ailOut, size.ailChord, size.elevChord, size.rudChord],
-        zWing: at.cgY - at.wingY, zTail: at.cgY - at.shape.yc(1), zFin: at.cgY - at.finBase - ac.vHeight, zBelly: at.cgY - at.shape.botZ(x),
+        zWing: at.cgY - at.wingY, zTail: at.cgY - at.shape.yc(1), zFin: at.cgY - at.finBase - ac.vHeight, zBelly: at.cgY - at.shape.botZ(x), low: underside(at, x, ac.hSpan),
       },
       // what the picture needs beyond that: the wing section, twist, tail thickness and the paint
       shape: { naca: String(ac.naca), foil: ac.foil || '', washout: ac.washoutDeg || 0, hTc: ac.hTc, vTc: ac.vTc, paint: o.paint || null },
@@ -86,6 +86,12 @@
     };
     if (X) d.struct = X.struct;
     return JSON.parse(JSON.stringify(d, (k, v) => (typeof v === 'number' ? (Number.isFinite(v) ? +v.toPrecision(5) : null) : v)));
+  }
+
+  /** Lowest points of the body from nose to tail, in the simulator's axes [forward, starboard, down]: what scrapes the ground when it stands too steeply. */
+  function underside(at, x, span) {
+    const s = at.shape, z = [0.05, 0.12, 0.3, 0.45, 0.55, 0.65, 0.75, 0.83, 0.9, 0.95, 0.98, 1].map((k) => k * s.L), low = z.map((v) => [x - v, 0, at.cgY - s.botZ(v)]), zTail = at.cgY - at.tailY + 0.02;
+    return low.concat([[x - at.zTail - 0.75 * at.crh, 0, zTail], [x - at.zTail - 0.55 * at.crh, span / 2, zTail]]);      // and the back edge of the elevator, y > 0 for both sides
   }
 
   /** Link that opens the simulator with this design loaded. */

@@ -86,15 +86,18 @@ export class Assist {
         if (over > 0) rate = Math.max(rate, Math.min(L.PITCH, 1.8 * over / Math.max(V, 15)));
         if (inp.throttle < 0.1) rate = Math.min(rate, Math.max(-0.5 * L.PITCH, 1.8 * spare / Math.max(V, 15)));
       }
-      if (main) this.th = clamp(Math.min(this.th + Math.max(rate, 0) * dt, m.theta + 4 * D2R), 0, Math.min(this.tail ?? 1, aHi) - 1 * D2R);   // rotation: short of the tail touching
-      else this.th = clamp(this.th + rate * dt, L.TH[0], m.hw < 2 ? Math.min(L.TH[1], (this.tail ?? 1) - 1 * D2R) : L.TH[1]);   // low down: the tail must clear the ground
+      // near the ground the tail must clear it: up to there, and no turning on when the nose is there
+      const clear = main || m.hw < 2 ? (this.tail ?? 1) - 0.5 * D2R : 1;
+      if (main) this.th = clamp(Math.min(this.th + Math.max(rate, 0) * dt, m.theta + 4 * D2R), 0, Math.min(clear, aHi - 1 * D2R));   // rotation
+      else this.th = clamp(this.th + rate * dt, L.TH[0], Math.min(L.TH[1], clear));
+      rate = Math.min(rate, Math.max(0, L.K_th * ((main ? Math.min(clear, aHi - 1 * D2R) : clear) - m.theta)));
       const lift = main ? 0 : (1 / Math.max(0.6, Math.cos(this.phi)) - 1) * (ac.W / (qS * ac.CLa));                   // the extra angle of attack a level turn needs
       const e = this.th + lift - m.theta;
       let q = (rate + L.K_th * e + x[8] * sphi) / cphi;
       const along = -((a.F[2] - qS * ac.CLde * this.out.de) / ac.m + G0 * cth * Math.cos(m.phi)) / Math.max(V, 10);                                    // pitch rate that keeps the angle of attack
       const hi = along + L.K_al * (aHi - alpha), lo = along + L.K_al * (aLo - alpha);
       if (!main && q > hi) { q = hi; this.limiting = alpha > 0.9 * aHi; this.th = Math.min(this.th, m.theta + 1 * D2R - lift); } else if (!main && q < lo) { q = lo; this.th = Math.max(this.th, m.theta - 1 * D2R - lift); }
-      else this.I = clamp(this.I + L.K_i * e * dt, -0.1, 0.1);
+      else if (!main) this.I = clamp(this.I + L.K_i * e * dt, -0.1, 0.1);                // on the wheels the elevator is still too weak at first: what adds up then would throw the nose up later
       de = this.pitch(x, a, qS, q + L.K_i * this.I * 5, m, main ? Fmain : 0, brake);
     }
 

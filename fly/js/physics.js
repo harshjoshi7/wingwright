@@ -5,6 +5,8 @@
 // State x (13): [N, E, D, u, v, w, p, q, r, q0, q1, q2, q3]  (NED position, body velocity,
 // body rates, attitude quaternion scalar-first, rotating NED vectors into body axes).
 
+import { OUTSIDE } from "./touch.js";
+
 export const G0 = 9.80665;
 const FT = 0.3048, LBF = 4.4482216152605, SLUG_FT2 = 1.3558179483314;
 
@@ -46,20 +48,38 @@ export const GEAR = {
   k_tyre: 1.0e5, c_tyre: 1.1e4,
   steer_max: 20 * Math.PI / 180,
 };
-// Points that must never touch the ground (crash detection)
+// The ends of the aircraft: nose, tail, wing tips, top of the fin
 export const AIRFRAME_POINTS = [[3.6, 0, 0.2], [-4.6, 0, -0.2], [0, -5.09, -0.25], [0, 5.09, -0.25], [-4.7, 0, -1.6]];
+// What meets the ground besides the wheels, as far out as the aircraft is drawn (touchPoints below). hard: ends the flight, with the
+// number of its place in AIRFRAME_POINTS; skids: under the tail, where an aircraft scrapes along; belly: what it lies on with the wheels up.
+export const TOUCH = { hard: [], skids: [], belly: [] };
 export const LIMITS = { de: 25, da: 15, dr: 25 }; // deg, control-surface travel (assumption)
 
 // ---- The aircraft being flown: the Navion unless a Wingwright design is loaded (js/design.js).
 // A design brings its own derivatives, mass, thrust table, gear, control travel and a stall model.
 export let AC = NAVION;
+// A tail on the runway: the skin and the bumper under it hardly give, so the spring is as stiff as the time step allows (it swings
+// at SKID_W rad/s with the share of the mass that the tail carries), and metal on asphalt rubs. Assumed values.
+const SKID_W = 75, SKID_MU = 0.4;
+/** Sorts the outside points of an aircraft. o: { stand, belly } lists of [x, y, z], y > 0 standing for both sides; frame: as AIRFRAME_POINTS; main: main wheel. */
+export function touchPoints(o, frame, main, ac) {
+  const both = l => l.flatMap(p => (p[1] ? [p, [p[0], -p[1], p[2]]] : [p])), half = Math.abs(frame[2][1]), fin = [...frame[4], 4], hard = [fin], skids = [];
+  const wing = p => (Math.abs(p[1]) > 0.15 * half ? (p[1] < 0 ? 2 : 3) : 0);
+  for (const p of both(o.stand)) {
+    if (p[0] < main[0] - 0.3 && Math.abs(p[1]) < 0.62 * half) { const m = 1 / (1 / ac.m + (p[0] * p[0] + p[2] * p[2]) / ac.Iy) / (p[1] ? 2 : 1); skids.push({ r: p, k: m * SKID_W * SKID_W, c: 1.2 * m * SKID_W }); }
+    else hard.push([...p, wing(p)]);
+  }
+  return { hard, skids, belly: [fin, ...both(o.belly || o.stand).map(p => [...p, Math.abs(p[1]) > 0.5 * half ? wing(p) : 0])] };
+}
 const NAVION_SETUP = { gear: GEAR.points.map(g => ({ ...g })), frame: AIRFRAME_POINTS.map(r => [...r]), limits: { ...LIMITS } };
+Object.assign(TOUCH, touchPoints(OUTSIDE.navion, AIRFRAME_POINTS, GEAR.points[1].r, NAVION));
 export function setAircraft(d) {
   AC = d ? d.ac : NAVION;
   const u = d || NAVION_SETUP;
   GEAR.points.splice(0, GEAR.points.length, ...u.gear);
   AIRFRAME_POINTS.splice(0, AIRFRAME_POINTS.length, ...u.frame);
   Object.assign(LIMITS, u.limits);
+  Object.assign(TOUCH, touchPoints(d ? d.outside : OUTSIDE.navion, u.frame, u.gear[1].r, AC));
 }
 
 // ---- ISA (U.S. Standard Atmosphere 1976): the troposphere as sixdof/atmosphere.py, and above 11 km the layer of constant temperature
@@ -201,8 +221,8 @@ export function aero(x, ctrl, adot, env) {
 // env.ground(N, E) -> terrain height [m] (up). Returns body force/moment and contact info.
 export function gearForces(x, ctrl, env) {
   const F = [0, 0, 0], M = [0, 0, 0];
-  const contacts = [];
-  if (!env || !env.ground || env.gearUp) return { F, M, contacts };
+  const contacts = [], skids = [];
+  if (!env || !env.ground || env.gearUp) return { F, M, contacts, skids };
   const C = dcm(x);
   const vel = [x[3], x[4], x[5]], om = [x[6], x[7], x[8]];
   const fwd = mulCT(C, [1, 0, 0]);                       // body x in NED
@@ -239,7 +259,14 @@ export function gearForces(x, ctrl, env) {
     for (let i = 0; i < 3; i++) { F[i] += fb[i]; M[i] += mb[i]; }
     contacts.push({ name: g.name, Fn, pen, vUp, N, E, slip });
   }
-  return { F, M, contacts };
+  for (const g of TOUCH.skids) {
+    const pn = mulCT(C, g.r), pen = env.ground(x[0] + pn[0], x[1] + pn[1]) + x[2] + pn[2]; if (pen <= 0) continue;
+    const r = g.r, vn = mulCT(C, [vel[0] + om[1] * r[2] - om[2] * r[1], vel[1] + om[2] * r[0] - om[0] * r[2], vel[2] + om[0] * r[1] - om[1] * r[0]]), vUp = -vn[2], Fn = Math.max(0, g.k * pen - g.c * vUp);
+    const v = Math.hypot(vn[0], vn[1]), rub = -SKID_MU * Fn * Math.tanh(v / 0.3) / Math.max(v, 1e-6), fb = mulC(C, [rub * vn[0], rub * vn[1], -Fn]), mb = cross(r, fb);
+    for (let i = 0; i < 3; i++) { F[i] += fb[i]; M[i] += mb[i]; }
+    skids.push({ Fn, pen, vUp, v });
+  }
+  return { F, M, contacts, skids };
 }
 
 function rigidBody(x, F, M, ratio = 1) {

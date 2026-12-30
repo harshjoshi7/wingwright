@@ -6,6 +6,7 @@ import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 import { displays } from "./screens.js";
 import { finishCabin } from "./finish.js";
 import { AIR } from "./sky.js";
+import { OUTSIDE } from "./touch.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const table = (t, x) => { let i = 1; const n = t.length; if (x <= t[0][0]) return t[0][1]; while (i < n && x > t[i][0]) i++; if (i === n) return t[n - 1][1]; const [a, b] = t[i - 1], [c, d] = t[i]; return c === a ? d : b + (d - b) * (x - a) / (c - a); };
@@ -90,9 +91,10 @@ export async function buildModel(s) {
   const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
   const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
   root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
+  const stroke = OUTSIDE[s.model].stroke, GIVE = 0.06;             // the wheels of these files hang free by what the struts give at rest (tools/ready.js): only more than that presses them in
   root.userData.drive = ({ c, dt, gearUp, side, motor = 0, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
-    now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
-    now.ail = -c.da / (lim.da * D2R); now.elev = c.de / (lim.de * D2R); now.rud = -c.dr / (lim.dr * D2R); now.stickX = now.ail; now.stickY = now.elev; now.pedal = now.rud; now.steer = (c.steer || 0) / D2R; now.squat = contacts.length ? 0.5 : 0; now.alpha = alpha / D2R;
+    const wheels = contacts.filter(k => k.name !== "nose"); now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
+    now.ail = -c.da / (lim.da * D2R); now.elev = c.de / (lim.de * D2R); now.rud = -c.dr / (lim.dr * D2R); now.stickX = now.ail; now.stickY = now.elev; now.pedal = now.rud; now.steer = (c.steer || 0) / D2R; now.squat = stroke && wheels.length ? clamp((wheels.reduce((s, k) => s + k.pen, 0) / wheels.length - GIVE) / stroke, 0, 1) : 0; now.alpha = alpha / D2R;
     now.rpm = L.rpm ? L.rpm[0] * turning + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 * turning + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 * turning + 40 * Math.sqrt(Math.max(0, power));
     now.motor = motor;
     move.set(now, dt); cutWing(side);

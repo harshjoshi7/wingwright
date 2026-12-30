@@ -33,7 +33,7 @@ const AIRCRAFT = {
     m: 2400 * LB, S: 16.17, b: 10.97, len: 8.16, w: 1.12, high: true, struts: true, taper: 0.687, wash: -3, inc: 1.5, naca: '2412', dihedral: 1.73, cg: 0.30,
     tail: { S: 3.35, b: 3.54, inc: -1.8 }, fin: { S: 1.73, h: 1.5 }, surf: [0.54, 0.95, 0.26, 0.4, 0.4], travel: [28, 20, 16],
     look: { eye: [0.36, 0.273, 0.21, -12], cut: [1.6, 3.6], back: 15, props: [[-1.82, -0.154, 0, 0.95, 2]], rpm: [750, 2700] },
-    model: { nose: -2.14, wing: 0.23, tail: 4.55, up: -0.3, wheels: [[-1.05, -1.36], [0.59, 1.11, -1.30]] },
+    model: { nose: -2.14, wing: 0.23, tail: 4.55, up: -0.3, wheels: [[-1.05, -1.42], [0.59, 1.11, -1.31]] },
     fixed: { P: 160 * HP, rpm: 2700, D: 1.905, pitch: 1.42, loss: 0.2 },
     stall: [51 * KT, 46 * KT], lift: 60 * KT, top: [123 * KT, 0], cruise: [120 * KT, 8000 * FT], vne: 158 * KT, limit: [3.8, -1.52], climb: 700 * FPM, run: 890 * FT, ceiling: 13000 * FT, mat: { stSkin: 0.5, stWeb: 0.5, stCap: 184 },
   },
@@ -43,7 +43,7 @@ const AIRCRAFT = {
     m: 1100, S: 14.2, b: 8.72, len: 6.96, w: 1.14, taper: 0.75, wash: -2, inc: 2, naca: '2412', dihedral: 7, wood: true, cg: 0.29,
     tail: { S: 2.88, b: 3.3, inc: -1 }, fin: { S: 1.35, h: 1.25 }, surf: [0.63, 0.99, 0.25, 0.95, 0.5], travel: [15, 18, 25],
     look: { eye: [-1.2, 0.555, 0.195, -13], cut: [1.7, 1.6], back: 14, props: [[-3.15, 0.029, 0, 0.95, 2]], rpm: [750, 2700] },
-    model: { nose: -3.48, wing: -1.33, tail: 2.42, up: -0.05, wheels: [[-2.36, -1.36], [-0.83, 1.24, -1.30]] },
+    model: { nose: -3.48, wing: -1.33, tail: 2.42, up: -0.05, wheels: [[-2.36, -1.18], [-0.83, 1.24, -1.16]] },
     fixed: { P: 180 * HP, rpm: 2700, D: 1.93, pitch: 1.61, loss: 0.1 },
     stall: [105 * KMH, 95 * KMH], lift: 115 * KMH, top: [278 * KMH, 0], cruise: [260 * KMH, 2100], vne: 308 * KMH, limit: [3.8, -1.9], climb: 4.2, run: 315, ceiling: 15500 * FT,
   },
@@ -63,7 +63,7 @@ const AIRCRAFT = {
     m: 1220 * LB, S: 16.58, b: 10.74, len: 6.83, w: 0.72, high: true, struts: true, taper: 1, wash: -2, inc: 1.5, naca: '4412', dihedral: 1, wood: true, cg: 0.28,
     tail: { S: 2.28, b: 2.92, inc: -2 }, fin: { S: 0.98, h: 1.35 }, surf: [0.39, 0.89, 0.25, 0.42, 0.55], travel: [27, 18, 28],
     look: { eye: [0.98, -0.2, 0, -4], cut: [1.5, 3.4], back: 14, props: [[-1.385, -0.508, 0, 0.94, 2]], rpm: [650, 2350] },
-    model: { nose: -1.45, wing: 0.38, tail: 4.40, up: -0.55, wheels: [[5.15, -0.76], [0.03, 0.9, -1.86]] },
+    model: { nose: -1.45, wing: 0.38, tail: 4.40, up: -0.55, wheels: [[5.15, -0.72], [0.03, 0.9, -1.88]] },
     fixed: { P: 65 * HP, rpm: 2300, D: 1.83, pitch: 1.07, loss: 0.33 },
     stall: [38 * MPH, null], lift: 42 * MPH, top: [87 * MPH, 3000 * FT], cruise: [75 * MPH, 3000 * FT], vne: 122 * MPH, limit: [3.8, -1.52], climb: 450 * FPM, ceiling: 11500 * FT,
   },
@@ -73,7 +73,7 @@ const AIRCRAFT = {
     m: 2799, S: 22.5, b: 11.23, len: 9.12, w: 0.95, taper: 0.45, wash: -2.25, inc: 2, naca: '2412', dihedral: 6, cg: 0.314, kv: 55,
     tail: { S: 20.1 * FT * FT + 13.25 * FT * FT, b: 10.5 * FT, inc: 0 }, fin: { S: (4.61 + 8.38) * FT * FT, h: 1.66 }, surf: [0.55, 0.87, 0.22, 0.4, 0.55], travel: [24, 22, 26],
     look: { eye: [3.88, 0.5265, 0, -12], cut: [1.8, 6.6], back: 17, props: [[0.4, 0, 0, 1.72, 3, 1]], rpm: [600, 1430] },
-    model: { nose: 0, wing: 2.42, tail: 8.0, up: -0.3, wheels: [[8.49, -0.67], [2.20, 0.87, -1.98]] },
+    model: { nose: 0, wing: 2.42, tail: 8.0, up: -0.3, wheels: [[8.49, -0.63], [2.20, 0.87, -2.01]] },
     power: table([[0, 1010 * HP], [3734, 1135 * HP], [5349, 1060 * HP], [7600, 760 * HP], [10500, 460 * HP], [12000, 330 * HP]]), D: 3.27, discs: 1,           // +9 lb/in2 from the published 1,135 hp at 3,734 m
     stall: [null, null], CL: [1.23, 1.68], lift: 90 * MPH, top: [354 * MPH, 5349], cruise: [280 * MPH, 4500], vne: 450 * MPH, limit: [8, -4], climb: 2995 * FPM, climbAt: 10000 * FT, ceiling: 37600 * FT,
   },
@@ -83,7 +83,7 @@ const AIRCRAFT = {
     m: 9200 * LB, S: 21.8, b: 11.28, len: 9.83, w: 0.95, taper: 0.46, wash: -2, inc: 1, naca: '2412', dihedral: 5, cg: 0.265,
     tail: { S: 3.9, b: 4.02, inc: 0 }, fin: { S: 1.95, h: 1.5 }, surf: [0.59, 0.97, 0.22, 0.38, 0.45], travel: [25, 15, 25],
     look: { eye: [3.29, 0.675, 0, -12], cut: [1.9, 6.0], back: 18, props: [[-0.42, -0.075, 0, 1.74, 4, 1]], rpm: [350, 1437], mp: 61 },
-    model: { nose: -0.83, wing: 2.28, tail: 7.35, up: -0.25, wheels: [[6.87, -0.92], [1.91, 1.83, -2.22]] },
+    model: { nose: -0.83, wing: 2.28, tail: 7.35, up: -0.25, wheels: [[6.87, -0.89], [1.91, 1.83, -2.24]] },
     power: table([[0, 1490 * HP], [1900, 1590 * HP], [3110, 1720 * HP], [4700, 1430 * HP], [5900, 1505 * HP], [7600, 1310 * HP], [9200, 1010 * HP], [12000, 610 * HP]]), D: 3.40, discs: 1,         // two-speed supercharger
     stall: [100 * MPH, 94 * MPH], lift: 97 * MPH, top: [440 * MPH, 7600], cruise: [362 * MPH, 7600], vne: 505 * MPH, limit: [7, -3.5], climb: 3200 * FPM, ceiling: 41900 * FT, Mcr: 0.68,
   },
@@ -96,7 +96,7 @@ const AIRCRAFT = {
     m: 27100 * LB, S: 27.88, b: 9.14, len: 14.5, w: 1.3, taper: 0.2275, sweep: 32, wash: -3, inc: 0, naca: '2406', dihedral: 0, cg: 0.29, e: 0.85, CDp: 0.0175,
     tail: { S: 5.92, b: 5.6, inc: 0 }, fin: { S: 5.09, h: 3.0 }, surf: [0.35, 0.78, 0.23, 0.95, 0.3], travel: [25, 21.5, 30], inertia: [9496 * SLUG, 55814 * SLUG, 63100 * SLUG],
     look: { eye: [-3.99, 0.862, 0, -9], cut: [1.7, 2.6], back: 26 },
-    model: { nose: -8.41, wing: -1.55, tail: 4.05, up: 0, wheels: [[-3.02, -1.84], [0.56, 1.23, -1.80]] },
+    model: { nose: -8.41, wing: -1.55, tail: 4.05, up: 0, wheels: [[-3.02, -1.93], [0.56, 1.23, -1.81]] },
     wave: [[0, 0], [0.85, 0], [0.95, 0.007], [1.02, 0.021], [1.1, 0.0275], [1.3, 0.0265], [1.6, 0.0235], [2, 0.0215], [2.5, 0.02]],
     // full afterburner; the lever is proportional to thrust, so the burner lights at 0.61, dry thrust over full thrust
     thrust: (V, h) => { const i = W.isa(h), M = V / i.a; return 116e3 * Math.pow(i.rho / 1.225, 0.8) * (M < 1 ? 1 + 0.07 * M + (0.05 + 0.4 * (1 - i.rho / 1.225)) * M * M : Math.min(1.12 + 0.4 * (1 - i.rho / 1.225) + 0.55 * (M - 1) * (1 - i.rho / 1.225), 2)); },
@@ -108,7 +108,7 @@ const AIRCRAFT = {
     m: 64500, S: 122.4, b: 33.91, len: 37.57, w: 3.95, taper: 0.24, sweep: 25, wash: -4, inc: 3, naca: '2412', dihedral: 5, cg: 0.33, e: 0.8,
     tail: { S: 31, b: 12.45, inc: -1 }, fin: { S: 21.5, h: 6.26 }, surf: [0.78, 0.96, 0.25, 0.35, 0.3], travel: [28, 25, 25], inertia: [709691 * SLUG, 1837076 * SLUG],
     look: { eye: [-16.193, 1.403, 0.45, -13], cut: [7.2, 11.5], back: 62, closed: true },
-    model: { nose: -18.8, wing: -6, tail: 15.4, up: -0.2, wheels: [[-13.65, -3.51], [-1.13, 3.87, -3.56]] },
+    model: { nose: -18.8, wing: -6, tail: 15.4, up: -0.2, wheels: [[-13.65, -3.48], [-1.13, 3.87, -3.58]] },
     thrust: (V, h) => { const i = W.isa(h), M = V / i.a; return 2 * 111200 * Math.pow(i.rho / 1.225, 0.7) * (1 - 0.95 * M + 0.32 * M * M); }, Mcr: 0.755,
     // the published clean stall speed (165 kt) is taken at the largest weight, 73.5 t, the one with flaps (109 kt) at the largest landing weight
     // slats: the wing stalls later, so the largest lift grows by more than the lift at a given angle (0.7 puts the nose about 1 deg up on approach)

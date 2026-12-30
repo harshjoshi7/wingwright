@@ -1,7 +1,7 @@
 // One flight, without a screen: the state, the wind, the pilot's control law or the autopilot, the wheels, and the
 // rules for a crash, a touchdown and the end of an autoland. The page (main.js) draws it; the headless flight
 // tests (flight-model/tests/js/check_flying.mjs) fly the same code.
-import { AC, GEAR, AIRFRAME_POINTS, TO_FLAP, maxLift, setAircraft, rk4Wind, aero, gearForces, thrust, isa, dcm, quatFromEuler, trimLevel } from "./physics.js";
+import { AC, GEAR, AIRFRAME_POINTS, TOUCH, TO_FLAP, maxLift, setAircraft, rk4Wind, aero, gearForces, thrust, isa, dcm, quatFromEuler, trimLevel } from "./physics.js";
 import { Autopilot, measure } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
@@ -15,15 +15,16 @@ export const tas = (eas, h) => eas * Math.sqrt(1.225 / isa(h).rho);
 
 const TD_WINDOW = 0.25, FLAP_RATE = 0.2;      // s; share of full flap travel per second
 // what hit the ground first, in the order of physics.AIRFRAME_POINTS
-const STRUCK = ["The nose struck the ground", "The tail struck the ground: nose too high", "The left wing tip struck the ground", "The right wing tip struck the ground", "The aircraft turned over"];
+const STRUCK = ["The nose struck the ground", "The tail struck the ground", "The left wing struck the ground", "The right wing struck the ground", "The aircraft turned over"];
 // The engine, by kind of aircraft: seconds from idle to a standstill once it is shut down, and from there back to idle.
 // Assumed, from what one sees on an apron: a piston engine stops within a few seconds, a turbine runs out for longer.
 const RUN_OUT = { turboprop: [9, 5], jet: [14, 7] }, PISTON = [2.6, 1.3], CUT_AFTER = 3;      // CUT_AFTER: s from the parking brake to the shut-down
+const TAIL_BLOW = 3;          // m/s: a tail that comes down faster than this breaks off (assumed, a little less than the wheels take); slower, it scrapes along
 /** Flap lever positions: up, take-off, landing. */
 export const FLAPS = [0, TO_FLAP, 1];
 
 export class Flight {
-  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, parked, engine, tailwind, broken } callbacks. */
+  /** design: setupDesign() result or null for the Navion. on: { crash, touchdown, stopped, parked, engine, tailwind, broken, scrape } callbacks. */
   constructor(design = null, on = {}) {
     this.design = design; this.on = on; setAircraft(design);
     this.assisted = true; this.assist = new Assist();
@@ -31,10 +32,10 @@ export class Flight {
     this.wf = new WindField(); this.env = { ground: (N, E) => this.ground(N, E), wind: null, gearUp: false, groundEffect: true };
     this.contacts = []; this.apOn = false; this.fdOn = false; this.flap = this.flapLever = 0; this.newAutopilot();
     this.hull = this.skin(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
-    // nose-up angle on the main wheels at which the tail touches the ground
+    // nose-up angle on the main wheels at which the tail touches the ground; 0.07 m: how far the struts give under the weight
     const w = GEAR.points[1].r; this.rest = this.assist.rest = design?.rest || 0;       // how far the nose points up when it stands on a tail wheel
     const tip = AIRFRAME_POINTS[3]; this.assist.lean = Math.min(7 * D2R, 0.45 * Math.atan2(w[2] - tip[2], tip[1]));    // bank into the wind at touchdown: a long, low wing allows less
-    this.assist.tail = Math.min(...AIRFRAME_POINTS.filter(p => p[0] < w[0] - 0.5 && p[1] === 0).map(p => Math.atan((w[2] - p[2]) / (w[0] - p[0]))), this.rest || 9);
+    this.assist.tail = Math.min(...TOUCH.skids.map(({ r: p }) => Math.atan((w[2] - 0.07 - p[2]) / (w[0] - p[0]))), this.rest || 9);
   }
   /** Points on the outside of the aircraft, at most 1.5 m apart: [x, y, z, side of the outer wing or 0]. */
   skin() {
@@ -42,6 +43,8 @@ export class Flight {
     line(nose, tail, 0); line(tail, fin, 0); const half = Math.abs(left[1]), at = y => [left[0], y, left[2] * Math.abs(y) / half];
     for (const s of [-1, 1]) { line(at(0), at(s * 0.35 * half), 0); line(at(s * 0.4 * half), at(s * half), s); } return out;
   }
+  /** What touches the ground besides the wheels (physics.js). */
+  get touch() { return TOUCH; }
   newAutopilot() { const d = this.design; this.ap = d ? new Autopilot(d.gains, d.lim) : new Autopilot(); }
 
   // ---- ground. known: null where the terrain has not loaded. The wheels then find no ground (-1e4 m);
@@ -132,7 +135,7 @@ export class Flight {
     this.newAutopilot(); this.apOn = this.fdOn = false;
     if (this.systems) resetSystems(this.systems);
     this.env.systems = null;
-    this.t = 0; this.crashed = false; this.gearUp = false; this.td = null; this.contacts = [];
+    this.scraping = 0; this.t = 0; this.crashed = false; this.gearUp = false; this.td = null; this.contacts = [];
     this.airborneFor = standing ? 0 : 10;
     this.running = true; this.turning = 1; this.landed = false; this.standing = 0;                      // engine on, at its idle speed; no landing yet
     this.stopFor = 0; this.autolandDone = false; this.autolandResult = null; this.reversedFor = 0; this.reversedFlow = false;
@@ -298,13 +301,14 @@ export class Flight {
   // the wheel(s) that touched first, over the first 0.25 s of contact after more than 3 s airborne
   // (a nose wheel slamming down afterwards still counts for the crash limit, not for the grade).
   checkGround(c) {
-    const C = dcm(this.x), x = this.x, d = this.design;
+    const C = dcm(this.x), x = this.x;
     const down = r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2], N = r => x[0] + C[0] * r[0] + C[3] * r[1] + C[6] * r[2], E = r => x[1] + C[1] * r[0] + C[4] * r[1] + C[7] * r[2];
-    const belly = d ? [1, -1].map(x => [x, 0, d.geom.zBelly ?? 0.56 * d.geom.w]) : [[1.0, 0, 0.72], [-1.5, 0, 0.62]];
-    const pts = this.gearUp ? [...AIRFRAME_POINTS, ...belly] : AIRFRAME_POINTS;
-    const hit = pts.findIndex(r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.05);
-    if (hit >= 0) return this.crash(this.gearUp && hit >= AIRFRAME_POINTS.length ? "Belly landing: gear was up" : STRUCK[hit], this.water?.(N(pts[hit]), E(pts[hit])) ? "water" : "ground");
-    const push = gearForces(x, c, this.env), g = this.contacts = push.contacts; this.wheelTurn = push.M[2];
+    const below = r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.02, end = (r, why) => this.crash(why, this.water?.(N(r), E(r)) ? "water" : "ground");
+    const hit = (this.gearUp ? TOUCH.belly : TOUCH.hard).find(below); if (hit) return end(hit, this.gearUp && !hit[3] ? "Belly landing: gear was up" : STRUCK[hit[3]]);
+    const push = gearForces(x, c, this.env); this.skids = push.skids; const blow = push.skids.find(k => k.vUp < -TAIL_BLOW); if (blow) return this.crash(`${STRUCK[1]} at ${Math.round(-blow.vUp * 196.85)} ft/min`);
+    // told once for each time the tail comes down, not for every little hop
+    if (push.skids.length) { if (!this.scraping) this.on.scrape?.(); this.scraping = 3; } else this.scraping = Math.max(0, this.scraping - DT);
+    const g = this.contacts = push.contacts; this.wheelTurn = push.M[2];
     if (g.length) {
       if (this.water?.(g[0].N, g[0].E)) return this.crash("You came down on water", "water");
       const vUp = Math.min(...g.map(k => k.vUp));
