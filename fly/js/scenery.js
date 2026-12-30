@@ -240,9 +240,9 @@ export class Scenery {                                              // drawn bef
     });
   }
   /** The trees take their colour from the ground pictures, which can arrive after the map of the trees. */
-  seen() { return !!this.paint || ["uNear", "uMid"].every(k => this.land.uniforms[k].value.image instanceof ImageBitmap); }
+  seen() { return !!this.paint || ["uNear", "uMid"].every(k => this.land.look(k) instanceof ImageBitmap); }
   colour(N, E) {                                                                                    // the ground picture at a point, linear light
-    if (!this.paint) { this.paint = ["uNear", "uMid"].map(k => { const c = new OffscreenCanvas(1024, 1024), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(this.land.uniforms[k].value.image, 0, 0, 1024, 1024); return g.getImageData(0, 0, 1024, 1024).data; }); }
+    if (!this.paint) { this.paint = ["uNear", "uMid"].map(k => { const c = new OffscreenCanvas(1024, 1024), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(this.land.look(k), 0, 0, 1024, 1024); return g.getImageData(0, 0, 1024, 1024).data; }); }
     const near = Math.max(Math.abs(N), Math.abs(E)) < NEAR, h = near ? NEAR : MID, o = 4 * (Math.floor((h - N) / (2 * h) * 1024) * 1024 + Math.floor((E + h) / (2 * h) * 1024)), d = this.paint[near ? 0 : 1]; return [0, 1, 2].map(k => (d[o + k] / 255) ** 2.2);
   }
   cell(i, j) {                                                                                      // 256 m squares: [x, y, z, size, seen up to, r, g, b, kind] per tree

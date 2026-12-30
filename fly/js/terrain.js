@@ -45,6 +45,7 @@ export class Terrain {
     this.scene = scene; this.frame = frame; this.filter = heightFilter; this.small = quality.small; this.q = quality; this.source = PHOTOS[icao] ?? ESRI; // filter(N, E, h) -> h
     this.group = new THREE.Group(); scene.add(this.group); this.tiles = new Map(); this.frameNo = 0; this.disposed = false;
     this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0, waiting: new Map(), come: [] };
+    this.views = {};
     const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
     this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none];
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
@@ -57,11 +58,16 @@ export class Terrain {
   async shape() { const bytes = new Uint8Array(await unzip(await files.get(`${this.dir}height.bin`))); if (this.disposed) return; this.hMid = decode(bytes, 0, N_MID, 0.25); this.hFar = decode(bytes, 2 * N_MID * N_MID, N_FAR, 1); }
   async pictures() {
     const put = async (k, file, colour) => {
-      const blob = await files.get(this.dir + file); if (this.disposed) return; const max = this.small ? 2048 : 4096, opt = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
+      const blob = await files.get(this.dir + file); if (this.disposed) return; const max = !this.small ? 4096 : this.q.lean ? k === "uField" ? 3072 : 2048 : { uField: 4096, uNear: 3072 }[k] ?? 2048, opt = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
       let img = await createImageBitmap(blob, opt); if (img.width > max) { const big = img; img = await createImageBitmap(big, { resizeWidth: max, resizeHeight: max, resizeQuality: "high" }); big.close(); }
       if (this.disposed) return img.close();
-      const u = this.uniforms[k], old = u.value, sharper = !(img.width < old.image.width); if (!sharper) return img.close();
-      const t = new THREE.Texture(img); t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.q.aniso; if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; u.value = t; if (!this.blank.includes(old)) { old.dispose(); old.image.close?.(); }
+      const u = this.uniforms[k], old = u.value, sharper = !(img.width < (old.userData.width ?? old.image.width)); if (!sharper) return img.close();
+      const t = new THREE.Texture(img); t.userData.width = img.width; t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = this.q.aniso;
+      if (this.small && colour) {                                                    // the graphics chip has its own copy: on a phone the program keeps only a small one, for the map and the colours of the trees
+        const view = await createImageBitmap(img, { resizeWidth: Math.min(1024, img.width), resizeHeight: Math.min(1024, img.height), resizeQuality: "medium" }); if (this.disposed) { view.close(); return img.close(); }
+        this.views[k]?.close(); this.views[k] = view; t.onUpdate = () => { t.onUpdate = null; img.close(); };
+      }
+      if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; u.value = t; if (!this.blank.includes(old)) { old.dispose(); old.image.close?.(); }
       await new Promise(r => setTimeout(r, 60));                                     // one big picture to the graphics card at a time
     };
     // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
@@ -70,6 +76,8 @@ export class Terrain {
     for (const k of ["Field", "Near", "Mid"]) await put(`u${k}`, `${k.toLowerCase()}.avif`, true);
     files.forget(this.dir);
   }
+  /** A ground picture as the program can read it: uField, uNear, uMid or uFar. */
+  look(k) { return this.views[k] ?? this.uniforms[k].value.image; }
   // Rasterise the existing footprints once for this airport. Mip levels
   // give a soft contact shadow and the neighbourhood's building density.
   footprints(items) {
@@ -279,7 +287,7 @@ export class Terrain {
   photo(t, prio) { t.prio = prio; if (t.photo || !this.photos.on || t.z < this.source.from || t.z > this.source.to) return; t.photo = "queued"; this.photos.queue.push(t); }
   pump() {
     const P = this.photos; P.queue.sort((a, b) => a.prio - b.prio);
-    while (P.on && P.active < PHOTOS_AT_ONCE && P.queue.length) {
+    while (P.on && P.active < (this.small ? 6 : PHOTOS_AT_ONCE) && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
       if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
       P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to });
@@ -294,9 +302,9 @@ export class Terrain {
   }
   /** Every picture: hands over at most two photos, because each takes the graphics card a moment. */
   deliver() {
-    for (let k = 0; k < 2 && this.photos.come.length; k++) {
+    for (let k = 0; k < (this.small ? 1 : 2) && this.photos.come.length; k++) {
       const [t, img] = this.photos.come.shift(); if (!t.mesh) { img.close(); t.photo = null; continue; }
-      const tex = new THREE.Texture(img); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.q.aniso; tex.needsUpdate = true; tex.users = 1;
+      const tex = new THREE.Texture(img); tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = this.q.aniso; tex.needsUpdate = true; tex.users = 1; if (this.small) tex.onUpdate = () => { tex.onUpdate = null; img.close(); };
       t.tex = tex; t.photo = "shown"; this.stats.photos++; this.repaint(t);
     }
   }
@@ -333,6 +341,6 @@ export class Terrain {
     files.forget(this.dir);
     this.disposed = true; this.photos.on = false; this.hand?.terminate(); this.photos.come.forEach(([, img]) => img.close());                                    // loads still running see this and stop
     for (const t of this.tiles.values()) this.drop(t);
-    this.scene.remove(this.group); this.tiles.clear(); this.mat.dispose(); for (const u of Object.values(this.uniforms)) { u.value.image?.close?.(); u.value.dispose(); }
+    this.scene.remove(this.group); this.tiles.clear(); this.mat.dispose(); for (const u of Object.values(this.uniforms)) { u.value.image?.close?.(); u.value.dispose(); } for (const v of Object.values(this.views)) v.close();
   }
 }

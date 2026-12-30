@@ -60,6 +60,11 @@ catch {                                    // no WebGL: fly on the instruments, 
   renderer = { domElement: document.createElement("div"), getPixelRatio: () => 1, setPixelRatio() {}, setSize() {}, render() {} };
   $("no3d").hidden = false;
 }
+// A page that ends properly takes this note away again. If it is still there, the phone ran out of memory and closed the page: then with less from now on.
+if (gfx?.phone) {
+  const note = on => { try { on ? sessionStorage.setItem("sixdof-open", 1) : sessionStorage.removeItem("sixdof-open"); } catch { /* private window */ } };
+  try { if (sessionStorage.getItem("sixdof-open")) gfx.spare(); } catch { /* private window */ } note(true); addEventListener("pagehide", () => note(false)); addEventListener("pageshow", () => note(true)); document.addEventListener("visibilitychange", () => note(!document.hidden));
+}
 const quality = gfx?.quality ?? { small: true, buildings: 0, trees: 0, reach: 0.5, aniso: 1, photoZ: 0, photos: 0 };
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -127,12 +132,25 @@ let task = challenge;                                               // the chall
 const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E));
 const crashView = new CrashView((x, z) => displayGround(-z, x) - curvatureDrop(-z, x), (x, z, r) => (S.obstacles?.within(-z, x, r) ?? []).filter(o => !o.tree), (x, y, z, list) => !!S.obstacles?.hit(-z, x, y + curvatureDrop(-z, x), list));
 
-function setAirport(i) {
+/** Runway, ground and everything that stands on it, at S.place. */
+function world() {
   if (S.land) { S.town.dispose(); S.land.dispose(); S.strip.dispose(scene); }
+  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null; S.obstacles = S.town.obstacles; S.water = (N, E) => S.strip.core(N, E) === null && S.land.water(N, E);
+}
+if (gfx) {                                                        // the phone took the graphics chip away: the flight waits, and the landscape is loaded again when it comes back
+  const text = $("no3d").textContent, note = t => { $("no3d").textContent = t ?? text; $("no3d").hidden = !t; };
+  gfx.onlost = late => {
+    if (!menu.on && !S.crashed) S.paused = true; note("The graphics chip was needed elsewhere. The picture comes back in a moment."); if (!late) return;
+    let before = 0; try { before = +sessionStorage.getItem("sixdof-again") || 0; sessionStorage.setItem("sixdof-again", Date.now()); } catch { before = Date.now(); }
+    if (Date.now() - before > 120000) location.reload(); else note("The graphics chip did not come back. Load the page again.");
+  };
+  gfx.onback = () => { note(); if (!S.land) return; world(); applySky(); };
+}
+
+function setAirport(i) {
   S.place = AIRPORTS[i];
   const mid = { lat: (S.place.le.lat + S.place.he.lat) / 2, lon: (S.place.le.lon + S.place.he.lon) / 2 };
-  S.frame = new GeoFrame(mid.lat, mid.lon);
-  S.strip = new Runway(S.place, S.frame);   S.land = new Terrain(scene, S.frame, (N, E, h) => S.strip.flatten(N, E, h), S.place.icao, quality); S.strip.build(scene, S.land); S.town = new Scenery(scene, S.land, S.strip, S.place.icao, quality); S.terrain = (N, E) => S.land.hMid ? S.land.raw(N, E) : null; S.obstacles = S.town.obstacles; S.water = (N, E) => S.strip.core(N, E) === null && S.land.water(N, E);
+  S.frame = new GeoFrame(mid.lat, mid.lon); world();
   $("end").innerHTML = `<option value="0">Runway ${S.place.le.id}</option><option value="1">Runway ${S.place.he.id}</option>`;
   $("end").value = String(S.end);
   $("apnote").textContent = `${S.place.name}: ${S.place.note}. Runway ${S.place.le.id}/${S.place.he.id}, ${Math.round(S.strip.L)} m x ${Math.round(S.strip.W)} m, elevation ${Math.round(S.strip.hA)} m.`;

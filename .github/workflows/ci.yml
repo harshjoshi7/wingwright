@@ -62,6 +62,8 @@ jobs:
         run: node tests/browser/shaders.js
       - name: Files, studies and sliders say what the design really has
         run: node tests/browser/inputs.js
+      - name: A phone shows every house, stays sharp and gets its picture back
+        run: node tests/browser/phone.js
       - name: The simulator keeps going when scenery files come late or not at all
         run: node tests/browser/slow_network.js
       - name: The map shows the way to the runway from everywhere

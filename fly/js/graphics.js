@@ -1,6 +1,7 @@
-// How good the picture is, and how it reaches the screen. Four levels, or automatic. On computers the world is drawn into a
+// How good the picture is, and how it reaches the screen. Four levels, or automatic. The world is drawn into a
 // picture of its own, whose sharpness follows what the graphics card can keep up with, up as well as down; then darker
-// corners where things meet, and sharpening, are added. Phones draw straight to the screen, which costs them least.
+// corners where things meet, and sharpening, are added. Phones go the same way with less memory and their own rule for the
+// sharpness (steady), because most of them don't tell how long the graphics chip works.
 import * as THREE from "three";
 import { LOOK, AIR } from "./sky.js";
 import { Shade } from "./shade.js";
@@ -14,31 +15,54 @@ const LEVELS = {
   high: { ratio: [1, 2], glow: true, mirror: 0.5, samples: 4, shade: 2048, corners: 8, photoZ: 19, fine: true, photos: 260, detail: true, aniso: 8, reach: 1 },
   ultra: { ratio: [1.5, 3], glow: true, mirror: 0.75, samples: 8, shade: 4096, corners: 14, photoZ: 19, fine: true, photos: 420, detail: true, aniso: 16, reach: 1.6 },
 };
+// What a phone does differently. It has the same houses, shadows and surfaces; the photos kept at a time and the sizes of the pictures respect its memory.
 const PHONE = {
-  low: { ratio: [0.75, 1.25], photoZ: 17, photos: 300, detail: false, reach: 0.4 }, medium: { ratio: [0.75, 2], photoZ: 17, photos: 400, detail: false, reach: 0.55 },
-  high: { ratio: [1, 2], photoZ: 18, photos: 400, detail: true, reach: 0.7 }, ultra: { ratio: [1.5, 3], photoZ: 19, photos: 400, detail: true, reach: 1 },
+  low: { ratio: [0.75, 1.25], photos: 160, reach: 0.5 }, medium: { ratio: [0.85, 1.6], mirror: 0, photoZ: 17, photos: 200, reach: 0.65 },
+  high: { ratio: [0.9, 2], mirror: 0.35, corners: 0, photoZ: 18, photos: 110, aniso: 4, reach: 0.85 }, ultra: { ratio: [1.25, 3], mirror: 0.5, samples: 4, shade: 2048, corners: 8, photos: 140, aniso: 8 },
 };
 export const NAMES = Object.keys(LEVELS);
-const KEY = "sixdof-graphics", ROOM = 9.5, FULL = 11.5;             // work for the graphics card per picture [ms], in the heavier pictures: below ROOM there is some to spare, above FULL some pictures come late at 60 a second, because the browser needs its share for the page
+const ROOM = 9.5, FULL = 11.5;             // work for the graphics card per picture [ms], in the heavier pictures: below ROOM there is some to spare, above FULL some pictures come late at 60 a second, because the browser needs its share for the page
 
 const pass = (fragment, uniforms) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: "varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }", fragmentShader: `varying vec2 vUv; ${fragment}` });
 
 export class Graphics {
   constructor(phone) {
-    this.phone = phone; let kept = {}; try { kept = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* starts afresh */ }
-    this.auto = !NAMES.includes(kept.pick); this.level = this.auto ? NAMES.includes(kept.level) && kept.level !== "ultra" ? kept.level : phone ? "medium" : "high" : kept.pick; if (phone && this.auto && this.level === "high") this.level = "medium"; const last = kept.level === this.level && kept.ratio > 0 ? kept.ratio : phone ? Infinity : 1.25;       // it starts as sharp as the last flight ended, not with a struggle
+    this.phone = phone; let kept = {}; try { kept = JSON.parse(localStorage.getItem(this.key = phone ? "sixdof-graphics-phone" : "sixdof-graphics")) || {}; } catch { /* starts afresh */ }
+    this.lean = phone && navigator.deviceMemory <= 4 || !!kept.lean;          // little memory: smaller ground pictures and fewer photos
+    this.auto = !NAMES.includes(kept.pick); this.level = this.auto ? NAMES.includes(kept.level) && kept.level !== "ultra" ? kept.level : this.lean ? "medium" : "high" : kept.pick; const last = kept.level === this.level && kept.ratio > 0 ? kept.ratio : phone ? 1.5 : 1.25;       // it starts as sharp as the last flight ended, not with a struggle
     // Distances stored from far to near need no correction in every pixel, so the card can skip what is hidden. Where that is missing: the way it was.
-    let reversed = false; if (!phone) { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
-    this.renderer = new THREE.WebGLRenderer({ antialias: phone, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
-    const gl = this.gl = this.renderer.getContext(); if (reversed) { const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1); LOOK.defines.REVERSED = 1; }      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
-    // It also forgets to turn round the offset that lifts windows and stripes off the skin, and pushed them under it: every design was plain white. The hangar's newer three.js does this itself.
-    if (reversed) { const offset = gl.polygonOffset.bind(gl); gl.polygonOffset = (factor, units) => offset(-factor, -units); }
-    this.reversed = reversed; this.bright = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.corners = !phone && !!gl.getExtension("EXT_color_buffer_float"); this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = [];
+    let reversed = false; { const g = document.createElement("canvas").getContext("webgl2"); reversed = !!g?.getExtension("EXT_clip_control"); g?.getExtension("WEBGL_lose_context")?.loseContext(); }
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, reverseDepthBuffer: reversed, logarithmicDepthBuffer: !reversed, powerPreference: "high-performance" });
+    const gl = this.gl = this.renderer.getContext(); this.reversed = reversed; this.extensions(); if (reversed) LOOK.defines.REVERSED = 1;
     this.w = this.h = 1; this.spent = { sum: 0, n: 0, slow: 0, calm: 0, wait: 0, tries: 0, up: false }; this.fps = 0;
-    this.quality = { small: phone, buildings: phone ? 9000 : 40000, corners: phone ? 24000 : Infinity, trees: phone ? 9000 : 26000 }; this.shade = new Shade(this.renderer); this.set(Math.max(this.low, Math.min(this.top, last)));
+    this.quality = { small: phone, lean: this.lean, buildings: 40000, corners: Infinity, trees: phone ? 18000 : 26000 }; this.shade = new Shade(this.renderer); this.set(Math.max(this.low, Math.min(this.top, last)));
     new THREE.TextureLoader().load("scenery/detail.webp", t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; AIR.uDetail.value = t; this.detail = true; this.defines(); });
-    if (!phone) this.passes();
+    this.passes(); this.guard();
   }
+  /** What the browser forgets when it takes the graphics chip away for a while, set at the start and again afterwards. */
+  extensions() {
+    const gl = this.gl, half = !!gl.getExtension("EXT_color_buffer_half_float"), float = !!gl.getExtension("EXT_color_buffer_float") || this.phone && half;
+    if (this.reversed) {
+      const e = gl.getExtension("EXT_clip_control"); e.clipControlEXT(e.LOWER_LEFT_EXT, e.ZERO_TO_ONE_EXT); const d = this.renderer.state.buffers.depth; d.setClear(0.5); d.setClear(1);      // three.js r170 sets the other range here, and leaves an empty picture as near instead of far
+      // It also forgets to turn round the offset that lifts windows and stripes off the skin, and pushed them under it: every design was plain white. The hangar's newer three.js does this itself.
+      if (!this.turned) { this.turned = true; const offset = gl.polygonOffset.bind(gl); gl.polygonOffset = (factor, units) => offset(-factor, -units); }
+    }
+    this.bright = this.corners = float; this.timer = this.phone ? null : gl.getExtension("EXT_disjoint_timer_query_webgl2"); this.asked = []; this.took = []; this.running = null;
+  }
+  /** Phones take the graphics chip away when another app needs it or the memory runs short. The picture comes back by itself; onlost and onback tell the simulator. */
+  guard() {
+    const c = this.renderer.domElement; let since = 0; this.lost = false;
+    c.addEventListener("webglcontextlost", () => {
+      this.lost = true; since = performance.now(); this.asked = []; this.running = null; this.onlost?.();
+      const look = () => { if (!this.lost) return; if (document.hidden) since = performance.now(); else if (performance.now() - since > 5000) return this.onlost?.(true); setTimeout(look, 500); }; setTimeout(look, 500);
+    });
+    c.addEventListener("webglcontextrestored", () => {
+      this.extensions(); this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.nook?.dispose(); this.nook = null; this.halo?.forEach(t => t.dispose()); this.halo = null;
+      const px = this.L.shade; this.shade.resize(0); this.shade.resize(px); this.lost = false; this.size(true); this.onback?.();
+    });
+  }
+  /** The last flight ended because the phone ran out of memory: from now on with less. */
+  spare() { this.lean = this.quality.lean = true; if (this.auto && NAMES.indexOf(this.level) > 1) this.level = "medium"; this.set(Math.min(this.top, this.ratio)); this.keep(); }
   /** The finer surfaces, 2.9 MB. Asked for once the world is on the screen, so that they do not share a slow line with it. */
   extras() {
     const phone = this.phone;
@@ -61,7 +85,7 @@ export class Graphics {
     const on = this.bright && !!this.L.glow && night > (this.night ? 0.35 : 0.45); AIR.uGlare.value = on ? 1 + 5 * THREE.MathUtils.smoothstep(night, 0.35, 0.9) : 1;
     if (on === !!this.night) return; this.night = on; this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size();
   }
-  get L() { return this.phone ? { samples: 4, shade: 0, corners: 0, fine: false, aniso: 4, ...PHONE[this.level] } : LEVELS[this.level]; }
+  get L() { const l = LEVELS[this.level]; if (!this.phone) return l; const p = { ...l, ...PHONE[this.level] }; if (this.lean) p.photos = Math.round(p.photos * 0.6); return p; }
   get top() { const [lo, hi] = this.L.ratio; return Math.max(lo, Math.min(hi, devicePixelRatio * (this.level === "ultra" && !this.phone ? 1.5 : 1))); }
   get low() { return Math.min(this.top, this.L.ratio[0]); }
   /** The graphics card that draws, by its short name, or "" where the browser keeps it to itself. */
@@ -70,8 +94,8 @@ export class Graphics {
     return this.named = (full.match(/^ANGLE \([^,]*, (.*?)(?: \(0x| Direct3D| OpenGL|,|\)$)/)?.[1] ?? "").replace(/\((R|TM)\)/gi, "").trim();
   }
   /** The person's choice: a level, or null for automatic. */
-  choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.set(); this.keep(); }
-  keep() { try { localStorage.setItem(KEY, JSON.stringify({ pick: this.auto ? "auto" : this.level, level: this.level, ratio: +this.ratio.toFixed(2) })); } catch { /* not kept */ } }
+  choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.spent.from = this.spent.cap = null; this.set(this.phone ? Math.min(this.top, 1.6) : this.top); this.keep(); }
+  keep() { try { localStorage.setItem(this.key, JSON.stringify({ ...(this.lean && this.phone ? { lean: true } : {}), pick: this.auto ? "auto" : this.level, level: this.level, ratio: +this.ratio.toFixed(2) })); } catch { /* not kept */ } }
   set(ratio = this.top) {
     const { photoZ, fine, photos, aniso, reach } = this.L; Object.assign(this.quality, { photoZ, fine, photos, aniso, reach }); this.shade.resize(this.L.shade); this.ratio = ratio; this.spent.sum = this.spent.n = this.spent.slow = 0; this.took.length = 0;
     this.defines(); this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size(); this.changed?.();
@@ -82,10 +106,10 @@ export class Graphics {
   }
   resize(w, h) { this.w = Math.max(1, w); this.h = Math.max(1, h); this.size(true); }
   /** Pixels from top to bottom of the drawn world. */
-  get pixels() { return this.phone ? this.renderer.domElement.height : this.target?.height ?? 1; }
+  get pixels() { return this.target?.height ?? 1; }
   size(window = false) {
-    if (this.phone) { if (window || this.renderer.getPixelRatio() !== this.ratio) { this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(this.w, this.h); } return; }
-    if (window) { this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); this.renderer.setSize(this.w, this.h); }
+    if (this.lost) return;
+    if (window) { const r = Math.min(devicePixelRatio, 2), now = `${r} ${this.w} ${this.h}`; if (now !== this.sized) { this.sized = now; this.renderer.setPixelRatio(r); this.renderer.setSize(this.w, this.h); } }      // only when it really changed: a new size empties the screen, which showed as a flash
     const w = Math.max(1, Math.floor(this.w * this.ratio)), h = Math.max(1, Math.floor(this.h * this.ratio)); if (this.target?.width === w && this.target.height === h) return;
     if (!this.target) {
       const depthTexture = new THREE.DepthTexture(w, h, this.reversed ? THREE.FloatType : THREE.UnsignedIntType), most = this.gl.getParameter(this.gl.MAX_SAMPLES);
@@ -163,15 +187,13 @@ export class Graphics {
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.sheet = new THREE.Mesh(g, this.last); this.sheet.frustumCulled = false; this.wall = new THREE.Scene(); this.wall.add(this.sheet); this.eye = new THREE.Camera();
   }
   glass(dt, rain, speed) {
-    if (this.phone) return;
     const b = this.uniforms.uBeads.value;
     const flow = Math.min(1, speed / 55);
     b.set(rain, b.y + dt * (.21 + .47 * flow), flow * 2 - .8);
   }
   render(scene, camera) {
-    this.scene = scene; const R = this.renderer; this.clock(true);
-    if (this.phone) R.render(scene, camera);
-    else {
+    this.scene = scene; if (this.lost) return; const R = this.renderer; this.clock(true);
+    {
       const u = this.uniforms, t = this.target, { near: n, far: f, projectionMatrix: { elements: m } } = camera, nooks = this.corners && this.L.corners > 0;
       // The windshield uses depth to avoid drawing beads on instruments.
       // Low and Medium normally skip that copy when ambient occlusion is off.
@@ -200,7 +222,7 @@ export class Graphics {
   tune(since, idle) {
     const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; return; }
     s.sum += since; if (++s.n < 8 || s.sum < 1.5) return; const each = s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[Math.floor(this.took.length * 0.8)] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
-    const { low, top } = this, slow = each > 1 / 55 && (work === null || work > ROOM * 0.65) || work > FULL && (this.auto || each > 1 / 58);                  // late pictures count even when this page alone would fit: a screen recorder or a second window takes its share too. A slow page with an idle graphics card gains nothing from a blurred picture
+    if (this.phone) return this.steady(each, now); const { low, top } = this, slow = each > 1 / 55 && (work === null || work > ROOM * 0.65) || work > FULL && (this.auto || each > 1 / 58);                  // late pictures count even when this page alone would fit: a screen recorder or a second window takes its share too. A slow page with an idle graphics card gains nothing from a blurred picture
     if (slow) {
       s.calm = 0; if (++s.slow < 2 && !(work > FULL * 1.15)) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
       const to = this.ratio * (work ? Math.min(0.92, Math.max(0.7, Math.sqrt(ROOM / work))) : 0.85);
@@ -210,6 +232,25 @@ export class Graphics {
     s.slow = 0; if (now < s.wait) return; const up = Math.min(top, this.ratio * 1.12);
     if (this.ratio < top * 0.98) { if ((work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57) && ++s.calm > (work !== null ? 2 : 4)) { s.calm = 0; s.up = true; this.ratio = up; this.size(); this.keep(); } return; }
     const full = this.L.reach; if (this.quality.reach < full * 0.99) { if ((work !== null ? work < ROOM * 0.8 : each < 1 / 57) && ++s.calm > 4) { s.calm = 0; this.quality.reach = Math.min(full, this.quality.reach / 0.7); this.changed?.(); } return; }     // fast again: trees and houses come back
-    s.up = false; if (this.auto && !this.phone && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(Math.min(this.top, 1.1)); this.keep(); }
+    s.up = false; if (this.auto && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(Math.min(this.top, 1.1)); this.keep(); }
+  }
+  /**
+   * The same for phones, which don't tell how long the graphics chip works: only the time between pictures counts. Below 45 a second it draws
+   * fewer pixels, then fewer details. If far fewer pixels don't make it faster, something else sets the pace (battery saving holds many phones at 30
+   * a second): then the sharp picture comes back and stays. Trees and houses are never taken away.
+   */
+  steady(each, now) {
+    const s = this.spent, { low, top } = this;
+    if (s.cap && now > s.cap.until) s.cap = null;
+    if (each > (s.cap ? s.cap.each : 1 / 45)) {
+      s.calm = 0; if (++s.slow < 2) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
+      s.from ??= { each, ratio: this.ratio }; const least = this.ratio <= low * 1.02;
+      if (s.from.each * 0.93 < each && (least || this.ratio < s.from.ratio * 0.62) && s.from.ratio > low * 1.3) { s.cap = { each: each * 1.25, until: now + 90000 }; this.ratio = s.from.ratio; s.from = null; this.size(); this.keep(); return; }
+      if (!least) { this.ratio = Math.max(low, this.ratio * 0.78); this.size(); s.wait = Math.max(s.wait, now + 8000); this.keep(); }
+      else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; s.from = null; this.set(Math.min(this.top, 1.1)); this.keep(); }
+      return;
+    }
+    s.slow = 0; s.from = null; if (s.cap || now < s.wait) return;
+    if (each < 1 / 56 && this.ratio < top * 0.98 && ++s.calm > 3) { s.calm = 0; s.up = true; this.ratio = Math.min(top, this.ratio * 1.12); this.size(); this.keep(); } else if (this.ratio >= top * 0.98) s.up = false;
   }
 }
