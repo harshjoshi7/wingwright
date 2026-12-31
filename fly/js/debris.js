@@ -101,7 +101,9 @@ export class Part {
  */
 export function together(list, dt, walls = [], slide = null) {
   const solid = list.filter(p => p.part.boxes), hard = new Map(), tight = solid.some((p, i) => solid.some((q, j) => j > i && !(p.part.still && q.part.still) && near(p.part, q.part, 1)) || !p.part.still && walls.some(w => near(p.part, w, 3)));
-  const n = tight ? Math.max(1, Math.ceil(dt * 120)) : 1; for (let k = 0; k < n; k++) {
+  // the faster two of them move apart or together, the shorter the steps: in the first moment of a crash the pieces differ by 20 m/s and more
+  let fast = 0; if (tight) solid.forEach((p, i) => { for (let j = i + 1; j < solid.length; j++) { const a = p.part.v, b = solid[j].part.v; if (near(p.part, solid[j].part, 1)) fast = Math.max(fast, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); } });
+  const n = tight ? Math.max(1, Math.ceil(dt * Math.min(400, Math.max(120, 20 * fast)))) : 1; for (let k = 0; k < n; k++) {
     for (const p of list) { p.part.update(dt / n, p.field); hard.set(p, Math.max(hard.get(p) || 0, p.part.hard)); } if (!tight) break; slide?.((k + 1) / n);
     solid.forEach((p, i) => { for (let j = i + 1; j < solid.length; j++) { const q = solid[j]; if (p.part.still && q.part.still) continue; const h = meet(p.part, q.part); if (h) for (const o of [p, q]) hard.set(o, Math.max(hard.get(o), h)); } if (!p.part.still) for (const w of walls) { const h = meet(p.part, w); if (h) hard.set(p, Math.max(hard.get(p), h)); } });
   }
