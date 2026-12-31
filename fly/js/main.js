@@ -88,7 +88,7 @@ const blob = rgb => { const c = document.createElement("canvas"); c.width = c.he
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
 const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
-/** Where the lamps sit: the outermost point of each drawn wing, which moves with it as it bends, and the rearmost point of the aircraft. */
+/** Where the lamps sit, just clear of the skin: the outermost point of each drawn wing, which moves with it as it bends, and the rearmost point of the aircraft. */
 let lampsAt = null;
 function lampSpots() {
   if (lampsAt) return lampsAt; plane.updateMatrixWorld(true); const back = plane.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), best = new Map([-1, 1, 0].map(k => [k, { d: -1e9 }]));
@@ -96,7 +96,7 @@ function lampSpots() {
     const p = o.isMesh && !o.userData.blur && o.geometry.attributes.position; if (!p) return; m.multiplyMatrices(back, o.matrixWorld);
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); for (const [k, b] of best) { const d = k ? k * v.y + 0.01 * v.x : -v.x - 0.2 * Math.abs(v.y); if (d > b.d) Object.assign(b, { d, o, p, i }); } }
   });
-  return lampsAt = new Map([...best].map(([k, { o, p, i }]) => [k, to => { o.updateWorldMatrix(true, false); return to.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).add(v.set(-0.06 * !k, 0.06 * k, 0).applyQuaternion(plane.quaternion)); }]      // just clear of the skin));
+  return lampsAt = new Map([...best].map(([k, { o, p, i }]) => [k, to => { o.updateWorldMatrix(true, false); return to.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).add(v.set(-0.06 * !k, 0.06 * k, 0).applyQuaternion(plane.quaternion)); }]));
 }
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
