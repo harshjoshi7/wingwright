@@ -1,6 +1,7 @@
 /*
  * The view from the cockpit: the flag over the runway never lies on the panel, a window post or the nose, in any aircraft and at any bank,
  * and the throttle lever of a design moves with the power and can be pushed with the mouse and with a finger.
+ * From outside no windscreen is an open hole through which the country behind the aircraft shows, and that glass is not in the pilot's way.
  * Needs Playwright with Chromium: npm install playwright && npx playwright install chromium
  */
 'use strict';
@@ -45,6 +46,22 @@ const READY = ['c172p', 'c101', 'f16', 'a320', 'p51d', 'spitfire', 'cub', 'dr400
     say(!r.bad.length && r.seen > 0 && !errors.length, `${name}: the flag over the runway is on glass in all ${r.seen} of 45 attitudes that show it${r.level ? '' : ' (not straight ahead)'}${r.bad.length ? `, but not at ${r.bad.slice(0, 3).join('; ')}` : ''}${errors.length ? `, error ${errors[0]}` : ''}`); await c.close();
   };
 
+  // straight lines from outside through the windscreen and the side windows: each one meets something of the aircraft, glass included
+  const closed = async (name) => {
+    const { p, errors, c } = await fly(name), r = await p.evaluate(async () => {
+      const T = __THREE, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), ray = new T.Raycaster(), [x, y, z] = __plane.userData.parts.eye, side = Math.sign(y) || 1; __sim.paused = true;
+      const through = () => {
+        const list = []; __plane.traverse((o) => { for (let q = o; q; q = q.parent) if (!q.visible || q.userData.blur) return; if (o.isMesh) list.push(o); }); __plane.updateWorldMatrix(true, true); const open = [];
+        for (const [name, from] of [['ahead', [12, 0, -1.5]], ['ahead left', [9, -8, -1]], ['ahead right', [9, 8, -1]], ['the left', [0.6, -12, -0.6]], ['the right', [0.6, 12, -0.6]]]) for (const seat of y ? [side, -side] : [1]) for (const dz of [0, 0.06]) {
+          const to = new T.Vector3(x + 0.15, seat * Math.abs(y), z + dz), a = to.clone().add(new T.Vector3(...from)); __plane.localToWorld(to); __plane.localToWorld(a); ray.set(a, to.sub(a).normalize()); if (!ray.intersectObjects(list, false).length) open.push(name);
+        } return [...new Set(open)];
+      };
+      document.querySelector('[data-cam=orbit]').click(); await wait(600); const out = through(), pane = []; __plane.traverse((o) => { if (o.material?.userData?.pane) pane.push(o); }); const shown = pane.every((o) => o.visible);
+      document.querySelector('[data-cam=cockpit]').click(); await wait(600); return { out, shown, clear: pane.every((o) => !o.visible), panes: pane.length };
+    });
+    say(!r.out.length && r.shown && r.clear && !errors.length, `${name}: from outside no window is an open hole${r.out.length ? `, but one looks through from ${r.out.join(', ')}` : ''}${r.panes ? ', and from the seat that glass is gone' : ''}${errors.length ? `, error ${errors[0]}` : ''}`); await c.close();
+  };
+
   const lever = async (touch) => {
     const { p, errors, c } = await fly('trainer4', true, touch ? { hasTouch: true, isMobile: true, viewport: { width: 1180, height: 820 } } : {}), how = touch ? 'a finger' : 'the mouse', line = await c.newCDPSession(p);
     const state = () => p.evaluate(() => { const v = __cabin.handle(new __THREE.Vector3()).project(__camera), r = document.getElementById('view').getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, power: __input.throttle, turn: __cabin.levers.throttle.rotation.x, look: __sim.look.slice(), on: document.elementFromPoint(r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height)?.id }; });
@@ -62,7 +79,7 @@ const READY = ['c172p', 'c101', 'f16', 'a320', 'p51d', 'spitfire', 'cub', 'dr400
   };
 
   try {
-    const jobs = [...OWN.map((n) => () => label(n, true)), ...READY.map((n) => () => label(n)), () => lever(false), () => lever(true)], some = process.argv[2]; const todo = some ? jobs.filter((_, i) => `${[...OWN, ...READY, 'mouse', 'finger'][i]}`.match(some)) : jobs;
+    const jobs = [...OWN.map((n) => () => label(n, true)), ...READY.map((n) => () => label(n)), () => lever(false), () => lever(true), ...READY.filter((n) => n !== 'navion').map((n) => () => closed(n))], some = process.argv[2]; const todo = some ? jobs.filter((_, i) => `${[...OWN, ...READY, 'mouse', 'finger', ...READY.filter((n) => n !== 'navion').map((n) => `closed ${n}`)][i]}`.match(some)) : jobs;
     await Promise.all([0, 1, 2].map(async () => { while (todo.length) await todo.shift()(); }));
   } finally { await close(); }
   console.log(failed ? `${failed} failed` : 'All passed'); process.exitCode = failed ? 1 : 0;

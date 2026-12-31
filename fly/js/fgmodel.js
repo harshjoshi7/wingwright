@@ -1,7 +1,7 @@
 // Ready aircraft drawn from FlightGear models (GPL, each in its own folder under aircraft/), converted by tools/flightgear.py.
 // What moves in them (surfaces, wheels, needles, drums) is a node with its rule: which of the simulator's values it follows,
 // by which table, about which axis. Everything here is in the model's axes: x aft, y up, z to port, in metres.
-import { propBlur } from "../../js/propblur.js?v=20261231a";
+import { propBlur } from "../../js/propblur.js?v=20261231b";
 import * as THREE from "three";
 import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 import { displays } from "./screens.js";
@@ -78,13 +78,25 @@ function blur([x, y, z, R, blades, tips], root) {
   return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = Math.min(1, (rpm - 350) / 350); m.material.color.setScalar(0.12 + 0.88 * AIR.uDay.value); m.rotateZ(dt * (0.9 + rpm / 2500)); };
 }
 
+/** Windscreen of a file that has holes there: without it one looks through the empty nose at the country behind. Dark glass, slightly domed so that the sky in it changes from edge to edge, for the look from outside only. list: corners of the openings on one side. */
+function panes(list) {
+  const at = [], out = [], n = new THREE.Vector3(), e = new THREE.Vector3();
+  for (const one of list) for (const side of [1, -1]) {
+    const p = one.map(([x, y, z]) => new THREE.Vector3(x, y, side * z)), mid = p.reduce((s, v) => s.add(v), new THREE.Vector3()).divideScalar(p.length); n.set(0, 0, 0);
+    p.forEach((v, i) => n.add(e.crossVectors(v, p[(i + 1) % p.length]))); n.normalize(); if (n.dot(e.set(-1, 1, side)) < 0) { n.negate(); p.reverse(); }
+    p.forEach((v, i) => { for (const q of [mid, v, p[(i + 1) % p.length]]) { at.push(...q); out.push(...e.copy(q).sub(mid).multiplyScalar(0.45).add(n).normalize()); } });
+  }
+  const g = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(at, 3)).setAttribute("normal", new THREE.Float32BufferAttribute(out, 3));
+  const m = new THREE.MeshStandardMaterial({ name: "pane", color: 0x0a0d11, roughness: 0.16 }); m.userData.pane = true; return new THREE.Mesh(g, m);
+}
+
 /** The aircraft from outside. look (tools/ready.js): where the centre of gravity, the pilot's eye and the wing break are in the file, propeller speeds. */
 export async function buildModel(s) {
-  const L = s.look, [cx, cy] = L.cg, dir = `aircraft/${s.model}/`, file = await load(`${dir}${s.model}.glb`), move = rig(file.scene), lim = s.limits;
+  const L = s.look, [cx, cy] = L.cg, dir = `aircraft/${s.model}/`, file = await load(`${dir}${s.model}.glb`), move = rig(file.scene), lim = s.limits, screen = L.panes && panes(L.panes); if (screen) file.scene.add(screen);
   const { root, cutWing } = shell(file.scene, [cx, 0, cy], [L.cut[0], cx - L.cut[1]], { eye: [cx - L.eye[0], -L.eye[2], cy - L.eye[1]], tilt: [-L.eye[3] * D2R, 0], tail: L.cut[1] + 1.5 - cx, back: L.back });
   const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
   const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
-  root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
+  root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); if (screen) screen.visible = !v; for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
   const stroke = OUTSIDE[s.model].stroke, GIVE = 0.06;             // the wheels of these files hang free by what the struts give at rest (tools/ready.js): only more than that presses them in
   root.userData.drive = ({ c, dt, gearUp, side, motor = 0, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
     const wheels = contacts.filter(k => k.name !== "nose"); now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);

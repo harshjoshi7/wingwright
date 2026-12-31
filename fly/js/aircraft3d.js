@@ -1,7 +1,7 @@
 // Low-poly Navion built in body axes (x forward, y right, z down, origin at the CG), so the
 // physics attitude matrix can be applied directly. Dimensions approximate the real aircraft:
 // span 10.18 m, length 8.4 m, tailplane span 4.0 m.
-import { propBlur } from "../../js/propblur.js?v=20261231a";
+import { propBlur } from "../../js/propblur.js?v=20261231b";
 import { AIR } from "./sky.js";
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";

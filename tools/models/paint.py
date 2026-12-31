@@ -10,6 +10,13 @@ def erase(im, *boxes):
         a[y0:y1, x0:x1] = (a[y0:y1, x0 - 3:x0].mean(1, keepdims=True) * (1 - t) + a[y0:y1, x1:x1 + 3].mean(1, keepdims=True) * t).astype(np.uint8)
     return Image.fromarray(a)
 
+def a320_nose(im):
+    """The nose cone in one colour: no dark ring round the tip, no black lines on its right side."""
+    a = np.array(im.convert("RGB")); h, w = a.shape[:2]; V = a.max(2)
+    for x0, y0, x1, y1 in ((8, 215, 29, 305), (8, 570, 29, 665), (28, 320, 127, 412)):
+        b = tuple(slice(int(p * n / 2048), int(q * n / 2048)) for p, q, n in ((y0, y1, h), (x0, x1, w))); a[b][V[b] < 230] = (232, 234, 236)
+    return Image.fromarray(a)
+
 def a320(im):
     """The factory primer (olive, tan, blue) becomes white and light grey, the fin two blues. Panel lines and dirt stay."""
     im = im.convert("RGB"); a = np.asarray(im); h, w = a.shape[:2]; q = im.resize((w // 8, h // 8), Image.BOX).filter(ImageFilter.MedianFilter(9)).resize((w, h), Image.BILINEAR); base = np.asarray(q).max(2)
@@ -21,7 +28,7 @@ def a320(im):
     put(primer & body, (240, 241, 243)); put(primer & ~body & ~fin, (205, 208, 212)); put(blue & body, (214, 217, 221)); black = V < 40
     out[black & body & (x > 0.32) & (x < 0.6) & (y > 0.11) & (y < 0.315)] = (214, 217, 221); out[black & body & (x < 0.032) & (y > 0.1) & (y < 0.33)] = (232, 234, 236)
     out[primer & fin] = (38, 108, 190); out[black & fin] = (16, 48, 104)
-    k = 1600 * 0.45 / 720 / 1600; return erase(Image.fromarray(out), (1036 / 1600, 176 * 0.45 / 720, 1114 / 1600, 198 * 0.45 / 720), (1036 / 1600, 493 * 0.45 / 720, 1114 / 1600, 515 * 0.45 / 720))
+    k = 1600 * 0.45 / 720 / 1600; return erase(a320_nose(Image.fromarray(out)), (1036 / 1600, 176 * 0.45 / 720, 1114 / 1600, 198 * 0.45 / 720), (1036 / 1600, 493 * 0.45 / 720, 1114 / 1600, 515 * 0.45 / 720))
 
 c = lambda *b: [tuple(v / 640 for v in q) for q in b]
 PAINT = {

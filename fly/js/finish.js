@@ -65,7 +65,10 @@ const coating = `
   #ifdef SHADE
     sunUp *= lightAt(vWorld + wn * .06, .045);
   #endif
-  #ifdef WW_GLASS
+  #ifdef WW_PANE
+    // Glass with a dark flight deck behind it: mostly dark, the sky in it, more of it at a flat angle.
+    outgoingLight = mix(outgoingLight, mix(vec3(dot(sky, vec3(.25,.65,.1))), sky, .4), .17 + .6 * grazing) + wwLight * sunUp * (2. * pow(sunSpot, 310.) + .12 * pow(sunSpot, 25.));
+  #elif defined(WW_GLASS)
     // Use the existing partially transparent canopy. Visibility through the
     // windscreen takes precedence over the outside specular highlight.
     float exterior = 1. - wwInside;
@@ -158,7 +161,7 @@ function coat(m, role, sheet = false) {
   if (role === "paint") m.roughness = THREE.MathUtils.clamp(m.roughness * .59, .27, .54);
   if (role === "glass") m.roughness = .16;
   const cockpit = role === "panel" || role === "lens";
-  const art = !!m.userData.paint, mode = (sheet ? "#define WW_SHEET\n" : "") + (art ? "#define WW_ART\n" : "") + (role === "glass" ? "#define WW_GLASS\n" : role === "lens" ? "#define WW_LENS\n" : "");
+  const art = !!m.userData.paint, mode = (sheet ? "#define WW_SHEET\n" : "") + (art ? "#define WW_ART\n" : "") + (role === "glass" ? "#define WW_GLASS\n" : role === "pane" ? "#define WW_PANE\n" : role === "lens" ? "#define WW_LENS\n" : "");
   m.onBeforeCompile = function(sh, renderer) {
     before.call(this, sh, renderer);
     Object.assign(sh.uniforms, common);
@@ -178,6 +181,7 @@ export function finishAircraft(plane, id, span) {
     if (!o.isMesh) return;
     for (const m of [o.material].flat()) {
       if (!m?.isMeshStandardMaterial) continue;
+      if (m.userData.pane) { coat(m, "pane"); continue; }
       if (m.transparent) {
         if (!m.map && m.opacity > .06 && m.opacity < .71) coat(m, "glass");
         continue;
