@@ -65,7 +65,7 @@ class Part {
 /** A flat picture in the cabin. lit: it shines by itself, like a display. */
 function picture(parent, w, h, px, py, x, y, z, lit = true, rx = 0) {
   const c = document.createElement("canvas"); c.width = Math.round(px); c.height = Math.round(py); const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-  const mat = lit ? new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false }) : new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 });
+  const mat = lit ? new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }) : new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return { c, map, m, g: c.getContext("2d") };
 }
 
@@ -134,8 +134,8 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   const YOKE = [-0.515, -0.455], wheels = seats.map(x => {
     pan.put(new THREE.TorusGeometry(0.026, 0.008, 10, 32), M.rubber, x, YOKE[0] - TOP + 0.02, 0.002); const y = new THREE.Group(); y.position.set(x, YOKE[0], YOKE[1]); root.add(y); const c = new Part(y); c.put(rod(0.0165, 0.34, 28), M.metal, 0, 0, -0.18, PI / 2); c.put(rod(0.021, 0.045, 28), M.black, 0, 0, -0.026, PI / 2); c.done();
     const r = new Part(y); for (const q of [-1, 1]) {
-      r.put(pipe([[0, -0.012, 0], [q * 0.05, -0.02, 0], [q * 0.098, -0.014, 0.003], [q * 0.124, 0.012, 0.007], [q * 0.13, 0.045, 0.01]], 0.0125, 30, 14), M.black); r.put(pipe([[q * 0.1255, 0.018, 0.0075], [q * 0.131, 0.05, 0.011], [q * 0.127, 0.082, 0.013], [q * 0.117, 0.108, 0.012]], 0.0162, 24, 16), M.leather);
-      r.put(new THREE.SphereGeometry(0.0163, 18, 12), M.black, q * 0.117, 0.108, 0.012); r.put(pipe([[q * 0.1255, 0.034, 0.0238], [q * 0.1285, 0.06, 0.0284], [q * 0.122, 0.095, 0.0288]], 0.0011, 16, 6), M.piping);
+      r.put(pipe([[0, -0.012, 0], [q * 0.05, -0.02, 0], [q * 0.098, -0.014, 0.003], [q * 0.124, 0.012, 0.007], [q * 0.13, 0.045, 0.01]], 0.0125, 30, 14), M.black); r.put(pipe([[q * 0.1255, 0.018, 0.0075], [q * 0.131, 0.05, 0.011], [q * 0.127, 0.082, 0.013], [q * 0.117, 0.108, 0.012]], 0.0162, 24, 28), M.leather);
+      r.put(new THREE.SphereGeometry(0.0178, 36, 24), M.black, q * 0.117, 0.108, 0.012); r.put(pipe([[q * 0.1255, 0.034, 0.0238], [q * 0.1285, 0.06, 0.0284], [q * 0.122, 0.095, 0.0288]], 0.0011, 16, 6), M.piping);
     }
     r.put(soft(0.108, 0.064, 0.036, 0.016, 3), M.black, 0, -0.012, 0.002); r.put(soft(0.074, 0.03, 0.004, 0.002, 1), M.dark, 0, -0.012, 0.0205); r.put(rod(0.0065, 0.008, 18), M.red, -0.1125, 0.119, 0.0215, 0.9); r.put(soft(0.008, 0.015, 0.006, 0.002, 1), M.grey, 0.1135, 0.114, 0.0255, -0.25);
     const badge = picture(r.group, 0.07, 0.026, 280, 104, 0, -0.012, 0.0228, false); badge.g.font = font(44, 700); badge.g.fillStyle = "#eef1ee"; badge.g.textAlign = "center"; badge.g.textBaseline = "middle"; badge.g.fillText("Wingwright", 140, 54, 262); r.done(); return { y, r: r.group };
@@ -155,14 +155,15 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   };
   const write = (t, x, z, px = 27, color = "#eef2f4", align = "center") => { q.font = font(px, 700); q.fillStyle = color; q.textAlign = align; q.textBaseline = "middle"; q.fillText(t, QX(x), QY(z)); };
   const TX = retract ? -0.026 : -0.018, stem = (p, l, r = 0.0042) => p.put(soft(0.009, l, 0.0055, 0.002, 1), M.metal, 0, l / 2 + 0.02, 0);
-  lever("throttle", TX, p => { stem(p, 0.142); p.put(soft(0.046, 0.034, 0.036, 0.0135, 3), M.grey, 0, 0.18, 0); p.put(soft(0.047, 0.006, 0.037, 0.003, 1), M.black, 0, 0.168, 0); p.put(rod(0.006, 0.004, 18), M.red, -0.0235, 0.184, 0, 0, 0, PI / 2); });
-  if (retract) lever("prop", 0.0135, p => { stem(p, 0.135); p.put(knob(0.0135, 0.011, 7), M.blue, 0, 0.168, -0.006); });
-  lever("mixture", retract ? 0.0435 : 0.0285, p => { stem(p, 0.13); p.put(knob(0.0125, 0.012, 12), M.red, 0, 0.162, -0.006); });
+  lever("throttle", TX, p => { stem(p, 0.124); p.put(soft(0.046, 0.032, 0.036, 0.0135, 3), M.grey, 0, 0.161, 0); p.put(soft(0.047, 0.006, 0.037, 0.003, 1), M.black, 0, 0.15, 0); p.put(rod(0.006, 0.004, 18), M.red, -0.0235, 0.165, 0, 0, 0, PI / 2); });
+  if (retract) lever("prop", 0.0135, p => { stem(p, 0.121); p.put(knob(0.0135, 0.011, 7), M.blue, 0, 0.154, -0.006); });
+  lever("mixture", retract ? 0.0435 : 0.0285, p => { stem(p, 0.117); p.put(knob(0.0125, 0.012, 12), M.red, 0, 0.149, -0.006); });
   if (flaps) lever("flap", 0.0745, p => { stem(p, 0.085); p.put(soft(0.02, 0.013, 0.034, 0.005, 2), M.white, 0, 0.112, 0.002, 0.2); }, 0.06);
-  const z0 = axle[1] - 0.1, z1 = axle[1] + 0.1; write("THROTTLE", TX, z0, retract ? 23 : 27); write("IDLE", TX, z1, 23); for (let i = 0; i <= 10; i++) { const z = axle[1] + 0.066 - 0.132 * i / 10; q.fillStyle = "#cfd6da"; q.fillRect(QX(TX - (i % 5 ? 0.0125 : 0.0165)), QY(z) - 1.5, (i % 5 ? 0.0045 : 0.0085) * 3400, 3); }
-  if (retract) { write("PROP", 0.0135, z0, 23); write("LOW", 0.0135, z1, 21); } write("MIX", retract ? 0.0435 : 0.0285, z0, 23); write("OFF", retract ? 0.0435 : 0.0285, z1, 21, "#ff6a5a"); if (flaps) { write("FLAPS", 0.0745, z0, 23); [["UP", -0.05], ["T/O", 0], ["LDG", 0.05]].forEach(([t, z]) => write(t, 0.0575, axle[1] + z, 18, "#eef2f4", "center")); }
+  const z1 = axle[1] + 0.1;      // the names stand towards the pilot, where no lever covers them
+  write("THROTTLE", TX - 0.004, z1, retract ? 21 : 25); for (let i = 0; i <= 10; i++) { const z = axle[1] + 0.066 - 0.132 * i / 10; q.fillStyle = "#cfd6da"; q.fillRect(QX(TX - (i % 5 ? 0.0125 : 0.0165)), QY(z) - 1.5, (i % 5 ? 0.0045 : 0.0085) * 3400, 3); }
+  if (retract) { write("PROP", 0.0135, z1, 21); } write("MIX", retract ? 0.0435 : 0.0285, z1, 23); if (flaps) { write("FLAPS", 0.0725, z1, 23); [["UP", -0.05], ["T/O", 0], ["LDG", 0.05]].forEach(([t, z]) => write(t, 0.0575, axle[1] + z, 18, "#eef2f4", "center")); }
   // trim wheel
-  q.fillStyle = "#050607"; q.beginPath(); q.roundRect(QX(-0.0815), QY(axle[1] - 0.078), 0.021 * 3400, QY(axle[1] + 0.078) - QY(axle[1] - 0.078), 12); q.fill(); write("TRIM", -0.071, z0, 23); write("NOSE UP", -0.067, z1, 17);
+  q.fillStyle = "#050607"; q.beginPath(); q.roundRect(QX(-0.0815), QY(axle[1] - 0.078), 0.021 * 3400, QY(axle[1] + 0.078) - QY(axle[1] - 0.078), 12); q.fill(); write("TRIM", -0.071, z1, 23);
   const trim = new Part(ped.group, -0.071, topAt(axle[1]) - 0.052, axle[1]); trim.put(rod(0.09, 0.0135, 64), M.black, 0, 0, 0, 0, 0, PI / 2); for (let i = 0; i < 40; i++) { const a = 2 * PI * i / 40; trim.put(soft(0.0142, 0.004, 0.005, 0.0015, 1), i % 10 ? M.rubber : M.white, 0, Math.cos(a) * 0.0895, Math.sin(a) * 0.0895, a); } trim.done();
   // below the slope: parking brake and fuel selector
   ped.put(soft(0.05, 0.013, 0.022, 0.005, 2), M.red, -0.04, -0.625, -0.292); ped.put(rod(0.03, 0.006, 32), M.bezel, 0.035, -0.66, -0.306, PI / 2); ped.put(soft(0.013, 0.05, 0.016, 0.005, 2), M.red, 0.035, -0.66, -0.295, 0, 0, 0.35); ped.done();
@@ -182,7 +183,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   seats.forEach(x => seat(x, 0.24)); fix.put(soft(2 * W - 0.1, 0.16, 0.4, 0.06, 4), M.leather, cx, -0.72, 0.84); fix.put(soft(2 * W - 0.1, 0.5, 0.12, 0.05, 4), M.leather, cx, -0.42, 1.02, 0.12); fix.put(new THREE.BoxGeometry(2 * W + 0.06, 0.85, 0.02), M.trim, cx, -0.65, 1.12);
 
   // ---------------------------------------------------------------- frames of the windows
-  const arc = Array.from({ length: 21 }, (_, i) => { const a = PI * i / 20; return [cx - W * Math.cos(a), -0.214 + 0.03 * Math.sin(a), -0.4 - 0.64 * Math.sin(a)]; }); fix.put(pipe(arc, 0.013, 60, 10), M.rubber);
+  const arc = Array.from({ length: 21 }, (_, i) => { const q = high ? 0.055 : 0, a = q + (PI - 2 * q) * i / 20; return [cx - W * Math.cos(a), -0.214 + 0.03 * Math.sin(a), -0.4 - 0.64 * Math.sin(a)]; }); fix.put(pipe(arc, 0.013, 60, 10), M.rubber);
   if (high) {      // windscreen posts, door posts and a lined roof under the wing
     const roof = (x, z) => { const u = (x - cx) / W; return 0.262 - 0.055 * u * u * u * u - 0.02 * Math.max(0, (-0.1 - z) / 0.2); }, H = W - 0.03;
     for (const k of [-1, 1]) {
@@ -211,7 +212,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   return {
     group: root, levers, swing,
     /** Where the throttle's handle is, for the pointer (main.js): its middle in the world, and its size. */
-    handle(out) { return levers.throttle.localToWorld(out.set(0, 0.18, 0)); },
+    handle(out) { return levers.throttle.localToWorld(out.set(0, 0.161, 0)); },
     /** hud: draws the standby dials; s: the state as the dials get it; more: running, turning, fixed, fuel, low, lights, electric; paint: the moving map; now [ms] */
     update(hud, s, more, paint, now) {
       wheels.forEach(({ y, r }) => { r.rotation.z = -s.stick[0] * 1.15; y.position.z = YOKE[1] + 0.045 * s.stick[1]; }); pedals.forEach(({ p, k }) => { p.position.z = WALL + 0.12 - 0.035 * k * (s.pedal || 0); });
