@@ -15,7 +15,7 @@ function picture(blades, tips) {
     const a = ((Math.atan2(v, u) / (2 * Math.PI) * blades) % 1 + 1) % 1, k = 4 * (j * N + i);      // 0 at a blade, rising the way it has come from
     const smear = Math.exp(-a * 3.4) * soft(0, 0.05, a) + Math.exp(-(1 - a) * 30), glint = Math.exp(-(((a - 0.1) / 0.075) ** 2)) * soft(0.15, 0.4, r) * soft(1, 0.8, r), tip = tips ? soft(0.9, 0.925, r) : 0;
     const dark = [40, 43, 48], pale = [196, 202, 208], ring = [236, 186, 52]; for (let q = 0; q < 3; q++) d.data[k + q] = (dark[q] + (pale[q] - dark[q]) * 0.75 * glint) * (1 - tip) + ring[q] * tip;
-    const chord = 0.62 + 0.38 * soft(1, 0.25, r); d.data[k + 3] = 255 * soft(1, 0.965, r) * soft(0.08, 0.16, r) * Math.min(0.9, chord * (0.13 + 0.62 * smear) * (1 - 0.25 * tip));
+    const chord = 0.86 + 0.14 * soft(1, 0.25, r); d.data[k + 3] = 255 * soft(1, 0.965, r) * soft(0.08, 0.16, r) * Math.min(0.9, chord * (0.14 + 0.72 * smear) * (1 - 0.25 * tip));
   }
   g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; pictures.set(key, t); return t;
 }

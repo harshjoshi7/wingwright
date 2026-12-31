@@ -88,6 +88,16 @@ const blob = rgb => { const c = document.createElement("canvas"); c.width = c.he
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
 const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
+/** Where the lamps sit: the outermost point of each drawn wing, which moves with it as it bends, and the rearmost point of the aircraft. */
+let lampsAt = null;
+function lampSpots() {
+  if (lampsAt) return lampsAt; plane.updateMatrixWorld(true); const back = plane.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), best = new Map([-1, 1, 0].map(k => [k, { d: -1e9 }]));
+  plane.traverse(o => {
+    const p = o.isMesh && !o.userData.blur && o.geometry.attributes.position; if (!p) return; m.multiplyMatrices(back, o.matrixWorld);
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); for (const [k, b] of best) { const d = k ? k * v.y + 0.01 * v.x : -v.x - 0.2 * Math.abs(v.y); if (d > b.d) Object.assign(b, { d, o, p, i }); } }
+  });
+  return lampsAt = new Map([...best].map(([k, { o, p, i }]) => [k, to => { o.updateWorldMatrix(true, false); return to.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).add(v.set(-0.06 * !k, 0.06 * k, 0).applyQuaternion(plane.quaternion)); }]      // just clear of the skin));
+}
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
 const hud = new Hud($("hud"), $("dials")), sound = new Sound(design?.kind, matchMedia("(pointer: coarse)").matches);
@@ -758,7 +768,7 @@ function frame(now) {
   desk?.scene();
   sky.follow(plane.position);
   updateFinish(plane, inside, S.land, sh);
-  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(side ? 0 : -(plane.userData.parts.tail ?? 5), side * AC.b / 2, side ? -0.4 : -0.6).applyMatrix4(_m.makeRotationFromQuaternion(plane.quaternion)).add(plane.position); });
+  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && !(side && side === S.env.lost) && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(0, 0, 0); lampSpots().get(side)(l.position); });
   S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) { if (!desk?.open) menuCamera(dtReal); } else updateCamera(dtReal);

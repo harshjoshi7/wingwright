@@ -351,9 +351,11 @@ export function buildAircraft(a, res, opts) {
   // fin (swept leading edge) with dorsal fillet
   const vLoop = nacaLoop('00' + String(Math.round(a.vTc * 100)).padStart(2, '0'), 20), vCut = cutAt(vLoop, 1 - size.rudChord), vst = [], sweep = Math.tan(35 * D2R);
   const finAt = (e) => ({ s: e * a.vHeight, chord: Lo.cv * (1 - 0.45 * e), zLE: Lo.finTE - Lo.cv + e * a.vHeight * sweep, h: Lo.finBase });
+  // the back of the body falls away under the fin: fin and rudder go down into it, so that no gap stays open
+  const deep = -Math.max(0, Lo.finBase - S.topZ(Math.min(Lo.finTE, 0.99 * S.L)) + 0.02) / a.vHeight; vst.push(Object.assign(finAt(deep), { e: 0 }));
   for (let k = 0; k <= 10; k++) vst.push(Object.assign(finAt(k / 10), { e: k / 10 }));
   add(new THREE.Mesh(liftingSurface(vCut.box, vst, true), finMat));
-  mover('rud', finAt, 0, 1, vCut, { vertical: true, skin: finMat });
+  mover('rud', finAt, deep, 1, vCut, { vertical: true, skin: finMat });
   const finLE = Lo.finTE - Lo.cv, zD = finLE - 1.3 * sz;
   const dorsal = new THREE.Shape();
   dorsal.moveTo(zD, S.topZ(zD) - 0.03);

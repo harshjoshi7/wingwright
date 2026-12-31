@@ -75,7 +75,7 @@ export function createWing(ctx) {
     const q4 = M.quads.length, ends = M.nb, count = 2 * (q4 + ends * (2 + open().length)) * 6 + (M.per - 1) * 6, geo = (k) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(k * 3), 3)); g.setAttribute('base', new THREE.BufferAttribute(new Float32Array(k * 3), 3)); g.setAttribute('val', new THREE.BufferAttribute(new Float32Array(k * 4), 4)); g.setAttribute('spot', new THREE.BufferAttribute(new Float32Array(k * 2), 2)); return g; };
     mat = mat || Ink.material(null, true); mesh = new THREE.Mesh(geo(count), mat); mesh.frustumCulled = false;
     const e = 2 * q4 * 8 * 3; const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(e), 3)); mesh.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1f2a1b, transparent: true, opacity: 0.26 })); mesh.lines.frustumCulled = false;
-    ribs = new THREE.Mesh(geo(2 * M.quads.filter((q) => q.kind === 'rib').length * 48), mat); ribs.frustumCulled = false; const nb = 2 * (M.rods.length + 1) * 24; bars = new THREE.Mesh(geo(nb), mat); bars.frustumCulled = false;
+    ribs = new THREE.Mesh(geo(2 * M.quads.filter((q) => q.kind === 'rib').length * 48), mat); ribs.frustumCulled = false; const nb = 2 * (M.rods.length + 1) * 24; bars = new THREE.Mesh(geo(nb), mat); bars.frustumCulled = false; [mesh, ribs, bars].forEach((m) => { m.castShadow = true; });      // the wing and its broken part lie on the floor with a shadow
     grp.add(mesh, mesh.lines, ribs, bars); craft.grp.add(grp);
   }
   /** Strips of the section behind a single spar: covered for the air only, not part of the model. */
