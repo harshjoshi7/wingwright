@@ -55,7 +55,7 @@ body:not(.flying) #out::after { content: ""; position: absolute; inset: 38% 0 0;
 #menu > * { opacity: 1; } body.flying #menu { display: none; } body:not(.flying) #board, body:not(.flying) #hud { display: none; }
 
 /* the view turns wherever a drag begins (js/turn.js) */
-#view canvas, #menu { cursor: grab; } #menu { touch-action: pan-y; } #menu #line { touch-action: pan-x pan-y; } #menu .bar nav { touch-action: pan-x; } #view canvas { touch-action: none; } body.turning, body.turning * { cursor: grabbing !important; }
+#view canvas, #menu { cursor: grab; } body.grip, body.grip #view canvas { cursor: ns-resize; } #menu { touch-action: pan-y; } #menu #line { touch-action: pan-x pan-y; } #menu .bar nav { touch-action: pan-x; } #view canvas { touch-action: none; } body.turning, body.turning * { cursor: grabbing !important; }
 /* the menu behind Esc, over the flight */
 #pause { position: fixed; z-index: 5; inset: 0; display: flex; align-items: center; padding: 14px clamp(12px, 5vw, 76px); pointer-events: none; background: linear-gradient(90deg, #141c11a8, #141c1138 62%, transparent); }
 #pause > div { pointer-events: auto; width: min(350px, 100%); max-height: 100%; overflow-y: auto; scrollbar-width: thin; display: grid; gap: 7px; padding: 22px 24px 24px; background: linear-gradient(#f4f5ef, #e6e9df); clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%, 0 18px); }

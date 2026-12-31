@@ -70,7 +70,7 @@ export function buildNavion() {
   const cloth = new THREE.MeshStandardMaterial({ color: 0x6b3b22, roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: 0xc99a78, roughness: 0.8 }), shirt = new THREE.MeshStandardMaterial({ color: 0x31465e, roughness: 0.9 });
   for (const [x, y] of [[0.32, -0.27], [0.32, 0.27], [-0.62, -0.24], [-0.62, 0.24]]) { const seat = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.5), cloth); seat.position.set(x, y, -0.55); seat.rotation.y = 0.15; canopy.add(seat); }
   for (const y of [-0.27]) { const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 20, 14), skin), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.24, 4, 14), shirt); head.position.set(0.52, y, -0.88); body.rotation.x = Math.PI / 2; body.position.set(0.5, y, -0.56); canopy.add(head, body); }
-  parts.eye = [0.55, -0.2, -0.93]; parts.cabin = [0.2, 0.6];
+  parts.eye = [0.55, -0.25, -0.93]; parts.cabin = [0.25, 0.6];
   // cowling and spinner
   const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.45, 20), RED); spinner.rotation.z = -Math.PI / 2; spinner.position.x = 3.95; root.add(spinner);
   const prop = new THREE.Group(); prop.position.x = 3.8;
@@ -190,7 +190,7 @@ export function buildDesign(s) {
   const glare = mesh(new THREE.BoxGeometry(0.3, 0.8 * g.w, 0.02), new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.9, emissive: 0x101215 }));
   glare.position.set(at(0.17), 0, -0.44 * g.w);
   parts.dash = glare;
-  parts.eye = [at(0.3), -0.18 * g.w, -0.8 * g.w]; parts.cabin = [0.18 * g.w, Math.max(0.48, 0.52 * g.w)];
+  parts.eye = [at(0.3), -0.22 * g.w, -0.8 * g.w]; parts.cabin = [0.22 * g.w, Math.max(0.48, 0.52 * g.w)];
   root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   root.userData.parts = parts;
   return root;

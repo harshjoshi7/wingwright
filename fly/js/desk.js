@@ -288,6 +288,7 @@ export function installDesk(ctx) {
     clearCamera(m){shot="";if(!menu.on)selected=m;},
     land:(l,total)=>ops.land(l,total), crash:()=>ops.end(false,"Aircraft lost"),
     restore(){if(mode==="full")return false;changeMode("full");return true;},
-    get open(){return desk.open;}
+    get open(){return desk.open;},
+    get lights(){return lit();}
   };
 }

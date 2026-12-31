@@ -114,7 +114,7 @@ export function modelCabin(plane) {
   };
   setTimeout(fetchKit, 3000);
   return {
-    group,
+    group, get ready() { return !!kit; },
     show(v) { if (v) fetchKit(); inside(v && !!kit); group.visible = v || !look.closed; if (kit && v !== seen) { seen = v; kit.view(v); } },
     update(hud, s) { fetchKit(); if (!kit) return; const r = readings(s, now, look); kit.set(r, 1 / 30); glass(r); },
   };

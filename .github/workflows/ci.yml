@@ -80,6 +80,8 @@ jobs:
         run: node tests/browser/desk.js
       - name: Rain in every cockpit
         run: node tests/browser/rain.js
+      - name: The runway flag stays off the panel in every cockpit, and the throttle lever can be pushed
+        run: node tests/browser/cockpit.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45

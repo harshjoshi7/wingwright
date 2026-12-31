@@ -14,6 +14,7 @@ import { HANGAR } from "./ready.js";
 import { CHALLENGES, MEDALS, medal, landingScore } from "./challenges.js";
 import { buildNavion, buildDesign, animateNavion, bendWings } from "./aircraft3d.js";
 import { buildCabin } from "./cockpit.js";
+import { Windows } from "./windows.js";
 import { Hud } from "./hud.js";
 import { Sound } from "./sound.js";
 import { PilotInput, bindTouchControls, bindKeys } from "./controls.js";
@@ -78,8 +79,11 @@ const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Dra
 if (drawn && gfx) { const art = new Set(); drawn.traverse(o => { if (o.material?.userData?.paint && o.material.map) art.add(o.material.map); }); art.forEach(t => renderer.initTexture(t)); }      // the painted pictures go to the graphics card while loading, not in flight
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
 finishAircraft(plane, drawn ? design?.model : null, AC.b);
-const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
+const model = drawn && drawing[1], cabin = model ? model(plane) : buildCabin(plane.userData.parts.eye, ...plane.userData.parts.cabin, { high: !!design?.geom.high, retract: design ? design.retract : true, flaps: !!design?.ac.flaps, nose: plane.userData.parts.nose, plate: placard() }); if (!model) plane.add(cabin.group); else renderer.localClippingEnabled = true; let cabinTick = false;
 if (!model) finishCabin(cabin.group);
+const windows = new Windows(plane, () => !model || cabin.ready, [plane.userData.parts.prop]);
+/** What the plate on the panel says about the aircraft. */
+function placard() { const kt = v => `${Math.round(v / KT)} KT`; return [design?.name ?? "Navion", ["MAX MASS", `${Math.round(AC.m)} KG`], ["WINGSPAN", `${AC.b.toFixed(1)} M`], ...(design ? [["STALL", kt(design.predict.vsEAS)], ...(VNE < Infinity ? [["NEVER EXCEED", kt(VNE)]] : [])] : [])]; }
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
   r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
 // position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
@@ -130,7 +134,7 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, 
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
 const phone = phoneScreen({ S, input, hud, menu, layout, away: () => S.cam !== "tower" && (Math.hypot(...S.look) > 0.06 || Math.abs(view.near - 1) > 0.05 || Math.hypot(...view.pan) > 0.02), ahead: lookAhead });
-const map = flightMap({ S, hud, menu, phone, camera, flash, again: () => resetOnApproach(), small: quality.small });
+const map = flightMap({ S, hud, menu, phone, camera, windows, flash, again: () => resetOnApproach(), small: quality.small });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
 let task = challenge;                                               // the challenge being flown; free flight ends it
 const wreck = new Wreck(scene, (N, E) => displayGround(N, E) - curvatureDrop(N, E));
@@ -435,10 +439,24 @@ function setCam(m) {
   if (m === "orbit") { const p = planePos(); orbit.target.copy(p); camera.position.copy(p).add(new THREE.Vector3(12, 5, 12)); }
   if (m === "chase") placeCameraBehind();
 }
+// The throttle lever in the cabin can be taken with the mouse or a finger and pushed: it follows the pointer along the way it moves on the screen.
+const grip = {
+  on: null, v: new THREE.Vector3(),
+  /** Where the handle is on the screen with the throttle at f, in pixels; null while it can't be seen. */
+  spot(f) { const l = cabin.levers.throttle, was = l.rotation.x; l.rotation.x = cabin.swing(f); l.updateWorldMatrix(true, false); const v = cabin.handle(this.v); l.rotation.x = was; l.updateWorldMatrix(true, false); v.project(camera); const r = $("view").getBoundingClientRect(); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1 && v.z > -1 ? [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height] : null; },
+  near(e) { if (!cabin.handle || !cabin.group.visible || S.cam !== "cockpit" || menu.on || S.crashed || S.paused || desk?.viewName || e.target.closest?.("a, button, #panel, #map, #help")) return false; const p = this.spot(input.throttle); return !!p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < (e.pointerType === "touch" ? 46 : view.h * 0.04); },
+  take(e) { if (e.button || !this.near(e)) return false; const a = this.spot(0), b = this.spot(1); if (!a || !b) return false; const d = [b[0] - a[0], b[1] - a[1]]; this.on = { id: e.pointerId, x: e.clientX, y: e.clientY, from: input.throttle, d, l: Math.max(900, d[0] ** 2 + d[1] ** 2) }; document.body.classList.add("grip"); return true; },
+};
+addEventListener("pointermove", e => {
+  if (grip.on?.id === e.pointerId) { const g = grip.on; if (e.pointerType !== "touch" && !e.buttons) { grip.on = null; return; } input.throttle = Math.max(0, Math.min(1, g.from + ((e.clientX - g.x) * g.d[0] + (e.clientY - g.y) * g.d[1]) / g.l)); }
+  else if (!grip.on && e.pointerType !== "touch" && !e.buttons && cabin.handle) document.body.classList.toggle("grip", grip.near(e));
+});
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => { if (grip.on?.id === e.pointerId) { grip.on = null; document.body.classList.remove("grip"); } }, true);
+addEventListener("blur", () => { grip.on = null; });
 // Turning the view by dragging, in every situation (turn.js). The aircraft follows the mouse, as in the hangar; in the cockpit the pilot looks where the mouse goes.
 const drag = turning({
-  may: () => document.body.classList.contains("ready-to-fly") && !(S.cam === "orbit" && !menu.on && !wreck.on),                          // the orbit view turns itself (OrbitControls)
-  two: () => S.cam !== "tower" && !menu.on && !wreck.on,
+  may: e => !(document.body.classList.contains("ready-to-fly") && grip.take(e)) && document.body.classList.contains("ready-to-fly") && !(S.cam === "orbit" && !menu.on && !wreck.on),                          // the orbit view turns itself (OrbitControls)
+  two: () => !grip.on && S.cam !== "tower" && !menu.on && !wreck.on,
   both(dx, dy, k) {
     const most = v => Math.max(-0.45, Math.min(0.45, v)); view.pan = [most(view.pan[0] + dx / view.w), most(view.pan[1] + dy / view.h)]; aim();
     if (S.cam !== "orbit") view.near = Math.max(S.cam === "cockpit" ? 0.5 : 0.35, Math.min(S.cam === "cockpit" ? 1.2 : 4, view.near / k));               // the orbit view zooms by itself
@@ -590,7 +608,7 @@ function updateCamera(dt) {
   if (S.cam === "cockpit") {
     camera.position.copy(new THREE.Vector3(...(plane.userData.parts.eye || [1.0, -0.33, -0.82])).applyQuaternion(q).add(p));
     camera.quaternion.copy(q).multiply(camBody)
-      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (plane.userData.parts.tilt?.[inCabin() ? 0 : 1] ?? (inCabin() ? 0.27 : 0.1)), S.look[0], 0, "YXZ")));
+      .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(S.look[1] - (plane.userData.parts.tilt?.[inCabin() ? 0 : 1] ?? (inCabin() ? 0.3 : 0.1)), S.look[0], 0, "YXZ")));
   } else if (S.cam === "chase") {
     const psi = eulerFromQuat(inPicture())[2] + S.look[0];
     const [back, up] = behind(), want = new THREE.Vector3(p.x - Math.sin(psi) * back * Math.cos(S.look[1]), p.y + up + back * Math.sin(-S.look[1]), p.z + Math.cos(psi) * back * Math.cos(S.look[1]));
@@ -788,7 +806,7 @@ function frame(now) {
     warning: S.crashed ? null : strain ? strain : S.env.lost ? null : S.assist.limiting && !S.contacts.length ? "Too slow: add power or lower the nose" : S.gearUp && !S.crashed && kg !== null && -S.x[2] - kg < 150 && vN[2] > 1 ? "The landing gear is still up" : linLimit ? design ? "STALL: push the nose down" : "Angle of attack above 12°: outside the range of the linear model" : null,
   };
   if (phone.on && S.paused || pause.open) shown.message = shown.submessage = null;                                  // a button in the middle says it there
-  desk?.update(shown); map.update(); hud.draw(shown); phone.show(shown);
+  windows.update(inside && !desk?.viewName, dtReal); desk?.update(shown); map.update(); hud.draw(shown); phone.show(shown);
   // Only the stationary tower hears a fly-by. Relative velocity projected
   // on the line of sight is positive as the aeroplane moves away.
   const tower = S.cam === "tower" && !menu.on && !wreck.on;
@@ -796,8 +814,7 @@ function frame(now) {
   const radial = distance > 1 ? ((plane.position.x - camera.position.x) * vN[1] -
     (plane.position.y - camera.position.y) * vN[2] - (plane.position.z - camera.position.z) * vN[0]) / distance : 0;
   sound.update({ distance, radial, throttle: S.power, turning: S.turning, V: a.diag.V, wheels, dt: visualDt, rain, wet: rainfall, stall: !!shown.warning && a.diag.V > 12, inside, silent: menu.on || S.paused || S.crashed });
-  if (cabin.group.visible && (cabinTick = !cabinTick)) cabin.update(hud, shown, [["Runway", S.end === 0 ? S.place.le.id : S.place.he.id], ["Above ground", kg === null ? "--" : `${Math.round(S.clearance(kg) / 0.3048)} ft`],
-    ["Power", S.running ? `${Math.round(input.throttle * 100)} %` : "Engine off"], ["Trim", `${(input.trim / D2R).toFixed(1)}°`], ["Gear", S.gearUp ? "Up" : "Down"], ["Brakes", S.park ? "Parked" : input.brake > 0.05 ? "On" : "Off"], ["Autopilot", S.apOn ? "On" : "Off"]]);
+  if (cabin.group.visible && (!model || (cabinTick = !cabinTick))) { const y = S.systems?.enabled ? S.systems : null; cabin.update(hud, shown, { running: S.running && !S.crashed, turning: S.turning, fixed: !!S.fixedGear, fuel: y ? y.fuel : null, low: !!y && y.fuel < 0.12 * y.capacity, lights: !!desk?.lights, electric: !!y?.electric }, map.paint, now); }
 }
 
 // ------------------------------------------------------------------ start
@@ -880,4 +897,4 @@ function curtain() {
 }
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map; window.__camera = camera; window.__wreck = wreck; window.__menu = menu; window.__crashView = crashView; window.__pause = pause;   // for automated checks
+window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map; window.__camera = camera; window.__wreck = wreck; window.__menu = menu; window.__crashView = crashView; window.__pause = pause; window.__windows = windows; window.__cabin = cabin;   // for automated checks

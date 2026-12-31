@@ -64,7 +64,7 @@ export async function buildCraft(s) {
   const S = Lo.shape, zEye = S.at(2.35);
   parts.hull = [...c.zone.hull, ...c.zone.trim]; parts.canopy = new THREE.Group(); parts.dash = new THREE.Group();
   parts.cowl = new THREE.Mesh(cowling(Lo), c.zone.hull[0].material); parts.cowl.visible = false; body.add(parts.cowl);
-  parts.eye = [a.xCG - zEye, -0.18 * a.fusWidth, Lo.cgY - (S.topZ(zEye) - 0.31)]; parts.cabin = [0.18 * a.fusWidth, Math.max(0.48, 0.52 * a.fusWidth)];
+  parts.eye = [a.xCG - zEye, -0.22 * a.fusWidth, Lo.cgY - (S.topZ(zEye) - 0.31)]; parts.nose = zEye - S.at(1.4); parts.cabin = [0.22 * a.fusWidth, Math.max(0.48, 0.52 * a.fusWidth)];
 
   // in the hangar the paint reflects the hall, here the sky; bare metal needs it most
   const paints = new Set(); body.traverse(o => { if (o.material?.isMeshStandardMaterial) paints.add(o.material); });

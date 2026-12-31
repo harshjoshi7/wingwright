@@ -36,7 +36,7 @@ export function jetCabin(plane) {
   };
   setTimeout(fetchKit, 3000);
   return {
-    group,
+    group, get ready() { return !!kit; },
     show(inside) { group.visible = inside; if (front) front.visible = !(inside && kit); },
     update(hud, s) {
       fetchKit();

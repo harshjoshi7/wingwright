@@ -22,7 +22,7 @@ const LARGE = `<header><div><h2></h2><p></p></div><button type="button" id="mapC
 
 /** S: the flight. flash: message to the pilot. again: starts on the 3 mile final. small: a device with little memory. */
 import { trafficAt } from "./systems.js";
-export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) {
+export function flightMap({ S, hud, menu, phone, camera, windows, flash, again, small }) {
   const make = (tag, id, html) => { const e = document.createElement(tag); e.id = id; e.innerHTML = html; document.body.append(e); return e; };
   const mini = make("button", "mini", MINI), big = make("div", "map", LARGE); mini.type = "button"; mini.title = "Open the large map"; big.hidden = true; big.setAttribute("role", "dialog"); big.setAttribute("aria-label", "Map");
   const face = mini.querySelector("canvas"), box = $("mapBox"), sheet = box.querySelector("canvas"), [head, line] = big.querySelectorAll("h2, header p"), foot = big.querySelector("footer p");
@@ -212,11 +212,19 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
 
   // ---------------------------------------------------------------- the flag over the runway, in the view itself
   const v3 = new Vector3(); let disc = null, solid = [];      // disc: where the small map lies on a phone; solid: the controls that lie on the view there, from the top
+  let spot2 = null;                                                                                                    // where the label stood in the last picture, so that it does not jump between two places
+  /** In the pilot's view the flag lies behind the cabin: the label only on glass, the line down to the edge of the panel at most. Returns [left, low, foot] or null. */
+  function onGlass(x, y, w, h, up) {
+    const at = (u, v) => windows.clear(u / hud.ow * 2 - 1, 1 - v / hud.oh * 2, camera), deep = hud.oh * 0.045; let foot = y; while (foot > y - deep && !at(x, foot)) foot -= 3; if (!at(x, foot)) return null;
+    const free = (l, b) => { if (l < 6 || l + w > hud.ow - 6 || b - h < 6) return false; for (let i = 0; i <= 14; i++) for (const q of [b + 5, b - h / 2, b - h - 3]) if (!at(l - 4 + (w + 8) * i / 14, q)) return false; return true; };
+    const tries = []; for (const more of [0, 14, 28, 44, 62]) for (const side of [0.5, 0.25, 0.75, 0.04, 0.96]) tries.push([side, more]); if (spot2) tries.unshift(spot2);
+    for (const t of tries) { const l = x - w * t[0], b = foot - up - t[1]; if (free(l, b)) { spot2 = t; return [l, b, foot]; } } spot2 = null; return null;
+  }
   hud.under = g => {
     if (!to || menu.on || !S.showHud || S.crashed || open) return; const s = S.strip, m = s.point(s.L / 2, 0), near = Math.min(1, (to.away / NM - 1) / 0.4); if (near <= 0) return;
     v3.set(m.E, s.elev(s.L / 2) - curvatureDrop(m.N, m.E) + 4, -m.N).project(camera); if (v3.z > 1 || Math.abs(v3.x) > 1.1 || Math.abs(v3.y) > 1) return;
     const x = (v3.x + 1) / 2 * hud.ow, y = (1 - v3.y) / 2 * hud.oh, up = phone.on ? 34 : 46, t = to.name, d = miles(to.away), px = phone.on ? 12 : 14;
-    g.save(); g.globalAlpha = near; g.textBaseline = "middle"; g.textAlign = "left"; g.font = font(px, true); const a = g.measureText(t).width; g.font = font(px); const b = g.measureText(d).width, w = a + b + px * 2.2, h = px * 1.8, q = hud.said, beside = disc && y - up > disc.top - 6 && y - up - h < disc.bottom + 6, most = beside ? disc.left - 6 : hud.ow - 6, l = Math.max(6, Math.min(most - w, x - w / 2));      // l: the label's left edge, always on the screen and beside the small map
+    g.save(); g.globalAlpha = near; g.textBaseline = "middle"; g.textAlign = "left"; g.font = font(px, true); const a = g.measureText(t).width; g.font = font(px); const b = g.measureText(d).width, full = a + b + px * 2.2, h = px * 1.8, q = hud.said, beside = disc && y - up > disc.top - 6 && y - up - h < disc.bottom + 6, most = beside ? disc.left - 6 : hud.ow - 6, l = Math.max(6, Math.min(most - full, x - full / 2)); let w = full, short = false;      // l: the label's left edge, always on the screen and beside the small map
     if (beside && x > disc.left - 8) { g.restore(); return; }                                                         // behind the small map, which names the runway itself
     let low = y - up, left = l;                                                                                       // low: the label's lower edge
     const hits = b => left + w > b.left - 6 && left < b.right + 6 && low > b.top - 6 && low - h < b.bottom + 6;
@@ -225,14 +233,27 @@ export function flightMap({ S, hud, menu, phone, camera, flash, again, small }) 
       else if (x > b.right + 12 && b.right + 7 + w < most) left = b.right + 7;
       else if (x < b.left - 12 && b.left - 7 - w > 6) left = b.left - 7 - w;
     }
+    let foot = y; if (windows.on) { let p = onGlass(x, y, w, h, up); if (!p) { short = true; p = onGlass(x, y, w = b + px * 1.4, h, up); } if (!p) { g.restore(); return; } [left, low, foot] = p; }      // between two window posts there may be room for the distance only
     if (solid.some(hits) || low !== y - up && disc && hits(disc)) { g.restore(); return; }
     if (q && left + w > q[0] && left < q[2] && low < q[3] + 12 + h && y > q[1]) { g.restore(); return; }                  // never half behind a message
-    g.strokeStyle = "#141c1199"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, y); g.lineTo(x, low); g.stroke(); g.strokeStyle = WAY; g.lineWidth = 2; g.stroke();
+    g.strokeStyle = "#141c1199"; g.lineWidth = 4; g.beginPath(); g.moveTo(x, foot); g.lineTo(x, low); g.stroke(); g.strokeStyle = WAY; g.lineWidth = 2; g.stroke();
     g.fillStyle = "#141c11d0"; g.beginPath(); g.roundRect(left, low - h, w, h, 6); g.fill(); g.fillStyle = WAY; g.fillRect(left + 5, low - 2, w - 10, 2);
-    g.fillStyle = INK; g.font = font(px, true); g.fillText(t, left + px * 0.7, low - h / 2 + 1); g.font = font(px); g.fillText(d, left + px * 1.3 + a, low - h / 2 + 1); g.restore();
+    g.fillStyle = INK; if (!short) { g.font = font(px, true); g.fillText(t, left + px * 0.7, low - h / 2 + 1); } g.font = font(px); g.fillText(d, left + (short ? px * 0.7 : px * 1.3 + a), low - h / 2 + 1); g.restore();
   };
 
+  /** The moving map on a display in the cabin: the way the aircraft points is up. Drawn into the box x, y, w, h. */
+  function paint(g, x, y, w, h) {
+    g.fillStyle = "#0e140c"; g.fillRect(x, y, w, h); if (!to || !land) return; const far = Math.max(range || RANGES[0], RANGES[0]), k = h * 0.62 / far, D2 = 2 * Math.hypot(w / 2, h * 0.68), c = Math.cos(to.psi), s = Math.sin(to.psi), P = (n, e) => { const u = (e - to.E) * k, v = (n - to.N) * k; return [u * c - v * s, -(u * s + v * c)]; };
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x + w / 2, y + h * 0.68); g.save(); g.rotate(-to.psi); g.translate(-D2 / 2, -D2 / 2); g.imageSmoothingQuality = "medium"; ground(g, D2 / 2, D2 / 2, to.N, to.E, k, D2, D2); g.restore(); g.textAlign = "center"; g.textBaseline = "middle";
+    const ring = h * 0.42, cut = d => (d / NM).toFixed(d < 10 * NM ? 1 : 0); g.strokeStyle = "#ffffffa0"; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, ring, 0, TAU); g.stroke();
+    for (let a = 0; a < 360; a += 30) { const t = a * D - to.psi, X = Math.sin(t), Y = -Math.cos(t); stroke(g, [[X * ring, Y * ring], [X * (ring - 12), Y * (ring - 12)]], "#fff", 2.5); say(g, a % 90 ? String(a / 10) : "NESW"[a / 90], X * (ring + 18), Y * (ring + 18), 26, a % 90 ? INK : AMBER, true); }
+    if (track.length > 1) stroke(g, [...track.slice(-260).map(t => P(...t)), [0, 0]], AMBER, 3); if (!to.on) stroke(g, [[0, 0], P(to.aim.N, to.aim.E)], WAY, 4, [14, 9], 2); runway(g, P, k, 26); fixes(g, P); aircraft(g, 0, 0, 0, 30); g.restore();
+    g.save(); g.textBaseline = "middle"; const tag = (t, X, Y, wide, color) => { g.fillStyle = "#0a0f14d8"; g.beginPath(); g.roundRect(X, Y, wide, 40, 7); g.fill(); g.textAlign = "center"; g.fillStyle = color; g.font = font(27, true); g.fillText(t, X + wide / 2, Y + 21); };
+    tag(to.on ? "ON THE RUNWAY" : `${to.name.toUpperCase()}   ${miles(to.away).toUpperCase()}   ${three(to.course)}`, x + 12, y + 12, to.on ? 230 : 350, to.on ? INK : WAY); tag(`${cut(ring / k)} NM`, x + w - 112, y + h - 52, 100, INK); g.restore();
+  }
+
   return {
+    paint,
     get open() { return open; }, get range() { return range; }, get view() { return view ?? fit(); }, where, place, toggle() { show(!open); }, close() { show(false); },
     /** A new start: the way flown begins again. */
     restart() { track = []; told = 0; step = 0; range = 0; if (open) show(false); },

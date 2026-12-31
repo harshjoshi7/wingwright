@@ -177,6 +177,8 @@ Select **Flight desk** in the menu, tap it during flight or press **O**. Choose 
 
 The ten with a 3D model have their own cockpit, with instruments, levers and pedals that move, and surfaces and landing gear that move outside. The numbers they fly on are published figures for size, weight, power, speeds and load limits, joined with this project's own analysis for stability and wing strength. [`tools/ready.js`](tools/ready.js) and [`tools/c101.js`](tools/c101.js) name the source of every published value and list the assumptions. They are not certified data for any of these aircraft.
 
+Your own design has a cockpit too: a flight display, an engine display with a moving map, three standby dials, two yokes, and a pedestal with throttle, mixture, flap lever and trim wheel. The levers follow the flight, and you can push the throttle lever with the mouse or a finger.
+
 The 3D models are the work of others, converted for the browser with [`tools/models`](tools/models). Authors, sources and licences are in each aircraft's folder, linked in the table.
 
 A simulated beginner tests the flying: [`check_flying.mjs`](flight-model/tests/js/check_flying.mjs) sends 18 aircraft, the ready ones and some Wingwright designs, through take-offs, turns and landings in light wind, stronger wind with moderate turbulence, random key presses and a dead engine. In light wind all 90 landings succeed. In winds of up to 20 kt with moderate turbulence 141 of 162 do; most of the others touch down too hard.
