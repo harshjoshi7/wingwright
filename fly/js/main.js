@@ -586,7 +586,7 @@ $("scoreNext").onclick = () => { if (task) { location.hash = `#challenge=${nextT
 $("scoreClose").onclick = () => { $("score").hidden = true; };
 
 // ------------------------------------------------------------------ rendering helpers
-const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 const between = new Between(), follow = new Follower(5);
 /** The state of the aircraft that this picture shows (motion.js). */
 const inPicture = () => S.crashed ? S.x : between.at(S.x, S.acc / DT);
@@ -768,7 +768,7 @@ function frame(now) {
   desk?.scene();
   sky.follow(plane.position);
   updateFinish(plane, inside, S.land, sh);
-  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && !(side && side === S.env.lost) && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(0, 0, 0); lampSpots().get(side)(l.position); });
+  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && !(side && side === S.env.lost) && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(0, 0, 0); lampSpots().get(side)(l.position); if (!side) { _v.subVectors(camera.position, l.position).normalize(); const back = -_v.dot(_v2.set(1, 0, 0).applyQuaternion(plane.quaternion)); l.material.opacity = Math.max(0, Math.min(1, (back - 0.17) / 0.34)); } });      // the white one shines backwards, 70 degrees to each side, and fades out beyond
   S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) { if (!desk?.open) menuCamera(dtReal); } else updateCamera(dtReal);
