@@ -76,6 +76,18 @@ jobs:
         run: node tests/browser/in_the_air.js
       - name: The view turns and Esc opens the menu everywhere, wrecks come to rest
         run: node tests/browser/view_and_menu.js
+  cockpit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_PATH: ${{ github.workspace }}/../pw/node_modules
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install a browser
+        run: npm install --no-audit --no-fund --prefix ../pw playwright@1.63.0 && node ../pw/node_modules/playwright/cli.js install --with-deps chromium
       - name: Flight desk, missions, failures, replay and Test Lab
         run: node tests/browser/desk.js
       - name: Rain in every cockpit
