@@ -200,7 +200,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   fix.done(); pan.done();
 
   // ---------------------------------------------------------------- what moves and shines
-  let last = {}, due = [0, 0, 0], rpm = 0; const swing = f => SWING * (1 - 2 * clamp(f, 0, 1)), fresh = (name, value) => { if (last[name] === value) return false; last[name] = value; return true; };
+  let last = {}, due = [0, 0, 0], rpm = 0, seen = null; const hand = [0, 0, 0], swing = f => SWING * (1 - 2 * clamp(f, 0, 1)), fresh = (name, value) => { if (last[name] === value) return false; last[name] = value; return true; };
   const round = [(hud, g, s) => hud.speed(g, 100, s), (hud, g, s) => hud.horizon(g, 100, s), (hud, g, s) => hud.altitude(g, 100, s)];
   const windows = s => {
     const g = panelAP.g, m = s.fma?.modes ?? [], cell = (x, name, v) => { g.fillStyle = "#050708"; g.beginPath(); g.roundRect(x, 46, 172, 84, 8); g.fill(); g.font = font(30); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#e3e8ea"; g.fillText(name, x + 86, 23); g.font = font(70, 700); g.fillStyle = v === null ? "#7a4a1c" : "#ffb347"; g.fillText(v ?? "---", x + 86, 92); };
@@ -216,7 +216,8 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
     handle(out) { return levers.throttle.localToWorld(out.set(0, 0.161, 0)); },
     /** hud: draws the standby dials; s: the state as the dials get it; more: running, turning, fixed, fuel, low, lights, electric; paint: the moving map; now [ms] */
     update(hud, s, more, paint, now) {
-      wheels.forEach(({ y, r }) => { r.rotation.z = -s.stick[0] * 1.15; y.position.z = YOKE[1] + 0.045 * s.stick[1]; }); pedals.forEach(({ p, k }) => { p.position.z = WALL + 0.12 - 0.035 * k * (s.pedal || 0); });
+      const soft = 1 - Math.exp(-clamp(now - (seen ?? now - 1000), 0, 1000) / 90); seen = now; [s.stick[0], s.stick[1], s.pedal || 0].forEach((v, i) => { hand[i] += (v - hand[i]) * soft; });      // a key moves the stick at once, but hands take a moment: only what is drawn, not the controls
+      wheels.forEach(({ y, r }) => { r.rotation.z = -hand[0] * 1.15; y.position.z = YOKE[1] + 0.045 * hand[1]; }); pedals.forEach(({ p, k }) => { p.position.z = WALL + 0.12 - 0.035 * k * hand[2]; });
       levers.throttle.rotation.x = swing(s.throttle); levers.mixture.rotation.x = swing(more.running ? 0.94 : 0.03); if (levers.prop) levers.prop.rotation.x = swing(0.94); if (levers.flap) levers.flap.rotation.x = -0.42 + 0.84 * s.flap; trim.group.rotation.x = -s.trim * 9;
       if (gearLever) { const want = s.gearUp ? 0.021 : -0.019, y = gearLever.group.position; y.y += clamp(want - (y.y + 0.327), -0.002, 0.002); if (fresh("gear", s.gearUp)) { const g = gearLights.g; g.clearRect(0, 0, 184, 72); for (const i of [0, 1, 2]) { g.fillStyle = s.gearUp ? "#1d2a20" : "#46ff7e"; g.beginPath(); g.arc(32 + i * 60, 36, 19, 0, 7); g.fill(); } gearLights.map.needsUpdate = true; } }
       if (starter && fresh("run", more.running)) { const g = starter.g; g.clearRect(0, 0, 128, 128); g.lineWidth = 7; g.strokeStyle = more.running ? "#46ff7e" : "#ffb347"; g.beginPath(); g.arc(64, 64, 56, 0, 7); g.stroke(); g.lineWidth = 8; g.lineCap = "round"; g.beginPath(); g.arc(64, 66, 22, -1.0, 4.14); g.moveTo(64, 36); g.lineTo(64, 60); g.stroke(); starter.map.needsUpdate = true; }
