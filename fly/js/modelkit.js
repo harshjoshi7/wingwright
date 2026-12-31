@@ -21,6 +21,7 @@ export function shell(scene, at, cut, extra) {
   const follow = (list, side, keep, m) => { list[0].set(new THREE.Vector3(0, -side, 0), cut[0]); list[1].set(new THREE.Vector3(-1, 0, 0), cut[1]); if (keep) list.forEach(p => p.negate()); list.forEach(p => p.applyMatrix4(m)); };
   root.userData.parts = {
     hull: [], canopy: none(), dash: none(), cowl: none(), disc: { material: {} }, ...extra,
+    gone: side => (x, y) => side * y > cut[0] && x > cut[1],      // what breakOff takes along
     breakOff(side) {
       const part = body.clone(), own = two(), copies = new Map();
       part.traverse(o => { if (o.isMesh) { if (!copies.has(o.material)) { const m = o.material.clone(); m.clippingPlanes = own; m.clipIntersection = false; copies.set(o.material, m); } o.material = copies.get(o.material); } });

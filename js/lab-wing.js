@@ -4,8 +4,10 @@
  * factor, the pull to destruction, sizing, layouts compared by weight, vibration and flutter.
  */
 import * as THREE from 'three';
-import * as Ink from './contour.js?v=20261230c';
-import { setSlider } from './slider.js?v=20261230c';
+import * as Ink from './contour.js?v=20261231a';
+import { setSlider } from './slider.js?v=20261231a';
+import { Part, together } from '../fly/js/debris.js?v=20261231a';
+import { pointsOn, boxesOf, around } from '../fly/js/solid.js?v=20261231a';
 
 const D2R = Math.PI / 180, KT = 0.514444;
 const rgb = (h) => [(h >> 16) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], PALE = rgb(0xdfe2d8), DARK = rgb(0x59664f), part = (c) => c.map((v) => v / 255);
@@ -110,7 +112,7 @@ export function createWing(ctx) {
   function paint() {
     if (!on || !grp || !res || !st) return; const M = st.M, Lo = ctx.view.craft.Lo, z0 = M.g.z(0), vib = view === 'vibration' && res.dyn, s = vib ? null : state(broken ? broken.n : n), md = vib ? res.dyn.modes[mode] : null;
     // vibration: tip movement of 9 % of the half span, slowed down so that it can be seen
-    const amp = vib ? 0.09 * M.g.half / Math.max(...md.shape.map((q) => Math.abs(q.h) + Math.abs(q.twist) * 0.4)) * Math.sin(clock * 2 * Math.PI * Math.min(1.4, md.hz / 12)) : 0, mul = vib ? 1 : big;
+    const amp = vib ? 0.09 * M.g.half / Math.max(...md.shape.map((q) => Math.abs(q.h) + Math.abs(q.twist) * 0.4)) * Math.sin(clock * 2 * Math.PI * Math.min(1.4, md.hz / 12)) : 0, mul = vib || broken ? 1 : big;
     if (vib) { let top = 0; for (let i = 2; i < md.u.length; i += 3) if (Math.abs(md.u[i]) > Math.abs(top)) top = md.u[i]; const at = (j) => 100 * md.u[3 * j + 2] / top; shown = { quad: new Float32Array(4 * M.quads.length), rod: new Float32Array(2 * M.rods.length), strut: M.strut ? at(M.strut.n) : NaN }; M.quads.forEach((q, i) => q.n.forEach((j, c) => { shown.quad[4 * i + c] = at(j); })); M.rods.forEach((r, i) => r.n.forEach((j, e) => { shown.rod[2 * i + e] = at(j); })); scale = Ink.scaleOf(F, -100, 0, 100, 16); }
     else { shown = field(s, what); peak = highest(shown); scale = scaleFor(shown, whole || pulling || broken); }
     mat.userData.set(scale); keyed(); const own = !vib && what === 'used', val = (v) => (own || !(v === v) ? Ink.PLAIN : v);
@@ -131,7 +133,7 @@ export function createWing(ctx) {
       });
       // skin behind a single spar, flaps and ailerons: carried along, not part of the model
       for (let i = 0; i < M.nb; i++) bare.forEach((k) => { if (cut === i || !skin) { for (let j = 0; j < 6; j++) none(PALE); return; } const [p, q, t, u] = [M.N(i, k), M.N(i + 1, k), M.N(i + 1, k + 1), M.N(i, k + 1)].map((j) => 3 * (o + j)); [p, q, t, p, t, u].forEach((j) => tri(j, PALE)); });
-      const size = (1 - M.f[M.m - 1]) / (M.f[M.m - 1] - M.f[M.front]) * 0.99, back = (st1) => { const t = 3 * (o + M.N(st1, 0)), b = 3 * (o + M.N(st1, M.per - 1)), ft = 3 * (o + M.N(st1, M.U(M.front))), fb = 3 * (o + M.N(st1, M.L(M.front))), mx = (X[t] + X[b]) / 2, my = (X[t + 1] + X[b + 1]) / 2, mz = (X[t + 2] + X[b + 2]) / 2, k = size; return [mx + (mx - (X[ft] + X[fb]) / 2) * k, my + (my - (X[ft + 1] + X[fb + 1]) / 2) * k, mz + (mz - (X[ft + 2] + X[fb + 2]) / 2) * k, t, b]; };
+      const size = trail(), back = (st1) => { const t = 3 * (o + M.N(st1, 0)), b = 3 * (o + M.N(st1, M.per - 1)), ft = 3 * (o + M.N(st1, M.U(M.front))), fb = 3 * (o + M.N(st1, M.L(M.front))), mx = (X[t] + X[b]) / 2, my = (X[t + 1] + X[b + 1]) / 2, mz = (X[t + 2] + X[b + 2]) / 2, k = size; return [mx + (mx - (X[ft] + X[fb]) / 2) * k, my + (my - (X[ft + 1] + X[fb + 1]) / 2) * k, mz + (mz - (X[ft + 2] + X[fb + 2]) / 2) * k, t, b]; };
       for (let i = 0; i < M.nb; i++) { const p = back(i), q = back(i + 1); if (cut === i || !skin) { for (let k = 0; k < 12; k++) none(PALE); continue; } tri(p[3], PALE); tri(q[3], PALE); xyz(q[0], q[1], q[2], PALE); tri(p[3], PALE); xyz(q[0], q[1], q[2], PALE); xyz(p[0], p[1], p[2], PALE); tri(p[4], PALE); tri(q[4], PALE); xyz(q[0], q[1], q[2], PALE); tri(p[4], PALE); xyz(q[0], q[1], q[2], PALE); xyz(p[0], p[1], p[2], PALE); }
     }
     for (let k = 0; k < M.per - 1; k++) { const r1 = 3 * k, r2 = 3 * (k + 1), l1 = 3 * (nodes + k), l2 = 3 * (nodes + k + 1); [r1, l1, l2, r1, l2, r2].forEach((i) => tri(i, PALE)); }      // over the cabin
@@ -155,7 +157,7 @@ export function createWing(ctx) {
     const P3 = new THREE.Vector3(), Q3 = new THREE.Vector3(), base = Math.sqrt(Math.max(...M.rods.map((r) => r.A)));
     for (let w = 0; w < 2; w++) { const o = w * nodes, cut = broken && w === broken.w ? broken.bay : -1;
       if (!skin) M.rods.forEach((r, i) => { if (cut === r.bay && broken.t > 0.02) return; const p = 3 * (o + r.n[0]), q = 3 * (o + r.n[1]); bar(P3.set(X[p], X[p + 1], X[p + 2]), Q3.set(X[q], X[q + 1], X[q + 2]), Math.max(0.006, 0.026 * Math.sqrt(r.A) / base), own ? tint(shown.rod[2 * i]) : DARK, shown.rod[2 * i], shown.rod[2 * i + 1]); owner.push(i); });
-      if (M.strut && !(cut >= 0)) { const p = 3 * (o + M.strut.n), f = M.strut.foot; bar(P3.set((w ? -1 : 1) * f[1], f[2] - z0 + Lo.wingY, f[0]), Q3.set(X[p], X[p + 1], X[p + 2]), 0.032, own ? tint(shown.strut) : PALE, vib || what === 'move' ? 0 : shown.strut, shown.strut); owner.push(-1); } }
+      if (M.strut) { const p = 3 * (o + M.strut.n), f = M.strut.foot, e = cut >= 0 && broken.rod || [X[p], X[p + 1], X[p + 2]]; bar(P3.set((w ? -1 : 1) * f[1], f[2] - z0 + Lo.wingY, f[0]), Q3.set(...e), 0.032, own ? tint(shown.strut) : PALE, vib || what === 'move' ? 0 : shown.strut, shown.strut); owner.push(-1); } }
     bars.geometry.setDrawRange(0, b / 3); bars.geometry.attributes.position.needsUpdate = bars.geometry.attributes.base.needsUpdate = bars.geometry.attributes.val.needsUpdate = bars.geometry.attributes.spot.needsUpdate = true;
     if (peak && !vib) peak.at = [X[3 * peak.node], X[3 * peak.node + 1], X[3 * peak.node + 2]]; mark();
   }
@@ -192,10 +194,40 @@ export function createWing(ctx) {
   function drop() { if (!held) return; const h = held; held = null; ctx.view.controls.enabled = true; aim(null); edit({ [h.k]: h.now }, false); }
   /** One change to the structure, with the mass it brings. A change of layout is shown from the inside. */
   function edit(set, live) { broken = null; if (skin && Object.keys(set).some((k) => LAYOUT.includes(k))) { skin = false; if (what === 'buckle') what = 'stress'; toggles(); } App.set(Object.assign({ stK: ratio(set) }, set), live); }
-  /** Moves the outer part of the wing that has broken off. */
+  const REST = 6, RATE = 60;      // the fall is worked out once, for so many seconds, in so many pictures a second
+  /**
+   * How the outer part of the wing falls. X: where the nodes are at the break. The part, the rest of the aircraft and the floor are
+   * solid (solid.js), so the part folds up, comes down beside the stub and lies there. A strut that held it swings down about its foot.
+   */
+  function fall(X, nodes) {
+    const M = st.M, craft = ctx.view.craft, w = broken.w, side = w ? -1 : 1, up = Math.sign(broken.n), o = w * nodes, first = (broken.bay + 1) * M.per, V3 = (i) => [X[3 * (o + i)], X[3 * (o + i) + 1], X[3 * (o + i) + 2]], floor = craft.Lo.groundY;
+    // the part's own axes: along the span, across, and along the chord, so that its boxes lie close to it
+    const mid = (s) => { const p = [0, 0, 0]; for (let k = 0; k < M.per; k++) V3(M.N(s, k)).forEach((v, d) => { p[d] += v / M.per; }); return new THREE.Vector3(...p); }, a = mid(broken.bay + 1), b = mid(M.nb), ex = b.clone().sub(a).normalize().multiplyScalar(side), ey = new THREE.Vector3(0, 0, 1).cross(ex).normalize(), ez = ex.clone().cross(ey), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, ey, ez)), back = q.clone().invert();
+    const local = (p) => new THREE.Vector3(...p).applyQuaternion(back).toArray(), wing = (from, to) => { const P = []; for (let s = from; s <= to; s++) { const top = [], low = []; for (let k = 0; k < M.per; k++) P.push(V3(M.N(s, k))); [[M.U(M.front), 0, top], [M.L(M.front), M.per - 1, low]].forEach(([f, e, l]) => l.push(V3(M.N(s, f)), V3(M.N(s, e)))); const f = top[0].map((v, d) => (v + low[0][d]) / 2), e = top[1].map((v, d) => (v + low[1][d]) / 2), k = trail(); P.push(e.map((v, d) => v + (v - f[d]) * k)); } return P; };
+    // between two stations the skin is straight: points on the way keep the boxes closed
+    const filled = (from, to) => { const n = wing(from, from).length, P = wing(from, to), out = []; for (let i = 0; i < P.length; i++) { out.push(P[i]); if (i + n < P.length) for (const f of [0.25, 0.5, 0.75]) out.push(P[i].map((v, d) => v + f * (P[i + n][d] - v))); } return out; };
+    const boxes = boxesOf(filled(broken.bay + 1, M.nb).flatMap(local), 6), box = around(boxes), c = new THREE.Vector3(...box.c).applyQuaternion(q), L = box.h[0], g = 9.81;
+    const turn = 0.75 * Math.sqrt(g / Math.max(1, L)), part = new Part({ half: box.h, least: 0.02, x: c.toArray(), q: q.toArray(), v: [side * (0.45 + 0.1 * L), up * turn * L + 0.6, 2.1], w: [0, 0, side * up * turn], load: 9, boxes: boxes.map((p) => ({ c: p.c.map((v, d) => v - box.c[d]), h: p.h })) });
+    // everything else on the floor of the lab: the aircraft without its wings, and what is left of the wing
+    const hidden = new Set([...craft.wingParts, craft.root]), list = []; craft.grp.updateMatrixWorld(true); const inv = craft.grp.matrixWorld.clone().invert(); craft.grp.traverse((m) => { if (!m.isMesh || hidden.has(m) || m.parent === grp || m.userData.blur || !m.visible) return; list.push({ position: m.geometry.attributes.position, index: m.geometry.index, m: new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld).elements }); });
+    const still = (boxes) => ({ fixed: true, x: [0, 0, 0], q: [0, 0, 0, 1], boxes }), walls = [still(boxesOf(pointsOn(list, 0.15), 28))]; if (broken.bay > 0) walls.push(still(boxesOf(filled(0, broken.bay).flat(), 5)));
+    let rod = null; if (M.strut && M.strut.st > broken.bay) { const f = M.strut.foot, A = [side * f[1], f[2] - M.g.z(0) + craft.Lo.wingY, f[0]], B = V3(M.strut.n), l = Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]), flat = Math.hypot(B[0] - A[0], B[2] - A[2]); rod = { A, l, way: [(B[0] - A[0]) / flat, (B[2] - A[2]) / flat], th: Math.asin((B[1] - A[1]) / l), w: 0, low: -Math.asin(Math.min(1, (A[1] - floor - 0.035) / l)) }; }
+    const end = (r) => [r.A[0] + r.l * Math.cos(r.th) * r.way[0], r.A[1] + r.l * Math.sin(r.th), r.A[2] + r.l * Math.cos(r.th) * r.way[1]], wall = rod && { fixed: true, x: rod.A, q: [0, 0, 0, 1], boxes: [{ c: [rod.l * 0.48, 0, 0], h: [rod.l * 0.44, 0.035, 0.035] }] }, pose = () => { const d = end(rod).map((v, i) => (v - rod.A[i]) / rod.l); wall.q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(...d)).toArray(); };
+    const list1 = [{ part, field: { ground: () => floor } }], frames = [], T = (n) => { frames[n] = { x: [...part.x], q: [...part.q], rod: rod && end(rod) }; }; T(0);
+    for (let n = 1; n <= REST * RATE; n++) {
+      if (part.still && (!rod || rod.done)) { frames[n] = frames[n - 1]; continue; }
+      if (rod && !rod.done) for (let k = 0; k < 4; k++) { const h = 1 / RATE / 4; rod.w -= 1.5 * g / rod.l * Math.cos(rod.th) * h; rod.th += rod.w * h; if (rod.th < rod.low) { rod.th = rod.low; rod.w *= -0.25; if (Math.abs(rod.w) < 0.15) { rod.w = 0; rod.done = true; } } } if (rod) pose();
+      together(list1, 1 / RATE, rod && n > 9 ? [...walls, wall] : walls); T(n);
+    }
+    broken.path = { frames, c: c.toArray(), q0: back, first, walls, wall, part, floor };
+  }
+  /** Behind the rear spar the section runs on to the trailing edge: how far, in lengths of the box between the spars. */
+  const trail = () => { const M = st.M; return (1 - M.f[M.m - 1]) / (M.f[M.m - 1] - M.f[M.front]) * 0.99; };
+  /** Moves the outer part of the wing that has broken off, and its strut, to where they are at this time. */
   function snap(X, nodes) {
-    const M = st.M, t = broken.t, from = (broken.bay + 1) * M.per, o = broken.w * nodes, h = 3 * (o + M.N(broken.bay + 1, M.U(M.front))), hx = X[h], hy = X[h + 1], a = -(broken.w ? 1 : -1) * Math.sign(broken.n) * Math.min(2.2, 2.6 * t), c = Math.cos(a), s = Math.sin(a), up = Math.sign(broken.n) * 3.2 * t - 4.9 * t * t, out = (broken.w ? -1 : 1) * 0.2 * t, aft = 1.4 * t, floor = ctx.view.craft.Lo.groundY + 0.1;
-    for (let i = from; i < nodes; i++) { const q = 3 * (o + i), x = X[q] - hx, y = X[q + 1] - hy; X[q] = hx + x * c - y * s + out; X[q + 1] = Math.max(floor, hy + x * s + y * c + up); X[q + 2] += aft; }
+    if (!broken.path) fall(X, nodes); const { frames, c, q0, first } = broken.path, s = Math.min(frames.length - 1.001, Math.max(0, broken.t * RATE)), i = Math.floor(s), f = s - i, a = frames[i], b = frames[i + 1], x = a.x.map((v, d) => v + f * (b.x[d] - v)), q = new THREE.Quaternion(...a.q).slerp(new THREE.Quaternion(...b.q), f).multiply(q0), v = new THREE.Vector3(), o = broken.w * nodes;
+    for (let k = first; k < nodes; k++) { const j = 3 * (o + k); v.set(X[j] - c[0], X[j + 1] - c[1], X[j + 2] - c[2]).applyQuaternion(q); X[j] = x[0] + v.x; X[j + 1] = x[1] + v.y; X[j + 2] = x[2] + v.z; }
+    broken.rod = a.rod && a.rod.map((p, d) => p + f * (b.rod[d] - p));
   }
 
   // -------------------------------------------------------------- the tests
@@ -203,7 +235,7 @@ export function createWing(ctx) {
     if (!res || pulling || busy && !res.down) return; if (broken) { mend(); return; } if (view !== 'load') setView('load'); big = 1; toggles();
     if (ctx.calm) { n = res.up.n; crack(); return; } pulling = { t: performance.now(), from: Math.min(1, n) }; readout();
   }
-  function crack() { const at = res.up.at, M = st.M, y = at && at.y != null ? at.y : M.ys[0]; let bay = 0; while (bay < M.nb - 1 && M.ys[bay + 1] < y) bay++; if (at && at.strut) bay = 0; broken = { n: res.up.n, bay: Math.min(bay, M.nb - 2), w: 0, t: ctx.calm ? 0.35 : 0, t0: performance.now() }; pulling = null; paint(); readout(); }
+  function crack() { const at = res.up.at, M = st.M, y = at && at.y != null ? at.y : M.ys[0]; let bay = 0; while (bay < M.nb - 1 && M.ys[bay + 1] < y) bay++; if (at && at.strut) bay = 0; big = 1; broken = { n: res.up.n, bay: Math.min(bay, M.nb - 2), w: 0, t: ctx.calm ? REST : 0, t0: performance.now() }; pulling = null; paint(); readout(); }
   function mend() { broken = null; n = 1; paint(); readout(); }
   async function sizeIt() {
     if (sizing) { sizing = false; return; } sizing = true; mend(); readout(); let step, best = null, last = null; const it = A.size(Object.assign({}, App.current), App.result, { stringers: true });
@@ -235,7 +267,7 @@ export function createWing(ctx) {
   function tick(t) {
     if (!on) return; raf = requestAnimationFrame(tick); clock = t / 1000; mark();
     if (pulling && res) { const e = (t - pulling.t) / 1000; n = pulling.from + e * (0.9 + 0.35 * e); if (n >= res.up.n) { n = res.up.n; crack(); } else { const near = n / res.up.n; paint(); if (near > 0.8) shake(near); readout(true); } }
-    else if (broken && broken.t < 2.4 && !ctx.calm) { broken.t = (t - broken.t0) / 1000; paint(); }
+    else if (broken && broken.t < REST && !ctx.calm) { broken.t = (t - broken.t0) / 1000; paint(); }
     else if (view === 'vibration' && res && res.dyn && !ctx.calm) paint();
   }
   /** The last fifth before the break: the wing trembles. */

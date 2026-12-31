@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261230c';
-import { paintJob } from './livery.js?v=20261230c';
+import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261231a';
+import { paintJob } from './livery.js?v=20261231a';
 
 export { LIFT_RAMP };
 
@@ -230,8 +230,7 @@ export function createScene(container, labelLayer) {
       if (t >= 1) anim = null;
     }
     if (controls.enabled) controls.update();
-    if (craft && !reduce) craft.prop.rotation.z += propRate;
-    if (craft) craft.prop.children[craft.prop.children.length - 1].visible = propRate > 0;   // the disc only when it turns
+    if (craft) craft.prop.userData.turn(reduce ? 0 : propRate, propRate > 0 ? 1 : 0);
     frameHooks.forEach((f) => f(now));
     if (!paused) renderer.render(scene, camera);
     const w = container.clientWidth, h = container.clientHeight;

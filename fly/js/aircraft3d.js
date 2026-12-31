@@ -1,6 +1,8 @@
 // Low-poly Navion built in body axes (x forward, y right, z down, origin at the CG), so the
 // physics attitude matrix can be applied directly. Dimensions approximate the real aircraft:
 // span 10.18 m, length 8.4 m, tailplane span 4.0 m.
+import { propBlur } from "../../js/propblur.js?v=20261231a";
+import { AIR } from "./sky.js";
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";
 
@@ -75,9 +77,9 @@ export function buildNavion() {
   const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.45, 20), RED); spinner.rotation.z = -Math.PI / 2; spinner.position.x = 3.95; root.add(spinner);
   const prop = new THREE.Group(); prop.position.x = 3.8;
   for (const s of [1, -1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 1.05), DARK); b.position.z = s * 0.55; b.rotation.y = s * 0.25; prop.add(b); }
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.1, 40), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }));
+  const disc = propBlur(1.1, { tips: false });
   disc.rotation.y = Math.PI / 2; prop.add(disc); root.add(prop);
-  parts.prop = prop; parts.disc = disc;
+  parts.prop = prop; parts.disc = disc; root.userData.stop = () => { disc.visible = false; prop.children.forEach(o => { if (o !== disc) o.visible = true; }); };      // the engine stands still at once: a crash
   // wings: low wing, 7.5 deg dihedral, 1.6 deg incidence ignored (body axis = reference axis)
   const dih = 7.5 * Math.PI / 180, semi = 5.09 - 0.6;
   for (const side of [1, -1]) {
@@ -142,8 +144,8 @@ export function buildDesign(s) {
   // propeller
   const prop = new THREE.Group(), R = g.propD / 2; prop.position.x = at(0.04);
   for (const y of [1, -1]) { const b = mesh(new THREE.BoxGeometry(0.04, 0.14, R), DARK, prop); b.position.z = y * R / 2; b.rotation.y = y * 0.25; }
-  const disc = mesh(new THREE.CircleGeometry(R, 40), new THREE.MeshBasicMaterial({ color: 0x777777, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }), prop);
-  disc.rotation.y = Math.PI / 2; root.add(prop); parts.prop = prop; parts.disc = disc;
+  const disc = propBlur(R, { tips: false }); prop.add(disc);
+  disc.rotation.y = Math.PI / 2; root.add(prop); parts.prop = prop; parts.disc = disc; root.userData.stop = () => { disc.visible = false; prop.children.forEach(o => { if (o !== disc) o.visible = true; }); };      // the engine stands still at once: a crash
   // wing: straight quarter-chord line, as in Wingwright
   parts.wings = [];
   const semi = g.b / 2, cr = 2 * g.S / (g.b * (1 + g.taper)), ct = cr * g.taper, dih = g.dihedral * Math.PI / 180, dc = cr - ct;
@@ -219,8 +221,8 @@ export function animateNavion(obj, ctrl, throttle, dt, contacts, gearUp, turning
   p.rud.rotation.z = ctrl.dr;            // positive dr = trailing edge left (Nelson, Cndr < 0)
   const rpm = 600 * turning + 2100 * throttle;
   p.prop.rotation.x += rpm / 60 * 2 * Math.PI * dt;
-  p.disc.material.opacity = Math.min(0.28, throttle * 0.5);
-  p.prop.children.forEach((c, i) => { if (i < 2) c.visible = throttle < 0.25; });
+  const seen = Math.max(0, Math.min(1, (rpm - 150) / 400)); p.disc.material.opacity = seen; p.disc.visible = seen > 0; p.disc.material.color.setScalar(0.12 + 0.88 * AIR.uDay.value);
+  p.disc.rotation.set(-p.prop.rotation.x + (p.creep = (p.creep || 0) + Math.min(0.045, rpm * dt)), Math.PI / 2, 0); p.prop.children.forEach((c, i) => { if (i < 2) c.visible = seen < 0.7; });
   p.gear.visible = !gearUp;
   p.legs.forEach((g, i) => {
     const c = contacts && contacts.find(k => k.name === ["nose", "left", "right"][i]);

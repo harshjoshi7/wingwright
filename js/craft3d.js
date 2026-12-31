@@ -5,7 +5,8 @@
  * Each page brings its own three.js under the name 'three', and physics.js, fuselage.js and airfoil.js must be loaded first.
  */
 import * as THREE from 'three';
-import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20261230c';
+import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20261231a';
+import { propBlur } from './propblur.js?v=20261231a';
 
 const WW = window.WW;
 export const COL = {
@@ -273,9 +274,9 @@ export function buildAircraft(a, res, opts) {
     hub.add(bl, tip); hub.rotation.z = ang; hub.position.z = S.spinL * 0.75;
     bl.castShadow = true; prop.add(hub);
   });
-  prop.add(new THREE.Mesh(new THREE.CircleGeometry(a.propDiam / 2, 64),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.03, side: THREE.DoubleSide, depthWrite: false })));
-  prop.children[prop.children.length - 1].position.z = S.spinL * 0.75;
+  const disc = propBlur(a.propDiam / 2); disc.position.z = S.spinL * 0.75; prop.add(disc); let creep = 0;
+  /** Turns the propeller by d rad. seen: 0 while the eye still sees each blade, 1 when only the blur is left. */
+  prop.userData.turn = (d, seen) => { prop.rotation.z += d; creep -= Math.sign(d) * Math.min(0.045, Math.abs(d)); disc.rotation.z = creep - prop.rotation.z; disc.visible = seen > 0; disc.material.opacity = seen; prop.children[1].visible = prop.children[2].visible = seen < 0.7; };
   grp.add(prop);
   // cowl air intakes either side of the spinner
   [1, -1].forEach((sd) => {
@@ -364,26 +365,25 @@ export function buildAircraft(a, res, opts) {
   { const p = dg.attributes.position, uv = dg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, S.share(p.getZ(i)), 0.995); }      // painted like the crown of the fuselage below it
   add(new THREE.Mesh(dg, bodyMat));
   zone.tail = since(mark); mark = grp.children.length;
-  // landing gear: spring-steel mains with wheel fairings, nose oleo. Gear that folds away has no fairings
+  // landing gear: spring-steel mains and a nose oleo with its fork
   const legs = [], fixed = a.gearDA > 0.02;                       // nose, left, right
   {
-    const gy = Lo.groundY, rM = 0.19 * sw, rN = 0.16 * sw;
+    const gy = Lo.groundY, rM = 0.25 * sw, rN = 0.21 * sw, wide = (r) => 0.34 * r;      // 8.00-6 and 6.00-6 tyres at the size of the four-seat trainer; wide: half their width
+    const alloy = std(0xc9ccd0, 0.35, 0.6);
     const wheel = (x, z, r) => {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.13, 24), tyreMat);
-      w.rotation.z = Math.PI / 2; w.position.set(x, gy + r, z); legs.push([add(w)]);
-    };
-    const pant = (x, z, r) => {
-      if (!fixed) return;
-      const p = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), plain ? baseMat : tipMat);
-      p.scale.set(0.12, r * 1.15, r * 2.3); p.position.set(x, gy + r * 1.12, z + r * 0.25); legs[legs.length - 1].push(add(p));
+      // a tyre with round shoulders and a groove on either side of the tread, and a bright rim that shows where the tyre ends
+      const w = wide(r), half = [[0.52, 0.62], [0.6, 0.9], [0.74, 1], [0.88, 0.94], [0.96, 0.74], [0.985, 0.5], [0.965, 0.44], [0.99, 0.38], [1, 0.2], [1, 0]], ring = half.concat(half.slice(0, -1).reverse().map(([q, y]) => [q, -y]));
+      const t = new THREE.Mesh(new THREE.LatheGeometry(ring.map(([q, y]) => new THREE.Vector2(q * r, y * w)), 36), tyreMat), rim = new THREE.Mesh(new THREE.LatheGeometry([[0, 0.5], [0.2, 0.62], [0.24, 0.42], [0.44, 0.36], [0.54, 0.7], [0.54, -0.7], [0.44, -0.36], [0.24, -0.42], [0.2, -0.62], [0, -0.5]].map(([q, y]) => new THREE.Vector2(q * r, y * w)), 28), alloy);
+      legs.push([]); for (const o of [t, rim]) { o.rotation.z = Math.PI / 2; o.position.set(x, gy + r, z); legs[legs.length - 1].push(add(o)); }
     };
     const leg = (m) => legs[legs.length - 1].push(add(m)), zn = Lo.wheels.nose, zm = Lo.wheels.main, half = Lo.wheels.track;
-    wheel(0, zn, rN); pant(0, zn, rN);
-    leg(rod([0, S.botZ(zn) + 0.03, zn + 0.08], [0, gy + rN * 1.5, zn], 0.035, darkMat));
+    wheel(0, zn, rN);
+    leg(rod([0, S.botZ(zn) + 0.03, zn + 0.08], [0, gy + rN * 2.12, zn + 0.01], 0.038, darkMat));
+    { const w = wide(rN) + 0.02; leg(rod([-w, gy + rN * 2.12, zn], [w, gy + rN * 2.12, zn], 0.028, darkMat)); for (const k of [-w, w]) leg(rod([k, gy + rN * 2.12, zn], [k, gy + rN, zn], 0.022, darkMat)); }      // the fork
     [-1, 1].forEach((sd) => {
-      wheel(sd * half, zm, rM); pant(sd * half, zm, rM);
+      wheel(sd * half, zm, rM);
       const top = S.point(zm - 0.05, -58 * D2R, -0.03);
-      leg(rod([sd * top[0], top[1], top[2]], [sd * (half - 0.08), gy + rM * 1.4, zm], 0.05, darkMat, 0.35));
+      leg(rod([sd * top[0], top[1], top[2]], [sd * (half - wide(rM) * 0.6), gy + rM * 1.05, zm], 0.05, darkMat, 0.35));
     });
   }
   zone.gear = since(mark);

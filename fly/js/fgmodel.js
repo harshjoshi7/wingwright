@@ -1,6 +1,7 @@
 // Ready aircraft drawn from FlightGear models (GPL, each in its own folder under aircraft/), converted by tools/flightgear.py.
 // What moves in them (surfaces, wheels, needles, drums) is a node with its rule: which of the simulator's values it follows,
 // by which table, about which axis. Everything here is in the model's axes: x aft, y up, z to port, in metres.
+import { propBlur } from "../../js/propblur.js?v=20261231a";
 import * as THREE from "three";
 import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 import { displays } from "./screens.js";
@@ -71,17 +72,10 @@ function readings(s, now, look) {
   };
 }
 
-/** A propeller that turns too fast to see: a thin disc in which the blades stand out a little and creep round. tips: yellow blade tips. */
+/** The blur of a propeller that turns too fast to see (js/propblur.js one folder up). tips: yellow blade tips. */
 function blur([x, y, z, R, blades, tips], root) {
-  const c = document.createElement("canvas"), N = c.width = c.height = 256, g = c.getContext("2d"), d = g.createImageData(N, N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const u = (i + 0.5) / N * 2 - 1, v = (j + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u) * blades / (2 * Math.PI), off = Math.abs(a - Math.round(a)) / blades * 6.283, k = 4 * (j * N + i), tip = tips && r > 0.93;
-    const edge = Math.min(1, (1 - r) * 40) * Math.min(1, Math.max(0, r - 0.1) * 12); if (r >= 1) continue;
-    d.data.set(tip ? [214, 176, 40] : [112, 114, 118], k); d.data[k + 3] = 255 * edge * ((tip ? 0.105 : 0.046) + 0.15 * Math.exp(-((off / 0.24) ** 2)));
-  }
-  g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.CircleGeometry(R, 48), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false })); m.rotation.y = -Math.PI / 2; m.position.set(x, y, z); m.renderOrder = 3; root.add(m);
-  return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = (0.095 + .905 * AIR.uDay.value) * Math.min(1, (rpm - 350) / 350); m.rotateZ(dt * (0.9 + rpm / 2500)); };
+  const m = propBlur(R, { blades, tips: !!tips, deep: 0.06 * R + 0.05 }); m.rotation.y = -Math.PI / 2; m.position.set(x, y, z); root.add(m);
+  return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = Math.min(1, (rpm - 350) / 350); m.material.color.setScalar(0.12 + 0.88 * AIR.uDay.value); m.rotateZ(dt * (0.9 + rpm / 2500)); };
 }
 
 /** The aircraft from outside. look (tools/ready.js): where the centre of gravity, the pilot's eye and the wing break are in the file, propeller speeds. */

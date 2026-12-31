@@ -38,7 +38,7 @@ function survey() {
     plane.updateWorldMatrix(true, true); const inv = plane.matrixWorld.clone().invert(), v = new V(), out = { body: [], wheel: [] };
     plane.traverse((o) => {
       for (let q = o; q && q !== plane; q = q.parent) if (!q.visible) return; if (!o.isMesh || o.material.transparent && o.material.opacity < 0.75 || !o.geometry?.attributes.position) return;
-      const kind = legs(o), m = inv.clone().multiply(o.matrixWorld), a = o.geometry.attributes.position; if (kind === 'turns' || o.geometry.type === 'CircleGeometry') return;
+      const kind = legs(o), m = inv.clone().multiply(o.matrixWorld), a = o.geometry.attributes.position; if (kind === 'turns' || o.userData.blur) return;
       for (let i = 0; i < a.count; i++) {
         v.fromBufferAttribute(a, i).applyMatrix4(m); const p = [v.x, v.y, v.z], by = (r) => gear.some((g) => Math.hypot(p[0] - g[0], Math.abs(p[1]) - Math.abs(g[1])) < Math.max(r, 0.3 * g[2]) && p[2] > 0.5 * g[2]), wheel = !up && (kind ? gear.some((g) => Math.hypot(p[0] - g[0], p[1] - g[1]) < 2) : by(0.5));
         out[wheel ? 'wheel' : 'body'].push(p);

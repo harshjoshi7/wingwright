@@ -6,6 +6,7 @@
 // The distances are matched to the mean skid lengths of real crashes in DOE-STD-3014, table B-18: 60 ft for light
 // aircraft, 246 to 447 ft for fighters, 1,440 ft for airliners.
 import { AIRFRAME_POINTS, TOUCH, dcm, quatFromEuler } from "./physics.js";
+import { meet, near } from "./solid.js";
 
 const G = 9.81, STEP = 1 / 240, LOOK = 1 / 60, MU = 0.65, FLAT = [0, 1, 0], CORNERS = [0, 1, 2, 3, 4, 5, 6, 7].map(o => [o & 1 ? 1 : -1, o & 2 ? 1 : -1, o & 4 ? 1 : -1]);
 export const rnd = (a, b) => a + Math.random() * (b - a);
@@ -23,10 +24,11 @@ export function carried(feet) {
 const sheet = (ground, x, z) => { const h = ground(x, z), a = (ground(x + 1.5, z) - ground(x - 1.5, z)) / 3, b = (ground(x, z + 1.5) - ground(x, z - 1.5)) / 3, l = Math.hypot(a, 1, b); return { x, z, h, a, b, n: [-a / l, 1 / l, -b / l] }; };
 
 export class Part {
-  /** half: half its length, width and height [m]; x, v: middle and speed; q: attitude; w: turning [rad/s]; load [kg/m²]. */
-  constructor({ half, x, q = [0, 0, 0, 1], v, w = [0, 0, 0], load = 100, floats = false }) {
-    Object.assign(this, { half: half.map(h => Math.max(0.12, h)), x: [...x], q: [...q], v: [...v], w: [...w], load, floats, still: false, touch: false, hard: 0, age: 0, calm: 0, feet: [] });
+  /** half: half its length, width and height [m]; x, v: middle and speed; q: attitude; w: turning [rad/s]; load [kg/m²]; boxes: what other parts strike, see solid.js; least: smallest half size. */
+  constructor({ half, x, q = [0, 0, 0, 1], v, w = [0, 0, 0], load = 100, floats = false, boxes = null, least = 0.12 }) {
+    Object.assign(this, { half: half.map(h => Math.max(least, h)), boxes, leans: false, x: [...x], q: [...q], v: [...v], w: [...w], load, floats, still: false, touch: false, hard: 0, age: 0, calm: 0, feet: [] });
     const [a, b, c] = this.half.map(h => h * h); this.I = [(b + c) / 3, (a + c) / 3, (a + b) / 3];
+    const [p, r] = [...this.half].sort((i, j) => j - i); this.m = 4 * p * r * load;
   }
   get speed() { return Math.hypot(...this.v); }
   /** w after an impulse P (per kg) at r. */
@@ -50,9 +52,10 @@ export class Part {
     if (roof === null) {      // into a wall: it stops there and drops
       const at = field.top?.(this.x) ?? null; if (at !== null && this.x[1] < at - 0.3) { const V = Math.hypot(this.v[0], this.v[2]); this.hard = Math.max(this.hard, V); this.x[0] = was[0]; this.x[2] = was[2]; this.v[0] *= -0.12; this.v[2] *= -0.12; this.w = this.w.map(v => v * 0.6); }
     }
-    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (!this.calm) this.feet.length = 0;
+    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || this.leans || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (!this.calm) this.feet.length = 0;
     // tipping over the edge of a roof starts slowly: a part whose middle hangs in the air lies still only when its corners carry it
     if (this.calm > 0.3) { if (wet || on || this.x[1] - s.h < Math.hypot(...this.half) + 1 || carried(this.feet)) this.still = true; else { this.calm = 0; this.feet.length = 0; } }
+    this.leans = false;
   }
   step(h, s, wind = [0, 0, 0], roofs = null, on = false, under = null) {
     const { x, v, w } = this; v[1] -= G * h;
@@ -90,6 +93,19 @@ export class Part {
     }
     v[1] -= 0.7 * h; for (let i = 0; i < 3; i++) x[i] += v[i] * h; this.roll(h); if (x[1] < level - 2.5) { x[1] = level - 2.5; v[0] = v[1] = v[2] = 0; w.fill(0); }
   }
+}
+
+/**
+ * Moves parts that cannot pass through each other. list: [{ part, field }]; walls: solid bodies that are not moved here, such as the
+ * aircraft that has lost a wing; slide(f): called with the share of dt that has passed, to bring them along.
+ */
+export function together(list, dt, walls = [], slide = null) {
+  const solid = list.filter(p => p.part.boxes), hard = new Map(), tight = solid.some((p, i) => solid.some((q, j) => j > i && !(p.part.still && q.part.still) && near(p.part, q.part, 1)) || !p.part.still && walls.some(w => near(p.part, w, 3)));
+  const n = tight ? Math.max(1, Math.ceil(dt * 120)) : 1; for (let k = 0; k < n; k++) {
+    for (const p of list) { p.part.update(dt / n, p.field); hard.set(p, Math.max(hard.get(p) || 0, p.part.hard)); } if (!tight) break; slide?.((k + 1) / n);
+    solid.forEach((p, i) => { for (let j = i + 1; j < solid.length; j++) { const q = solid[j]; if (p.part.still && q.part.still) continue; const h = meet(p.part, q.part); if (h) for (const o of [p, q]) hard.set(o, Math.max(hard.get(o), h)); } if (!p.part.still) for (const w of walls) { const h = meet(p.part, w); if (h) hard.set(p, Math.max(hard.get(p), h)); } });
+  }
+  for (const p of list) p.part.hard = hard.get(p);
 }
 
 /**

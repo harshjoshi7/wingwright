@@ -261,7 +261,7 @@ export function createWorld(view) {
   function clear() { if (now) scene.remove(now); if (sky) scene.remove(sky); now = sky = null; }
   function place(kind, group, floorY) {
     clear(); now = group; now.position.y = floorY; scene.add(now); scene.environment = reflections(kind === 'hangar' ? 'hangar' : kind);
-    lights.forEach((l) => { l.intensity = kind === 'hangar' ? 0.25 : 0.5; });
+    lights.forEach((l) => { l.intensity = kind === 'hangar' ? 0.25 : l.isDirectionalLight ? 0 : 0.5; });   // outside only the sun shines: a second lamp left a white patch on the wing
     if (kind === 'hangar') { sky = dome(LOOK.farm); scene.add(sky); scene.background = null; scene.fog = new THREE.Fog(LOOK.farm.low, 500, 5200); scene.environmentIntensity = 0.62; sun.intensity = 3.1; sun.color.set(0xfff4df); sun.position.set(-7, 15, -11); renderer.toneMappingExposure = 1.0; }
     else { const k = LOOK[kind]; sky = dome(k); scene.add(sky); scene.background = new THREE.Color(k.low); scene.fog = new THREE.Fog(k.low, ...(k.fog || (kind === 'alps' ? [1800, 9500] : [700, 5200]))); scene.environmentIntensity = 0.7; sun.intensity = 3; sun.color.set(k.sun); renderer.toneMappingExposure = 0.95; }
     sun.target.position.set(0, 0, 3);

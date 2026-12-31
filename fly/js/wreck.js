@@ -4,7 +4,8 @@
 import * as THREE from "three";
 import { AIRFRAME_POINTS, eulerFromQuat } from "./physics.js";
 import { curvatureDrop } from "./geo.js";
-import { Part, Scraps, Slide, thrown, rnd } from "./debris.js";
+import { Part, Scraps, Slide, thrown, together, rnd } from "./debris.js";
+import { pointsOn, boxesOf, around as whole } from "./solid.js";
 
 const PUFFS = 700, SCRAPS = 170, TRACK = 900, LOGS = 160;
 
@@ -136,7 +137,7 @@ export class Wreck {
     this.scene = scene; this.ground = ground; const floor = (x, z) => ground(-z, x); this.puffs = new Puffs(scene); this.metal = new Metal(scene); this.logs = new Logs(scene); this.marks = new Marks(scene, floor);
     this.pieces = []; this.shed = []; this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; this.field = { ground: floor };
   }
-  clear() { for (const p of this.pieces) this.drop(p); this.pieces = []; this.puffs.clear(); this.metal.clear(); this.logs.clear(); this.marks.clear(); this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; }
+  clear() { this.hull = null; this.next = []; for (const p of this.pieces) this.drop(p); this.pieces = []; this.puffs.clear(); this.metal.clear(); this.logs.clear(); this.marks.clear(); this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; }
   /** Everything, with the wings that broke off in flight. */
   reset() { this.clear(); for (const p of this.shed) this.drop(p); this.shed = []; }
   drop(p) { this.scene.remove(p.mesh); if (p.dark) this.scene.remove(p.dark); p.mats?.forEach(m => m.dispose()); }
@@ -153,10 +154,24 @@ export class Wreck {
     const m = p.part, V = m.speed; if (!this.fell || V < 9) return; const r = Math.min(m.half[0], m.half[1]) + 0.6, way = Math.atan2(m.v[2], m.v[0]);
     for (const o of p.field.near(m.x, r)) { if (0.5 * m.load * V * V < 25000 * (o.wall / 15) ** 2 || o.wall < 3) continue; this.logs.add(o.E, o.base - curvatureDrop(o.N, o.E), -o.N, o.wall, way); this.fell(o); m.brake(0.1 * Math.min(2.6, Math.max(0.6, 200 / m.load))); this.knock = Math.max(this.knock, 0.5); }
   }
-  /** A part that came off in flight: mesh lies in the scene already; v, w: its speed and turning; load: kg for each m². */
-  lose(mesh, v, w, load, about) {
-    const box = new THREE.Box3().setFromObject(mesh), mid = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).multiplyScalar(0.5), hold = new THREE.Group(); hold.position.copy(mid); this.scene.add(hold); hold.attach(mesh);
-    this.shed.push({ mesh: hold, part: new Part({ half: size.toArray(), x: mid.toArray(), v, w, load }), field: this.around(about.obstacles, about.water, about.wind) });
+  /**
+   * A wing that came off in flight. mesh: the outer part, already where the aircraft wears it; plane: the aircraft; of(x, y): whether
+   * a point of the aircraft belongs to the part; worn: the same part on the aircraft, where it is one of its own; v: its speed; up, out: how it leaves, in the aircraft's axes; load: kg for each m².
+   */
+  lose(mesh, plane, { side, up, v, load, of, worn = null, skip = null }, about) {
+    plane.updateMatrixWorld(true); mesh.updateMatrixWorld(true); const back = plane.matrixWorld.clone().invert(), q = plane.quaternion, own = []; let P = drawn(mesh, back, 0.12);
+    for (let i = 0; i < P.length; i += 3) if (of(P[i], P[i + 1])) own.push(P[i], P[i + 1], P[i + 2]); P = own; if (!P.length) return;
+    const boxes = boxesOf(P, 6), box = whole(boxes), hold = new THREE.Group(); hold.position.set(...box.c).applyQuaternion(q).add(plane.position); hold.quaternion.copy(q); this.scene.add(hold); hold.updateMatrixWorld(true); hold.attach(mesh);
+    // it folds about the break: the tip goes the way of the load, so its middle leaves with half the speed of the tip
+    const turn = 3.2 * up, w = new THREE.Vector3(-side * turn, 0, rnd(-0.4, 0.4)).applyQuaternion(q), go = new THREE.Vector3(0, side * 2.5, -turn * box.h[1]).applyQuaternion(q);
+    this.shed.push({ mesh: hold, part: new Part({ half: box.h, x: hold.position.toArray(), q: q.toArray(), v: v.map((k, i) => k + go.getComponent(i)), w: w.toArray(), load, boxes: boxes.map(b => ({ c: b.c.map((k, i) => k - box.c[i]), h: b.h })) }), field: this.around(about.obstacles, about.water, about.wind) });
+    // the aircraft it has left is as solid as the part
+    // (it is measured in the next pictures, one step in each, so that the flight does not stutter)
+    this.hull = null; let rest;
+    this.next = [
+      () => { plane.updateMatrixWorld(true); const mine = drawn(plane, plane.matrixWorld.clone().invert(), 0.2, [skip, worn]); rest = []; for (let i = 0; i < mine.length; i += 3) if (worn || !of(mine[i], mine[i + 1])) rest.push(mine[i], mine[i + 1], mine[i + 2]); },
+      () => { this.hull = { fixed: true, x: plane.position.toArray(), q: plane.quaternion.toArray(), v, w: [0, 0, 0], boxes: boxesOf(rest, 16) }; this.was = [...this.hull.x]; },
+    ];
   }
 
   /**
@@ -172,7 +187,7 @@ export class Wreck {
     const cut = [[x1, 99, -r, r, 0, 1.4], [x2, x1, -r, r, 0, 1.1], [-99, x2, -99, 99, 0, 0.45], ...[1, -1].flatMap(s => (fast ? [[r, mid], [mid, 99]] : [[r, 99]]).map(([a, b]) => [x2, 99, ...(s > 0 ? [a, b] : [-b, -a]), s, 0.25]))];
     plane.updateMatrixWorld(true); const boxes = measure(plane, skip, cut), q = plane.quaternion, n = this.upright(plane.position), V = vel.toArray(), w = Math.min(7, 1 + how.V * 0.05);
     cut.forEach(([xa, xb, ya, yb, side, heavy], i) => {
-      const box = boxes[i]; if (side && side === lost || box.isEmpty()) return;
+      const { box, solid } = boxes[i]; if (side && side === lost || !solid.length) return;
       const own = [[1, 0, 0, -xa], [-1, 0, 0, xb], [0, 1, 0, -ya], [0, -1, 0, yb]], planes = own.map(() => new THREE.Plane()), copies = new Map(), mesh = new THREE.Group(), body = new THREE.Group(), centre = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()).multiplyScalar(0.46);
       for (const c of plane.children) if (c !== skip) body.add(c.clone());
       body.traverse(o => {
@@ -181,7 +196,7 @@ export class Wreck {
         o.material = copies.get(o.material); o.castShadow = false;
       });
       body.position.copy(centre).negate(); mesh.add(body); this.scene.add(mesh); const at = centre.clone().applyQuaternion(q).add(plane.position), out = centre.clone().applyQuaternion(q).normalize();
-      const part = new Part({ half: size.toArray(), x: at.toArray(), q: q.toArray(), v: thrown(V, n, sink ? "ground" : how.kind, out.toArray(), !!side), w: [rnd(-w, w), rnd(-w, w) * 0.6, rnd(-w, w)], load: heavy * load, floats: heavy < 0.5 }), field = this.around(obstacles, water, wind);
+      const part = new Part({ half: size.toArray(), x: at.toArray(), q: q.toArray(), v: thrown(V, n, sink ? "ground" : how.kind, out.toArray(), !!side), w: [rnd(-w, w), rnd(-w, w) * 0.6, rnd(-w, w)], load: heavy * load, floats: heavy < 0.5, boxes: solid.map(b => ({ c: b.c.map((k, j) => k - centre.getComponent(j)), h: b.h })) }), field = this.around(obstacles, water, wind);
       if (how.kind === "building" && how.V > 1) for (let k = 0; k < 24; k++) { const top = field.top(part.x); if (top === null || part.x[1] > top - 1.5) break; for (const j of [0, 2]) part.x[j] -= V[j] / how.V; }      // back out of the wall it struck
       const dark = new THREE.Mesh(this.marks.square, this.marks.shade); dark.renderOrder = 11; dark.matrixAutoUpdate = false; this.scene.add(dark); this.pieces.push({ mesh, own, planes, mats: [...copies.values()], part, field, side, dark });
     });
@@ -206,13 +221,20 @@ export class Wreck {
     const L = [X, Y, Z].reduce((s, v) => s + Math.abs(v.dot(u)), 0) * 1.25 + 0.2, W = [X, Y, Z].reduce((s, v) => s + Math.abs(v.dot(side)), 0) * 1.25 + 0.2, n = new THREE.Vector3(...this.upright(m)), tilt = v => v.addScaledVector(new THREE.Vector3(0, 1, 0), -(v.x * n.x + v.z * n.z) / n.y); p.dark.visible = up < 25 && !p.field.water?.(m.x, m.z); const f = 1 - Math.min(0.9, up / 25);
     p.dark.matrix.makeBasis(tilt(u.multiplyScalar(L * f)), n, tilt(side.multiplyScalar(W * f))).setPosition(m.x, h + 0.14, m.z); p.dark.matrixWorldNeedsUpdate = true;
   }
+  /** Moves the parts by dt. They push each other away, and a lost wing also strikes the aircraft it came from. */
+  tumble(dt, plane) {
+    const all = [...this.shed, ...this.pieces].filter(p => p.part), h = this.hull; if (!all.some(p => !p.part.still)) return;
+    if (!h || !plane || this.on) { together(all, dt); if (plane && !this.on) this.next?.shift()?.(); return; }
+    const from = this.was, to = plane.position.toArray(); h.q = plane.quaternion.toArray(); h.v = to.map((k, i) => (k - from[i]) / Math.max(dt, 1e-3)); together(all, dt, [h], f => { h.x = from.map((k, i) => k + (to[i] - k) * f); }); h.x = to; this.was = to;
+  }
   /** Moves everything by dt. x: the aircraft's state, moved along while it slides. Returns a violent hit during the slide, or null. knock: how loud the last blows were, 0 to 1. */
-  update(dt, x, wind, camera, height, day) {
-    this.knock = 0; for (const p of this.shed) if (!p.part.still) { p.part.update(dt, p.field); this.knock = Math.max(this.knock, Math.min(0.5, p.part.hard / 40)); this.put(p); }
+  update(dt, x, wind, camera, height, day, plane = null) {
+    const live = this.pieces.filter(p => !p.part.still); this.tumble(dt, plane);
+    this.knock = 0; for (const p of this.shed) if (!p.part.still) { this.knock = Math.max(this.knock, Math.min(0.5, p.part.hard / 40)); this.put(p); }
     if (!this.on) return null; this.t += dt; let again = null;
     if (this.slide && !this.slide.still) again = this.sliding(dt, x);
     for (const p of this.pieces) {
-      const m = p.part; if (m.still) continue; m.update(dt, p.field); this.through(p); this.put(p); const at = p.mesh.position, h = this.floor(at), V = m.speed, wet = p.field.water?.(at.x, at.z), low = at.y - h < Math.max(...m.half) + 1; this.knock = Math.max(this.knock, Math.min(1, m.hard / 30));
+      const m = p.part; if (m.still && !live.includes(p)) continue; this.through(p); this.put(p); const at = p.mesh.position, h = this.floor(at), V = m.speed, wet = p.field.water?.(at.x, at.z), low = at.y - h < Math.max(...m.half) + 1; this.knock = Math.max(this.knock, Math.min(1, m.hard / 30));
       if (wet) { if (m.hard > 9 && low && !p.splash) { p.splash = true; this.spray(at, h, 24, Math.min(1.3, m.hard / 40)); } continue; }
       if (m.hard > 5 && low) for (let i = 0; i < Math.min(7, m.hard / 4); i++) this.smoke(at, h, { x: m.v[0], z: m.v[2] }, DRY, rnd(1.5, 4), 0.8);
       if (m.touch && V > 2) { const hard = !!this.runway?.(-at.z, at.x); this.marks.furrow(p, at.x, at.z, Math.min(1.6, 0.35 * Math.min(m.half[0], m.half[1]) + 0.2), hard, 0.35 + 0.65 * day); if (V > 5 && Math.random() < dt * Math.min(26, V)) this.smoke(at, h, { x: m.v[0], z: m.v[2] }, hard ? [0.5, 0.5, 0.5] : DRY, rnd(1.2, 3.2), 0.6); } else p.last = null;
@@ -241,10 +263,13 @@ export class Wreck {
   /** Nothing moves any more. */
   get rest() { return this.slide ? this.slide.still : this.pieces.every(p => p.part.still); }
 }
-/** How large each piece of the aircraft is: the box around what is drawn in it, in the aircraft's own axes. */
+/** Points on everything solid that is drawn in o, brought into other axes by the matrix `back`. */
+function drawn(o, back, step, skip = []) {
+  const list = [], m = new THREE.Matrix4(), look = c => { if (skip.includes(c) || !c.visible) return; const g = c.isMesh && !c.userData.blur && c.geometry?.attributes.position, w = [c.material].flat()[0]; if (g && !(w?.transparent && w.opacity < 0.6 && !w.map)) list.push({ position: g, index: c.geometry.index, m: m.multiplyMatrices(back, c.matrixWorld).elements.slice() }); c.children.forEach(look); };
+  look(o); return pointsOn(list, step);
+}
+/** How large each piece of the aircraft is: the box around what is drawn in it, in the aircraft's own axes, and the smaller boxes that others strike. */
 function measure(plane, skip, cut) {
-  const back = plane.matrixWorld.clone().invert(), boxes = cut.map(() => new THREE.Box3()), v = new THREE.Vector3(), m = new THREE.Matrix4(), all = []; let count = 0;
-  for (const c of plane.children) if (c !== skip) c.traverse(o => { const g = o.isMesh && o.geometry?.attributes.position, w = [o.material].flat()[0]; if (g && !(w?.transparent && w.opacity < 0.6 && !w.map)) { all.push(o); count += g.count; } });
-  const step = Math.max(1, Math.floor(count / 30000)); for (const o of all) { const g = o.geometry.attributes.position; m.multiplyMatrices(back, o.matrixWorld); for (let i = 0; i < g.count; i += step) { v.fromBufferAttribute(g, i).applyMatrix4(m); const k = cut.findIndex(([a, b, c, d]) => v.x >= a && v.x < b && v.y >= c && v.y < d); if (k >= 0) boxes[k].expandByPoint(v); } }
-  return boxes;
+  const P = drawn(plane, plane.matrixWorld.clone().invert(), 0.2, [skip]), own = cut.map(() => []); for (let i = 0; i < P.length; i += 3) { const k = cut.findIndex(([a, b, c, d]) => P[i] >= a && P[i] < b && P[i + 1] >= c && P[i + 1] < d); if (k >= 0) own[k].push(P[i], P[i + 1], P[i + 2]); }
+  return own.map(list => { const solid = boxesOf(list, 6), box = new THREE.Box3(); if (solid.length) { const w = whole(solid), v = new THREE.Vector3(...w.c), h = new THREE.Vector3(...w.h); box.set(v.clone().sub(h), v.add(h)); } return { box, solid }; });
 }

@@ -524,7 +524,8 @@ function drawTestCard() {
 function broken(b) {
   apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
   const w = plane.userData.parts.wings?.find(w => w.side === b.side), off = plane.userData.parts.breakOff?.(b.side);
-  if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; wreck.lose(mesh, [v(1), -v(2) + 14, -v(0)], [2.5 * b.side, 1.2, 4], 0.3 * AC.W / 9.81 / AC.S, around()); }
+  if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5];
+    wreck.lose(mesh, plane, { side: b.side, up: b.struck ? 0.3 : (b.load ?? 1) < 0 ? -1 : 1, v: [v(1), -v(2), -v(0)], load: 0.3 * AC.W / 9.81 / AC.S, of: off ? plane.userData.parts.gone(b.side) : (x, y) => b.side * y > 0.52 * (design?.geom.w ?? 1.2), worn: off ? null : w.group, skip: model ? null : cabin.group }, around()); }
   if (b.struck) return flash("A wing is gone", `It hit a ${b.struck}`, 12, "#b3201b");
   flash(b.flutter ? `The wing fluttered off at ${Math.round(b.eas / KT)} kt` : `The wing broke at ${b.load.toFixed(1)} g`, b.flutter ? "Air and structure fed each other's vibration. A stiffer skin or a lower speed prevents it" : `What gave way first: ${b.what}. Design limit ${design.strength.limit[b.load > 0 ? 0 : 1].toFixed(1)} g`, 12, "#b3201b");
 }
@@ -744,7 +745,7 @@ function frame(now) {
   const gh = kg === null ? S.strip.hA : kg;
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
-  if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night)); if (again) { sound.hit(1, true); breakUp(again); } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
+  if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night), plane); if (again) { sound.hit(1, true); breakUp(again); } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
   if (model) plane.userData.drive({ c, motor: S.env.systems?.motor || 0, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.crashed ? 0 : S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);

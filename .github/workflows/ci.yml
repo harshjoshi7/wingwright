@@ -36,6 +36,8 @@ jobs:
         run: node tests/joint.js
       - name: Fuselage structure
         run: node tests/fuselage.js
+      - name: Broken parts are solid objects
+        run: node tests/solid.js
       - name: Aircraft data files are what their scripts write
         run: node tools/c101.js && node tools/ready.js && git diff --exit-code -- fly/aircraft/*.json
   mouse:
@@ -94,6 +96,8 @@ jobs:
         run: node tests/browser/rain.js
       - name: The runway flag stays off the panel in every cockpit, and the throttle lever can be pushed
         run: node tests/browser/cockpit.js
+      - name: A broken wing and the pieces of a crash do not pass through anything
+        run: node tests/browser/solid.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45

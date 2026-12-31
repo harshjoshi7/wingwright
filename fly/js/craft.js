@@ -3,8 +3,11 @@
 // at the centre of gravity) and says which parts move, bend, break off or hide from the pilot.
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";
+import { AIR } from "./sky.js";
 
-const STAMP = "?v=20261230c";                                  // as in index.html one folder up
+const glow = new THREE.Color();
+
+const STAMP = "?v=20261231a";                                  // as in index.html one folder up
 const script = name => new Promise((done, fail) => {
   const s = document.createElement("script"); s.src = `../js/${name}.js${STAMP}`; s.async = false; s.onload = done; s.onerror = () => fail(new Error(`js/${name}.js did not load`)); document.head.append(s);
 });
@@ -41,20 +44,19 @@ export async function buildCraft(s) {
   });
 
   // ------------------------------------------------------------------ propeller, wheels
-  const [, , , disc] = c.prop.children; disc.material.color.set(0x777777); disc.material.opacity = 0; parts.prop = c.prop; parts.disc = disc;
+  const [, , , disc] = c.prop.children; parts.prop = c.prop; parts.disc = disc;
   // each wheel stands on its contact point of the flight model
   const spots = [[0, Lo.wheels.nose], [-Lo.wheels.track, Lo.wheels.main], [Lo.wheels.track, Lo.wheels.main]];
   parts.legs = c.legs.map((list, i) => { const [x, z] = spots[i], g = group(list, x, 0, z), r = s.gear[i].r; g.position.set(r[1], Lo.cgY - r[2] - Lo.groundY, a.xCG - r[0]); g.userData.rest = g.position.y; return g; });
   parts.gear = new THREE.Group(); body.add(parts.gear); parts.legs.forEach(l => parts.gear.add(l));
 
-  root.userData.stop = () => { disc.material.opacity = 0; c.prop.children[1].visible = c.prop.children[2].visible = true; };      // the engine stands still at once: a crash
+  root.userData.stop = () => { c.prop.userData.turn(0, 0); };      // the engine stands still at once: a crash
   /** Controls [rad], engine power 0 to 1, wheels on the ground. */
   parts.move = (ctrl, throttle, dt, contacts, gearUp, turning) => {
     movers.elevL.userData.turn(ctrl.de); movers.elevR.userData.turn(ctrl.de);     // positive: trailing edge down
     movers.ailR.userData.turn(ctrl.da); movers.ailL.userData.turn(-ctrl.da);      // positive: right one down
     movers.rud.userData.turn(ctrl.dr);                                            // positive: trailing edge left
-    c.prop.rotation.z -= (600 * turning + 2100 * throttle) / 60 * 2 * Math.PI * dt;
-    disc.material.opacity = Math.min(0.28, throttle * 0.5); c.prop.children[1].visible = c.prop.children[2].visible = throttle < 0.25;
+    const rpm = 600 * turning + 2100 * throttle; c.prop.userData.turn(-rpm / 60 * 2 * Math.PI * dt, Math.max(0, Math.min(1, (rpm - 150) / 400))); const S = AIR.uSunCol.value, top = Math.max(S.r, S.g, S.b); disc.material.color.setRGB(1, 1, 1); if (top > 0) disc.material.color.lerp(glow.copy(S).multiplyScalar(1 / top), 0.6); disc.material.color.multiplyScalar(0.12 + 0.88 * AIR.uDay.value);
     parts.gear.visible = !gearUp;
     parts.legs.forEach((l, i) => { const k = contacts?.find(q => q.name === s.gear[i].name); l.position.y = l.userData.rest + (k ? Math.min(k.pen, 0.3) : 0); });
     parts.legs[0].rotation.y = ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max;              // same law as gearForces in physics.js
