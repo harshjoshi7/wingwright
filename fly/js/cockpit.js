@@ -64,9 +64,10 @@ class Part {
 
 /** A flat picture in the cabin. lit: it shines by itself, like a display. */
 function picture(parent, w, h, px, py, x, y, z, lit = true, rx = 0) {
-  const c = document.createElement("canvas"); c.width = Math.round(px); c.height = Math.round(py); const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  // willReadFrequently: the processor draws it. Drawn by the graphics card, the flight display alone took 50 ms of an Intel chip each time, now 1 to 2 ms of the processor.
+  const c = document.createElement("canvas"); c.width = Math.round(px); c.height = Math.round(py); const g = c.getContext("2d", { willReadFrequently: true }), map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const mat = lit ? new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }) : new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.8, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.3 });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return { c, map, m, g: c.getContext("2d") };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x, y, z); m.rotation.x = rx; parent.add(m); return { c, map, m, g };
 }
 
 // ------------------------------------------------------------------ the cabin
@@ -112,7 +113,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
   if (column !== null) {
     const v = -0.2; shade(column, v, 0.052, 0.052); pan.put(soft(0.052, 0.052, 0.008, 0.006, 2), M.bezel, column, v, 0.002); pan.put(rod(0.019, 0.007, 32), M.dark, column, v, 0.008, PI / 2); starter = picture(pan.group, 0.034, 0.034, 128, 128, column, v, 0.0121); say("ENGINE", column, v + 0.034, 17); say("START / STOP", column, v - 0.034, 14);
     const g = -0.315; if (retract) {
-      shade(column, g, 0.056, 0.098); pan.put(soft(0.056, 0.098, 0.006, 0.006, 2), M.bezel, column, g, 0.001); pan.put(soft(0.008, 0.06, 0.004, 0.002, 1), M.black, column, g - 0.012, 0.0035); say("GEAR UP", column, g + 0.058, 16); say("DOWN", column, g - 0.058, 16); gearLights = picture(pan.group, 0.046, 0.018, 184, 72, column, g + 0.034, 0.0046);
+      shade(column, g, 0.056, 0.098); pan.put(soft(0.056, 0.098, 0.006, 0.006, 2), M.bezel, column, g, 0.001); pan.put(soft(0.008, 0.06, 0.004, 0.002, 1), M.black, column, g - 0.012, 0.0035); say("GEAR", column, g + 0.058, 17); gearLights = picture(pan.group, 0.046, 0.018, 184, 72, column, g + 0.034, 0.0046);
       gearLever = new Part(pan.group, column, g - 0.012, 0); gearLever.put(rod(0.0035, 0.04, 12), M.metal, 0, 0, 0.02, PI / 2); gearLever.put(rod(0.014, 0.013, 28), M.white, 0, 0, 0.045, 0, 0, PI / 2); gearLever.put(rod(0.0075, 0.0135, 20), M.dark, 0, 0, 0.045, 0, 0, PI / 2); gearLever.done();
     }
   }
@@ -126,7 +127,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
 
   // ---------------------------------------------------------------- glare shield: a padded lip with the autopilot's windows, and the shelf up to the windscreen
   const lip = [[0.004, -0.058], [0.036, -0.06], [0.05, -0.055], [0.056, -0.045], [0.058, -0.02], [0.054, -0.007], [0.042, 0.001], [0.02, 0.005]], base = x => { const q = clamp((x - cx) / W, -1, 1); return Math.sqrt(1 - q * q); };
-  fix.put(sheet((i, j) => { const x = L + 2 * W * i, y = TOP - sag(x), n = lip.length - 1, k = j * (n + 8); if (k <= n) { const a = Math.floor(Math.min(k, n - 1e-6)), f = k - a, p = lip[a], q = lip[a + 1]; return [x, y + p[1] + (q[1] - p[1]) * f, Z + p[0] + (q[0] - p[0]) * f]; } const f = (k - n) / 8, z0 = Z + 0.02, z1 = Math.min(z0 - 0.01, -0.4 - 0.64 * base(x)); return [x, y + 0.005 + (-0.212 + 0.03 * base(x) - y - 0.005) * f ** 1.7, z0 + (z1 - z0) * f]; }, 40, 15), M.hood);
+  fix.put(sheet((i, j) => { const x = L + 2 * W * i, y = TOP - sag(x) - 0.032 * Math.abs(2 * i - 1) ** 12, n = lip.length - 1, k = j * (n + 8); if (k <= n) { const a = Math.floor(Math.min(k, n - 1e-6)), f = k - a, p = lip[a], q = lip[a + 1]; return [x, y + p[1] + (q[1] - p[1]) * f, Z + p[0] + (q[0] - p[0]) * f]; } const f = (k - n) / 8, z0 = Z + 0.02, z1 = Math.min(z0 - 0.01, -0.4 - 0.64 * base(x)); return [x, y + 0.005 + (-0.212 + 0.03 * base(x) - y - 0.005) * f ** 1.7, z0 + (z1 - z0) * f]; }, 40, 15), M.hood);
   const AW = 0.4, ax = clamp(mid - 0.02, L + AW / 2 + 0.02, R - AW / 2 - 0.02), ay = TOP - 0.032 - sag(ax + 0.12), auto = new Part(root, ax, ay, Z + 0.054); auto.group.rotation.x = -0.12;
   auto.put(soft(AW + 0.016, 0.05, 0.03, 0.006, 2), M.bezel, 0, 0, -0.004); [-0.148, -0.052, 0.044].forEach(x => auto.put(knob(0.0085, 0.014), M.dark, x, -0.003, 0.0105)); const panelAP = picture(auto.group, AW, 0.04, 1600, 160, 0, 0, 0.0114); auto.done();
 
@@ -206,7 +207,7 @@ export function buildCabin(eye, cx, W, { high = false, retract = false, flaps = 
     const hdg = Number.isFinite(s.hdgBug) ? String(Math.round(s.hdgBug * 180 / PI + 720) % 360).padStart(3, "0") : null, spd = s.selSpd ? String(Math.round(s.selSpd)) : null, alt = s.selAlt ? String(Math.round(s.selAlt)) : null; if (!fresh("auto", [m, spd, hdg, alt, s.fma?.ap, s.fma?.fd].join())) return;
     g.clearRect(0, 0, 1600, 160); cell(10, "SPD", spd); cell(394, "HDG", hdg); cell(778, "ALT", alt);
     const has = (i, t) => String(m[i] ?? "").startsWith(t); [["AP", s.fma?.ap], ["FD", s.fma?.fd], ["SPD", has(0, "SPD")], ["HDG", has(1, "HDG")], ["ALT", has(2, "ALT")], ["APR", has(1, "LOC") || has(2, "G/S")]].forEach(([t, on], i) => {
-      const x = 1000 + i % 3 * 196, y = i < 3 ? 8 : 84; g.fillStyle = "#2b3035"; g.beginPath(); g.roundRect(x, y, 184, 68, 9); g.fill(); g.fillStyle = on ? "#52ff8a" : "#0b0d0e"; g.fillRect(x + 16, y + 52, 152, 7); g.font = font(38, 700); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = on ? "#52ff8a" : "#e3e8ea"; g.fillText(t, x + 92, y + 29);
+      const x = 1036 + i % 3 * 188, y = i < 3 ? 8 : 84; g.fillStyle = "#2b3035"; g.beginPath(); g.roundRect(x, y, 176, 68, 9); g.fill(); g.fillStyle = on ? "#52ff8a" : "#0b0d0e"; g.fillRect(x + 16, y + 52, 144, 7); g.font = font(38, 700); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = on ? "#52ff8a" : "#e3e8ea"; g.fillText(t, x + 88, y + 29);
     }); panelAP.map.needsUpdate = true;
   };
   return {

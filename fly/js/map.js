@@ -241,10 +241,22 @@ export function flightMap({ S, hud, menu, phone, camera, windows, flash, again, 
     g.fillStyle = INK; if (!short) { g.font = font(px, true); g.fillText(t, left + px * 0.7, low - h / 2 + 1); } g.font = font(px); g.fillText(d, left + (short ? px * 0.7 : px * 1.3 + a), low - h / 2 + 1); g.restore();
   };
 
+  // The photographed ground under that map is drawn north up, larger than the display, and only turned and moved after that. A new
+  // piece is drawn when the aircraft nears its edge, in strips, one each time, so that no picture has to wait for it.
+  const STRIPS = 8; let sheetNow = null, sheetNext = null;
+  function under(g, k, size) {
+    const fits = s => s?.of && s.k === k && s.size === size && s.of.every((img, i) => img === layers[i].img) && Math.hypot(to.N - s.N, to.E - s.E) * k < 130;
+    if (!fits(sheetNow)) {
+      if (!fits(sheetNext)) { const c = sheetNext?.c ?? document.createElement("canvas"); c.width = c.height = size; sheetNext = { c, g: c.getContext("2d", { willReadFrequently: true }), of: layers.map(l => l.img), N: to.N, E: to.E, k, size, done: 0 }; sheetNext.g.imageSmoothingQuality = "medium"; }
+      const n = sheetNext, h = Math.ceil(size / STRIPS); do { const y = n.done * h; n.g.save(); n.g.translate(0, y); n.g.beginPath(); n.g.rect(0, 0, size, h); n.g.clip(); n.g.fillStyle = "#0e140c"; n.g.fillRect(0, 0, size, h); ground(n.g, size / 2, size / 2 - y, n.N, n.E, k, size, h); n.g.restore(); } while (++n.done < STRIPS && !sheetNow);
+      if (n.done >= STRIPS) [sheetNow, sheetNext] = [n, sheetNow && { c: sheetNow.c }];
+    }
+    if (!sheetNow) return; const s = sheetNow, z = k / s.k, w = s.size * z; g.drawImage(s.c, (s.E - to.E) * k - w / 2, (to.N - s.N) * k - w / 2, w, w);
+  }
   /** The moving map on a display in the cabin: the way the aircraft points is up. Drawn into the box x, y, w, h. */
   function paint(g, x, y, w, h) {
     g.fillStyle = "#0e140c"; g.fillRect(x, y, w, h); if (!to || !land) return; const far = Math.max(range || RANGES[0], RANGES[0]), k = h * 0.62 / far, D2 = 2 * Math.hypot(w / 2, h * 0.68), c = Math.cos(to.psi), s = Math.sin(to.psi), P = (n, e) => { const u = (e - to.E) * k, v = (n - to.N) * k; return [u * c - v * s, -(u * s + v * c)]; };
-    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x + w / 2, y + h * 0.68); g.save(); g.rotate(-to.psi); g.translate(-D2 / 2, -D2 / 2); g.imageSmoothingQuality = "medium"; ground(g, D2 / 2, D2 / 2, to.N, to.E, k, D2, D2); g.restore(); g.textAlign = "center"; g.textBaseline = "middle";
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x + w / 2, y + h * 0.68); g.save(); g.rotate(-to.psi); under(g, k, Math.ceil(D2) + 320); g.restore(); g.textAlign = "center"; g.textBaseline = "middle";
     const ring = h * 0.42, cut = d => (d / NM).toFixed(d < 10 * NM ? 1 : 0); g.strokeStyle = "#ffffffa0"; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, ring, 0, TAU); g.stroke();
     for (let a = 0; a < 360; a += 30) { const t = a * D - to.psi, X = Math.sin(t), Y = -Math.cos(t); stroke(g, [[X * ring, Y * ring], [X * (ring - 12), Y * (ring - 12)]], "#fff", 2.5); say(g, a % 90 ? String(a / 10) : "NESW"[a / 90], X * (ring + 18), Y * (ring + 18), 26, a % 90 ? INK : AMBER, true); }
     if (track.length > 1) stroke(g, [...track.slice(-260).map(t => P(...t)), [0, 0]], AMBER, 3); if (!to.on) stroke(g, [[0, 0], P(to.aim.N, to.aim.E)], WAY, 4, [14, 9], 2); runway(g, P, k, 26); fixes(g, P); aircraft(g, 0, 0, 0, 30); g.restore();
