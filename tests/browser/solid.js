@@ -28,7 +28,7 @@ async function lab(s, d) {
   say(r.wing < 0.03, `${d.name}: the part stays outside the aircraft (deepest ${(100 * r.wing).toFixed(1)} cm in picture ${r.when ?? 0}, ${(100 * r.start).toFixed(1)} at the start)`); say(r.low < 0.06, `${d.name}: and above the floor (${(100 * r.low).toFixed(1)} cm below at most)`);
   say(r.strut < 0.03, `${d.name}: it does not lie inside its strut (${(100 * r.strut).toFixed(1)} cm)`); say(r.moved > 0.5 && r.rest > 0, `${d.name}: it has fallen ${r.moved.toFixed(1)} m, to ${r.at.map((v) => v.toFixed(1))}, and lies still after ${r.rest.toFixed(1)} s`);
   // the propeller turns in flight, and the wheels are as wide as tyres and not covered
-  const v = await p.evaluate(() => { const c = WWHangar.view.craft; c.prop.userData.turn(0.9, 1); const fast = c.prop.children[3].visible && c.prop.children[3].material.opacity === 1 && !c.prop.children[1].visible; c.prop.userData.turn(0, 0); return { fast, slow: !c.prop.children[3].visible && c.prop.children[1].visible }; });
+  const v = await p.evaluate(() => { const c = WWHangar.view.craft; c.prop.userData.spin(0.9, 1); const fast = c.prop.children[3].visible && c.prop.children[3].material.opacity === 1 && !c.prop.children[1].visible; c.prop.userData.turn(0, 0); return { fast, slow: !c.prop.children[3].visible && c.prop.children[1].visible }; });
   say(v.fast && v.slow, `${d.name}: blades at rest, blur when it turns`); say(!errors.length, `${d.name}: ${errors.length} errors ${errors[0] || ''}`); await p.close();
 }
 

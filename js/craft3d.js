@@ -276,7 +276,7 @@ export function buildAircraft(a, res, opts) {
   });
   const disc = propBlur(a.propDiam / 2); disc.position.z = S.spinL * 0.75; prop.add(disc); let creep = 0;
   /** Turns the propeller by d rad. seen: 0 while the eye still sees each blade, 1 when only the blur is left. */
-  prop.userData.turn = (d, seen) => { prop.rotation.z += d; creep -= Math.sign(d) * Math.min(0.045, Math.abs(d)); disc.rotation.z = creep - prop.rotation.z; disc.visible = seen > 0; disc.material.opacity = seen; prop.children[1].visible = prop.children[2].visible = seen < 0.7; };
+  prop.userData.spin = (d, seen) => { prop.rotation.z += d; creep -= Math.sign(d) * Math.min(0.045, Math.abs(d)); disc.rotation.z = creep - prop.rotation.z; disc.visible = seen > 0; disc.material.opacity = seen; prop.children[1].visible = prop.children[2].visible = seen < 0.7; };
   grp.add(prop);
   // cowl air intakes either side of the spinner
   [1, -1].forEach((sd) => {

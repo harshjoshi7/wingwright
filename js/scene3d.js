@@ -230,7 +230,7 @@ export function createScene(container, labelLayer) {
       if (t >= 1) anim = null;
     }
     if (controls.enabled) controls.update();
-    if (craft) craft.prop.userData.turn(reduce ? 0 : propRate, propRate > 0 ? 1 : 0);
+    if (craft) craft.prop.userData.spin(reduce ? 0 : propRate, propRate > 0 ? 1 : 0);
     frameHooks.forEach((f) => f(now));
     if (!paused) renderer.render(scene, camera);
     const w = container.clientWidth, h = container.clientHeight;
