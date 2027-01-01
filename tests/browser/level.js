@@ -14,14 +14,14 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
   await p.evaluate(() => { document.querySelector('[data-start=air]').click(); __gfx.tuned = __gfx.tune.bind(__gfx); __gfx.tune = () => {}; }); await p.waitForTimeout(6000);
   for (const [to, work] of [['low', 99], ['medium', 1]]) {
     const r = await p.evaluate(async ([to, work]) => {
-      const g = __gfx, gl = g.gl, link = gl.linkProgram, draw = g.render, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); let n = 0, inside = 0, early = 0, at = null, level = g.level, most = 0;
-      gl.linkProgram = function (x) { if (at === null) early++; else if (n <= at + 1) inside++; return link.call(gl, x); };
+      const g = __gfx, gl = g.gl, link = gl.linkProgram, draw = g.render, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); let n = 0, inside = 0, early = 0, at = null, level = g.level, most = 0, ahead = false, stray = 0; const prepare = g.prepare; g.prepare = function (...a) { ahead = true; try { return prepare.apply(g, a); } finally { ahead = false; } };
+      gl.linkProgram = function (x) { if (at === null) { early++; if (!ahead) stray++; } else if (n <= at + 1) inside++; return link.call(gl, x); };
       g.render = function (a, b) { if (at === null && g.level !== level) at = n; n++; const e = early; draw.call(g, a, b); most = Math.max(most, early - e); if (at === null && g.level !== level) at = n; };
       const q = g.spent; for (let i = 0; i < 9 && !g.coming; i++) { q.slow = q.calm = 9; q.wait = 0; q.up = false; g.lowered = -1e9; g.ratio = work > 9 ? g.low : g.top; g.quality.reach = g.L.reach; g.took.push(work, work, work); q.n = 99; q.sum = 99 / 60; g.tuned(1 / 60, false); }
       const asked = !!g.coming, t = performance.now(); while ((g.level !== to || n < at + 3) && performance.now() - t < 60000) await wait(50); gl.linkProgram = link; g.render = draw;
-      return { asked, level: g.level, early, inside, most };
+      delete g.prepare; return { stray, asked, level: g.level, early, inside, most };
     }, [to, work]);
-    say(r.asked && r.level === to, `automatic change to ${to}`); say((r.early > 5 || to === 'medium') && r.inside === 0 && r.most < 3, `${to}: ${r.early} shaders built beforehand, at most ${r.most} in one picture, ${r.inside} in the picture that changes over`);
+    say(r.asked && r.level === to, `automatic change to ${to}`); say((r.early > 5 || to === 'medium') && r.inside === 0 && r.stray === 0 && r.most < 3, `${to}: ${r.early} shaders built beforehand, at most ${r.most} in one picture, ${r.stray} while drawing, ${r.inside} in the picture that changes over`);
     await p.waitForTimeout(2000);
   }
   say(!errors.length, `no errors ${[...new Set(errors)].slice(0, 2).join(' | ')}`); await s.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);
