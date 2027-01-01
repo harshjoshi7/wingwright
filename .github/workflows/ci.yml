@@ -100,6 +100,8 @@ jobs:
         run: node tests/browser/solid.js
       - name: The lamps of every aircraft sit on it, and street lamps stand at every airport
         run: node tests/browser/lights.js
+      - name: A change of the graphics level during a flight doesn't stop the picture
+        run: node tests/browser/level.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45
