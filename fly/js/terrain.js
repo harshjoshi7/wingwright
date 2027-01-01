@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
 import { AIR, LAMPS_GLSL, LOOK, inAir } from "./sky.js";
+import { SEA, WATER_GLSL } from "./water.js";
 
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 2.5, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
@@ -47,7 +48,7 @@ export class Terrain {
     this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0, waiting: new Map(), come: [] };
     this.views = {};
     const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
-    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none];
+    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none]; SEA.uPeaks.value.set(0, 0);
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
     const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
@@ -102,9 +103,12 @@ export class Terrain {
       ctx.closePath(); ctx.fill();
     }
     const rgba = ctx.getImageData(0, 0, size, size).data;
-    const mask = new Uint8Array(size * size);
-    for (let i = 0; i < mask.length; i++) mask[i] = rgba[4*i + 3];
-    const t = new THREE.DataTexture(mask, size, size, THREE.RedFormat);
+    // The second channel holds the heights of the whole middle square, for what the water mirrors.
+    const mask = new Uint8Array(2 * size * size), h = this.hMid; let low = Infinity, high = -Infinity; for (const v of h) { if (v < low) low = v; if (v > high) high = v; }
+    const row = Int32Array.from({ length: size }, (_, i) => Math.round((i + .5) / size * (N_MID - 1))), k = 255 / Math.max(1, high - low);
+    for (let j = 0, i = 0; j < size; j++) for (let x = 0, y = row[j] * N_MID; x < size; x++, i++) { mask[2 * i] = rgba[4 * i + 3]; mask[2 * i + 1] = (h[y + row[x]] - low) * k; }
+    SEA.uPeaks.value.set(high - low, low);
+    const t = new THREE.DataTexture(mask, size, size, THREE.RGFormat);
     t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.needsUpdate = true; this.uniforms.uBuilt.value = t;
   }
@@ -125,10 +129,9 @@ export class Terrain {
   /** The ground's paint. part: which piece of the photo this square shows, as [size, x, y] (all of it, or a piece of a wider photo until its own arrives). */
   material(map, part = [1, 0, 0]) {
     const m = inAir(new THREE.MeshBasicMaterial({ map }), sh => {
-      Object.assign(sh.uniforms, this.uniforms, { uPart: { value: new THREE.Vector3(...part) } });
+      Object.assign(sh.uniforms, this.uniforms, SEA, { uPart: { value: new THREE.Vector3(...part) } });
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW, vN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = position; vN = normal;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail, uRelief; uniform float uReliefReady;${LAMPS_GLSL}${GROUND_GLSL}
-        vec2 slope(vec2 p, vec2 dx, vec2 dy) { float a = textureGrad(uNoise, p, dx, dy).g; return vec2(a - textureGrad(uNoise, p + vec2(.006, 0.), dx, dy).g, a - textureGrad(uNoise, p + vec2(0., .006), dx, dy).g); }`)
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW, vN; uniform vec3 uPart; uniform sampler2D uDetail, uRelief; uniform float uReliefReady;${LAMPS_GLSL}${GROUND_GLSL}${WATER_GLSL}`)
         .replace("#include <map_fragment>", `
         float dist = length(vAir), far = max(abs(vW.x), abs(vW.z)); vec2 p = vW.xz, px = dFdx(p), py = dFdy(p);          // taken here because they are undefined inside a branch
         #ifdef USE_MAP
@@ -136,12 +139,16 @@ export class Terrain {
         #else
           vec3 g = groundPicture(p, px, py);
         #endif
-        if (dist < 5000.) {
+        // how much of this is water; what follows for the land is left out where there is nothing else
+        vec3 pick = far < ${NEAR}. ? vec3(0., 1., 0.) : far < ${MID}. ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
+        float across = 2. * dot(pick, vec3(${FAR}., ${NEAR}., ${MID}.));
+        float wet = smoothstep(.35, .65, dot(textureGrad(uCover, p / across + .5, px / across, py / across).rgb, pick));
+        if (dist < 5000. && wet < .99) {
           vec3 n0 = vec3(textureGrad(uNoise, p / 11., px / 11., py / 11.).b, textureGrad(uNoise, p / 83., px / 83., py / 83.).r, textureGrad(uNoise, p.yx / 260., px.yx / 260., py.yx / 260.).b) - .5;
           g *= 1. + n0.x * .5 * (1. - smoothstep(30., 420., dist)) + n0.y * .3 * (1. - smoothstep(300., 2600., dist)) + n0.z * .55 * (1. - smoothstep(700., 5000., dist));
         }
         #ifdef DETAIL
-          if (dist < 260.) {                                                                          // the colour of the photo says what grows or lies there
+          if (dist < 260. && wet < .99) {                                                                          // the colour of the photo says what grows or lies there
             float hi = max(g.r, max(g.g, g.b)), lo = min(g.r, min(g.g, g.b)), green = smoothstep(.02, .14, (g.g - max(g.r, g.b)) / (hi + .01)), grey = (1. - green) * (1. - smoothstep(.16, .34, (hi - lo) / (hi + .01))); vec3 what = vec3(green, 1. - green - grey, grey);
             vec2 q = vec2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8), qx = vec2(px.x * .8 - px.y * .6, px.x * .6 + px.y * .8), qy = vec2(py.x * .8 - py.y * .6, py.x * .6 + py.y * .8);
             float near = dot(what, textureGrad(uDetail, p / 3.2, px / 3.2, py / 3.2).rgb) - .5, wide = dot(what, textureGrad(uDetail, q / 17., qx / 17., qy / 17.).rgb) - .5;
@@ -149,9 +156,6 @@ export class Terrain {
           }
         #endif
         vec3 n = normalize(vN);
-        vec3 pick = far < ${NEAR}. ? vec3(0., 1., 0.) : far < ${MID}. ? vec3(0., 0., 1.) : vec3(1., 0., 0.);
-        float across = 2. * dot(pick, vec3(${FAR}., ${NEAR}., ${MID}.));
-        float wet = smoothstep(.35, .65, dot(textureGrad(uCover, p / across + .5, px / across, py / across).rgb, pick));
         // Narrow bands of rock follow elevation. Layer two rotated scales of
         // tree crowns over green slopes. None of this changes the height grid.
         if (uReliefReady > .5) {
@@ -190,7 +194,7 @@ export class Terrain {
         // Skylight in the shade, strongest on the faces turned away from the sun.
         g *= mix(vec3(1.), vec3(.75,.85,1.03), (1. - wet) * uDay * smoothstep(.0,.45,uSun.y - dot(n,uSun)));
         #ifdef DETAIL
-          if (far < ${NEAR}. && dist < 5200.) {
+          if (far < ${NEAR}. && dist < 5200. && wet < .99) {
             vec2 at = p / ${2 * NEAR}. + .5;
             float town = textureLod(uBuilt, at, 3.).r;
             float edge = textureLod(uBuilt, at, 0.).r;
@@ -219,13 +223,14 @@ export class Terrain {
           if (dist < 2200.) g *= mix(vec3(.32, .37, .49), vec3(1.), mix(1., lightAt(cameraPosition + vAir, 0.), uDay));                    // in the shade the light of the blue sky is left
         #endif
         if (wet > .01) {
-          float calm = smoothstep(100., 4000., dist); vec3 v = vAir / dist;
-          vec2 s = slope(p / 61. + uTime * .012, px / 61., py / 61.) + slope(p.yx / 190. - uTime * .006, px.yx / 190., py.yx / 190.) * 1.4 + slope(p / 1700. + uTime * .001, px / 1700., py / 1700.) * .6; vec3 wn = normalize(vec3(s.x, mix(3., 9., calm), s.y));
-          vec3 r = reflect(v, wn); r.y = abs(r.y); float f = .03 + .9 * pow(max(1. - max(dot(-v, wn), 0.), 0.), 5.);
-          vec3 sea = textureLod(uMid, p / ${2 * MID}. + .5, 4.).rgb * uTint; float open = smoothstep(.9, .99, textureLod(uCover, p / ${2 * MID}. + .5, 4.).b) * step(far, ${MID}.);
-          g = mix(g, sea, open * smoothstep(.01, .05, length(g - sea)));                      // no photographed ships and wakes on open water
-          vec3 w = mix(g * .82, skyCol(normalize(r)) * mix(.8, 1., calm), f); w += uSunCol * uDay * (1. - .95 * uRain) * pow(max(dot(normalize(r), uSun), 0.), mix(420., 60., calm)) * mix(2.2, .35, calm);
-          g = mix(g, w, wet);
+          vec2 at = p / ${2 * MID}. + .5; float inside = step(far, ${MID}.), deep = mix(1., smoothstep(.55, 1., textureLod(uCover, at, 3.).b), inside), open = smoothstep(.9, .99, textureLod(uCover, at, 4.).b) * inside;
+          vec3 light = uTint * cloudLight(vW) * mix(vec3(1.), vec3(.58, .68, .76), uRain), sea = textureLod(uMid, at, 4.).rgb * light;
+          vec3 body = mix(g0 * light, sea, open * smoothstep(.01, .05, length(g0 * light - sea)));                 // no photographed ships and wakes on open water
+          body = mix(body * .8, uSeaCol * light, mix(.3, .75, deep)); float sunny = cloudLight(vW) * (1. - .95 * uRain);
+          #ifdef SHADE
+            if (dist < 2200.) sunny *= lightAt(cameraPosition + vAir, 0.);
+          #endif
+          g = mix(g, waterCol(p, vW.y, px, py, vAir / dist, dist, body, sunny, deep), wet);
         }
         if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
           vec2 t = p / ${2 * MID}., q = p / 42. + (textureGrad(uNoise, p / 2600., px / 2600., py / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float town = textureGrad(uTown, t + .5, px / ${2 * MID}., py / ${2 * MID}.).b * step(far, ${MID}.) * (1. - wet) * smoothstep(90., 190., max(abs(dot(p - uRun.xy, vec2(-uRun.w, uRun.z))), 120. + max(-dot(p - uRun.xy, uRun.zw), dot(p - uRun.xy, uRun.zw) - uRunSize.x)));

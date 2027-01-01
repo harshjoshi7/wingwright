@@ -48,11 +48,11 @@ export class Part {
     // each corner may stand on a roof: so a part lies on a house, or tips over the edge and falls
     const roofs = !field.top || wet ? null : CORNERS.map(c => { const r = turned(this.q, c.map((k, i) => k * this.half[i])), t = field.top([this.x[0] + r[0], 0, this.x[2] + r[2]], true) ?? null; return t !== null && (on || this.x[1] > t) ? t : null; });
     if (field.wood?.(this.x)) { const k = Math.exp(-dt * (0.4 + this.speed / 14)); this.v = this.v.map(v => v * k); this.w = this.w.map(v => v * Math.exp(-dt * 2)); }      // crowns and trunks give way over some 14 m
-    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h) : this.step(h, s, field.wind, roofs, on, on ? roof : null);
+    const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; for (let i = 0; i < n; i++) wet ? this.sink(h, s.h + (this.floats && field.wave?.(this.x[0], this.x[2]) || 0)) : this.step(h, s, field.wind, roofs, on, on ? roof : null);
     if (roof === null) {      // into a wall: it stops there and drops
       const at = field.top?.(this.x) ?? null; if (at !== null && this.x[1] < at - 0.3) { const V = Math.hypot(this.v[0], this.v[2]); this.hard = Math.max(this.hard, V); this.x[0] = was[0]; this.x[2] = was[2]; this.v[0] *= -0.12; this.v[2] *= -0.12; this.w = this.w.map(v => v * 0.6); }
     }
-    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || this.leans || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < 0.35 * lazy && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (!this.calm) this.feet.length = 0;
+    const lazy = 1 + Math.max(0, this.age - 8) * 0.2; this.calm = (this.touch || this.leans || wet && (this.floats || this.x[1] < s.h - 2.4)) && this.speed < (wet && field.wave && this.age < 60 ? 0 : 0.35 * lazy) && Math.hypot(...this.w) < 0.5 * lazy ? this.calm + dt : 0; if (!this.calm) this.feet.length = 0;
     // tipping over the edge of a roof starts slowly: a part whose middle hangs in the air lies still only when its corners carry it
     if (this.calm > 0.3) { if (wet || on || this.x[1] - s.h < Math.hypot(...this.half) + 1 || carried(this.feet)) this.still = true; else { this.calm = 0; this.feet.length = 0; } }
     this.leans = false;

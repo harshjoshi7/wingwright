@@ -34,6 +34,7 @@ import { ICE_LIMIT } from "./systems.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
 import { Mirror } from "./mirror.js";
+import { Waves } from "./water.js";
 import { finishAircraft, finishCabin, updateFinish } from "./finish.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
@@ -74,7 +75,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 2, 0.1, 3.5e5);
 const sky = new SkySystem(scene, renderer);
 const drops = gfx ? new Precipitation(scene) : null, seat = new Seat();
-const mirror = gfx?.L.mirror !== undefined ? new Mirror(renderer, sky) : null; let rainfall = 0;
+const mirror = gfx?.L.mirror !== undefined ? new Mirror(renderer, sky) : null; const sea = gfx ? new Waves(renderer) : null; let rainfall = 0;
 const drawn = drawing && await drawing[0](design).catch(e => { console.warn("Drawing a simple shape instead:", e); return null; });
 if (drawn && gfx) { const art = new Set(); drawn.traverse(o => { if (o.material?.userData?.paint && o.material.map) art.add(o.material.map); }); art.forEach(t => renderer.initTexture(t)); }      // the painted pictures go to the graphics card while loading, not in flight
 const plane = drawn || (design ? buildDesign(design) : buildNavion()); scene.add(plane); shaded(plane);
@@ -544,15 +545,22 @@ function scrape() { if (menu.on) return; sound.hit(0.5); flash("Tail strike", "T
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
 function crash(why, how) {
   desk?.crash();
-  S.landing = null; apButtons(); if (!menu.on) sound.hit(1, true);
+  S.landing = null; apButtons(); if (!menu.on) sound.hit(how.kind === "water" && !how.violent ? 0.8 : 1, how.kind !== "water" || how.violent);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;
-  S.why = why; flash("CRASH", why + (hud.touch ? ". Press On the runway or 3 mile final to fly again." : ". Press R for the runway, Y for the 3 mile final or Esc for the menu."), 1e6, "#b3201b"); lostTask(why);
+  const ditched = how.kind === "water" && !how.violent && !S.broken; S.why = why; flash(ditched ? "Ditched" : "CRASH", `${why}. ${flyAgain()}`, 1e6, ditched ? "#a35200" : "#b3201b"); lostTask(why);
 }
-const around = () => ({ obstacles: S.obstacles, water: S.water, runway: (N, E) => S.strip.paved(N, E), fell: o => S.town.fell(o), wind: [S.wind[1], 0, -S.wind[0]] });      // what the wreck meets
+const flyAgain = () => hud.touch ? "Press On the runway or 3 mile final to fly again." : "Press R for the runway, Y for the 3 mile final or Esc for the menu.";
+/** On the water in one piece: says how it went once the aircraft lies still, and when it has sunk. */
+function tellAfloat() {
+  const d = wreck.on && wreck.slide?.stopped ? wreck.slide : null; if (!d || menu.on || !S.message || !$("score").hidden) return; const now = d.sunk ? "sunk" : d.settled ? d.over ? "over" : "up" : null; if (!now || d.told === now) return; d.told = now;
+  const { run, t, most } = d.stopped, how = `It stopped within ${Math.round(run)} m and ${t.toFixed(t < 10 ? 1 : 0)} s, with up to ${most.toFixed(1)} g`; S.why = `You came down on water. ${how}`;
+  flash(now === "sunk" ? "The aircraft has sunk" : now === "over" ? "Ditched: it turned over" : "Ditched: in one piece", `${now === "sunk" ? `It floated for ${d.afloat < 90 ? `${Math.round(d.afloat)} s` : `${Math.round(d.afloat / 60)} minutes`}` : how}. ${flyAgain()}`, 1e6, "#a35200");
+}
+const around = () => ({ obstacles: S.obstacles, water: S.water, wave: sea ? (N, E) => sea.swell.height(N, E) : null, runway: (N, E) => S.strip.paved(N, E), fell: o => S.town.fell(o), wind: [S.wind[1], 0, -S.wind[0]] });      // what the wreck meets
 function breakUp(how) {
   planePos(plane.position); planeQuat(plane.quaternion); renderer.localClippingEnabled = true;
-  plane.userData.stop?.(); wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, fuel: how.V > 22, load: AC.W / 9.81 / AC.S, ...around() });
+  plane.userData.stop?.(); wreck.start(plane, S.x, how, { lost: S.env.lost, skip: model ? null : cabin.group, fuel: how.V > 22, load: AC.W / 9.81 / AC.S, craft: { wheels: !S.gearUp, geom: design?.geom ?? null, kind: design?.kind ?? "prop" }, ...around() });
   plane.visible = !wreck.pieces.length; orbit.enabled = false; crashView.start(camera, wreck.focus(plane)); document.body.classList.add("wrecked"); layout();
 }
 function touchdown({ sink: fpm, along, cross, onRunway }) {
@@ -755,9 +763,9 @@ function frame(now) {
   const gh = kg === null ? S.strip.hA : kg;
   // scene
   planePos(plane.position); planeQuat(plane.quaternion);
-  if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night), plane); if (again) { sound.hit(1, true); breakUp(again); } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
-  if (model) plane.userData.drive({ c, motor: S.env.systems?.motor || 0, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || !!wreck.slide, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
-  else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || !!wreck.slide, S.crashed ? 0 : S.turning);
+  if (!S.paused) { const again = wreck.update(dtReal, S.x, [S.wind[1], 0, -S.wind[0]], camera, gfx?.pixels ?? 1, 0.25 + 0.75 * (1 - sky.night), plane); if (again) { sound.hit(1, true); breakUp(again); if (again.kind === "water" && !menu.on) { S.why = "The water broke the aircraft up"; flash("CRASH", `${S.why}. ${flyAgain()}`, 1e6, "#b3201b"); } } else if (wreck.knock && !menu.on && now - knocked > 160) { knocked = now; sound.hit(wreck.knock * 0.6); } }
+  if (model) plane.userData.drive({ c, motor: S.env.systems?.motor || 0, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || wreck.folded, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
+  else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || wreck.folded, S.crashed ? 0 : S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
   plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.7 : 1; plane.userData.within = S.cam === "cockpit";
   const inside = S.cam === "cockpit" && !menu.on && !wreck.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
@@ -778,6 +786,7 @@ function frame(now) {
   const rain = sky.rainAt(rainfall, camera.position.y - S.strip.hA);
   drops?.update(visualDt, camera, S.wind, quality, still);
   if (gfx) gfx.glass(visualDt, inside && !still ? rain : 0, a.diag.V);
+  if (S.crashed) tellAfloat();
   tileTimer += dtReal;
   if (tileTimer > 0.15 || !S.land.fine || S.land.more) {
     tileTimer = 0;
@@ -788,7 +797,7 @@ function frame(now) {
     const near = $("esri"), of = ts.photos ? S.place.icao : ""; if ((near.dataset.of ?? "") !== of) { near.dataset.of = of; near.hidden = !of; if (of) near.innerHTML = `. ${S.land.source.credit}`; layout(); }      // the credit gets longer: make room
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
-  sky.update(visualDt, camera, S.wind); S.town.update(camera, S.wind, dtReal);
+  sky.update(visualDt, camera, S.wind); sea?.update(visualDt, S.wind, S.place.icao); S.town.update(camera, S.wind, dtReal);
   S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.dark(sky.night); mirror?.update(inside || !gfx.L.mirror || !gfx.target ? null : [gfx.target.width, gfx.target.height].map(v => Math.max(1, Math.round(v * gfx.L.mirror))), camera, plane, plane.position.y - sh, lamps); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
   if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; if (!$("panel").classList.contains("collapsed")) drawGraphics(); showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
