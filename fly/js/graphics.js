@@ -53,7 +53,7 @@ export class Graphics {
   guard() {
     const c = this.renderer.domElement; let since = 0; this.lost = false;
     c.addEventListener("webglcontextlost", () => {
-      this.lost = true; since = performance.now(); this.asked = []; this.running = null; this.onlost?.();
+      this.lost = true; since = performance.now(); this.asked = []; this.running = null; this.coming = null; this.onlost?.();
       const look = () => { if (!this.lost) return; if (document.hidden) since = performance.now(); else if (performance.now() - since > 5000) return this.onlost?.(true); setTimeout(look, 500); }; setTimeout(look, 500);
     });
     c.addEventListener("webglcontextrestored", () => {
@@ -94,15 +94,38 @@ export class Graphics {
     return this.named = (full.match(/^ANGLE \([^,]*, (.*?)(?: \(0x| Direct3D| OpenGL|,|\)$)/)?.[1] ?? "").replace(/\((R|TM)\)/gi, "").trim();
   }
   /** The person's choice: a level, or null for automatic. */
-  choose(level) { this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.spent.from = this.spent.cap = null; this.set(this.phone ? Math.min(this.top, 1.6) : this.top); this.keep(); }
+  choose(level) { this.coming = null; this.auto = !level; if (level) this.level = level; this.spent.tries = 0; this.spent.from = this.spent.cap = null; this.set(this.phone ? Math.min(this.top, 1.6) : this.top); this.keep(); }
   keep() { try { localStorage.setItem(this.key, JSON.stringify({ ...(this.lean && this.phone ? { lean: true } : {}), pick: this.auto ? "auto" : this.level, level: this.level, ratio: +this.ratio.toFixed(2) })); } catch { /* not kept */ } }
   set(ratio = this.top) {
     const { photoZ, fine, photos, aniso, reach } = this.L; Object.assign(this.quality, { photoZ, fine, photos, aniso, reach }); this.shade.resize(this.L.shade); this.ratio = ratio; this.spent.sum = this.spent.n = this.spent.slow = 0; this.took.length = 0;
     this.defines(); this.target?.dispose(); this.target?.depthTexture?.dispose(); this.target = null; this.size(); this.changed?.();
   }
-  defines() {
-    const want = { SHADE: this.L.shade > 0, DETAIL: this.L.detail && !!this.detail }; let other = false; for (const [k, on] of Object.entries(want)) if (on !== k in LOOK.defines) { other = true; if (on) LOOK.defines[k] = 1; else delete LOOK.defines[k]; }
-    if (other && this.scene) LOOK.renew(this.scene);
+  defines() { if (this.wants(this.L) && this.scene) LOOK.renew(this.scene); }
+  /** Notes what the shaders of a level are built with. True: that is something else than before. */
+  wants(L) {
+    const want = { SHADE: L.shade > 0, DETAIL: L.detail && !!this.detail }; let other = false; for (const [k, on] of Object.entries(want)) if (on !== k in LOOK.defines) { other = true; if (on) LOOK.defines[k] = 1; else delete LOOK.defines[k]; }
+    return other;
+  }
+  /**
+   * Another level in the middle of a flight. Its shaders take the graphics driver one to three seconds, and the picture stood still for that long. So
+   * they are built beforehand, one after the other, while the flight goes on with the old ones; the level changes once all are there.
+   */
+  turn(level) { this.coming = { level, list: null, since: performance.now() }; }
+  prepare(scene, camera) {
+    const c = this.coming, R = this.renderer, old = { ...LOOK.defines }, next = { ...LEVELS[c.level], ...(this.phone ? PHONE[c.level] : {}) }, t0 = performance.now(), known = o => R.properties.get(o).programs;
+    const other = this.wants(next), back = () => { for (const k in LOOK.defines) delete LOOK.defines[k]; Object.assign(LOOK.defines, old); };
+    if (!c.list) { c.list = []; const met = new Set(); if (other) scene.traverse(o => [o.material].flat().forEach(m => { if (m && !met.has(m) && known(m) && (m.userData.shaded || m.defines === LOOK.defines)) { met.add(m); c.list.push([o, m]); } })); c.had = new Set(R.info.programs); }
+    const one = [], target = R.getRenderTarget(), late = performance.now() - c.since > 30000; let fresh = null; R.setRenderTarget(this.target);      // the shaders depend on where the picture goes
+    // one at a time, and the next only when the driver has finished: several at once held up the picture for half a second
+    const waits = () => { fresh = R.info.programs.filter(p => !c.had.has(p)); return fresh.length > 0; };
+    while (!waits() && c.list.length && performance.now() - t0 < 2) {
+      const [o, m] = c.list.pop(); if (!known(m)) continue;                // thrown away in the meantime
+      const kids = o.children, all = o.material; o.children = one; o.material = m; LOOK.redo(m); R.compile(o, camera, scene); o.children = kids; o.material = all; back(); LOOK.redo(m); this.wants(next);
+    }
+    back(); R.setRenderTarget(target);
+    if (fresh.length && !late) { const p = fresh[0]; if (p.isReady()) { p.getUniforms(); p.getAttributes(); c.had.add(p); } return; }
+    if (c.list.length && !late) return;
+    this.coming = null; this.level = c.level; this.set(Math.min(this.top, 1.1)); this.keep();
   }
   resize(w, h) { this.w = Math.max(1, w); this.h = Math.max(1, h); this.size(true); }
   /** Pixels from top to bottom of the drawn world. */
@@ -204,7 +227,7 @@ export class Graphics {
       u.uHaloK.value = 0; if (this.night) this.glow(R, u);
       this.sheet.material = this.last; R.setRenderTarget(null); R.render(this.wall, this.eye); u.uNook.value = u.uHalo.value = u.uFrom.value = null;
     }
-    this.clock(false);
+    this.clock(false); if (this.coming) this.prepare(scene, camera);
   }
   glow(R, u) {
     const h = this.halo, draw = (m, from, to, first) => { u.uFrom.value = from.texture; u.uStep.value.set(1 / from.width, 1 / from.height); u.uFirst.value = first ? 1 : 0; this.sheet.material = m; R.setRenderTarget(to); R.render(this.wall, this.eye); }, clears = R.autoClear;
@@ -220,7 +243,7 @@ export class Graphics {
   }
   /** since: time since the last picture [s]; idle: nothing to be learned from it (loading, out of sight). Sharpness first, then the level if that is automatic. */
   tune(since, idle) {
-    const s = this.spent; if (idle || since > 1) { s.sum = s.n = 0; this.took.length = 0; s.gaps = []; return; }
+    const s = this.spent; if (idle || since > 1 || this.coming) { s.sum = s.n = 0; this.took.length = 0; s.gaps = []; return; }
     s.sum += since; if (this.phone) (s.gaps ??= []).push(since); if (++s.n < 8 || s.sum < 1.5) return;
     // on a phone the usual gap counts: a few late pictures while the landscape comes in say nothing about the chip
     const usual = this.phone ? s.gaps.sort((a, b) => a - b)[Math.floor(s.gaps.length * 0.7)] : 0; s.gaps = []; const each = usual || s.sum / s.n, now = performance.now(), work = this.took.length > 2 ? this.took.sort((a, b) => a - b)[Math.floor(this.took.length * 0.8)] : null; this.fps = Math.round(1 / each); this.work = work; s.sum = s.n = 0; this.took.length = 0;
@@ -228,13 +251,13 @@ export class Graphics {
     if (slow) {
       s.calm = 0; if (++s.slow < 2 && !(work > FULL * 1.15)) return; s.slow = 0; if (s.up) { s.up = false; s.wait = now + 20000 * 2 ** Math.min(5, ++s.tries); }
       const to = this.ratio * (work ? Math.min(0.92, Math.max(0.7, Math.sqrt(ROOM / work))) : 0.85);
-      if (this.ratio > low * 1.02) { this.ratio = Math.max(low, to); this.size(); s.wait = Math.max(s.wait, now + 8000); this.keep(); } else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; this.set(Math.min(this.top, 1.1)); this.keep(); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; s.wait = now + 20000 * 2 ** Math.min(5, s.tries++); this.changed?.(); }
+      if (this.ratio > low * 1.02) { this.ratio = Math.max(low, to); this.size(); s.wait = Math.max(s.wait, now + 8000); this.keep(); } else if (this.auto && this.level !== "low") { this.lowered = now; this.turn(NAMES[NAMES.indexOf(this.level) - 1]); } else if (this.quality.reach > 0.3) { this.quality.reach *= 0.7; s.wait = now + 20000 * 2 ** Math.min(5, s.tries++); this.changed?.(); }
       return;
     }
     s.slow = 0; if (now < s.wait) return; const up = Math.min(top, this.ratio * 1.12);
     if (this.ratio < top * 0.98) { if ((work !== null ? work * (up / this.ratio) ** 2 < ROOM : each < 1 / 57) && ++s.calm > (work !== null ? 2 : 4)) { s.calm = 0; s.up = true; this.ratio = up; this.size(); this.keep(); } return; }
     const full = this.L.reach; if (this.quality.reach < full * 0.99) { if ((work !== null ? work < ROOM * 0.8 : each < 1 / 57) && ++s.calm > 4) { s.calm = 0; this.quality.reach = Math.min(full, this.quality.reach / 0.7); this.changed?.(); } return; }     // fast again: trees and houses come back
-    s.up = false; if (this.auto && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.level = NAMES[NAMES.indexOf(this.level) + 1]; this.set(Math.min(this.top, 1.1)); this.keep(); }
+    s.up = false; if (this.auto && NAMES.indexOf(this.level) < 2 && work !== null && work < 6 && !(now - this.lowered < 120000) && ++s.calm > 5) { s.calm = 0; this.turn(NAMES[NAMES.indexOf(this.level) + 1]); }
   }
   /**
    * The same for phones, which don't tell how long the graphics chip works: only the time between pictures counts. Below 45 a second it draws
@@ -249,7 +272,7 @@ export class Graphics {
       s.from ??= { each, ratio: this.ratio }; const least = this.ratio <= low * 1.02;
       if (s.from.each * 0.93 < each && (least || this.ratio < s.from.ratio * 0.62) && s.from.ratio > low * 1.3) { s.cap = { each: each * 1.25, until: now + 90000 }; this.ratio = s.from.ratio; s.from = null; this.size(); this.keep(); return; }
       if (!least) { this.ratio = Math.max(low, this.ratio * 0.78); this.size(); s.wait = Math.max(s.wait, now + 8000); this.keep(); }
-      else if (this.auto && this.level !== "low") { this.level = NAMES[NAMES.indexOf(this.level) - 1]; this.lowered = now; s.from = null; this.set(Math.min(this.top, 1.1)); this.keep(); }
+      else if (this.auto && this.level !== "low") { this.lowered = now; s.from = null; this.turn(NAMES[NAMES.indexOf(this.level) - 1]); }
       return;
     }
     // the last step up cost smoothness: take it back and wait longer before the next try

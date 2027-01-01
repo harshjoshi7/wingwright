@@ -30,7 +30,7 @@ function decode(bytes, at, n, step) {
 }
 
 export const GROUND_GLSL = `
-uniform sampler2D uField, uNear, uMid, uFar, uCover, uTown, uBuilt;
+uniform sampler2D uField, uNear, uMid, uFar, uCover, uBuilt;
 // Only the pictures that count at this place are read: reading all four everywhere cost more than the rest of a distant hill.
 vec3 groundPicture(vec2 p, vec2 dx, vec2 dy) {
   float m = max(abs(p.x), abs(p.y)); vec3 g = vec3(0.);
@@ -48,7 +48,7 @@ export class Terrain {
     this.photos = { on: true, queue: [], active: 0, ok: 0, failed: 0, waiting: new Map(), come: [] };
     this.views = {};
     const grey = new THREE.DataTexture(new Uint8Array([96, 104, 84, 255]), 1, 1); grey.colorSpace = THREE.SRGBColorSpace; grey.needsUpdate = true; const none = new THREE.DataTexture(new Uint8Array(4), 1, 1); none.needsUpdate = true;
-    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uTown: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none]; SEA.uPeaks.value.set(0, 0);
+    this.uniforms = { uField: { value: grey }, uNear: { value: grey }, uMid: { value: grey }, uFar: { value: grey }, uCover: { value: none }, uBuilt: { value: none } }; this.blank = [grey, none]; SEA.uPeaks.value.set(0, 0);
     this.mat = this.material(null); this.stats = { loaded: 0, visible: 0, photos: 0 };
     const cz = ROOT_Z, cx = Math.floor(lonToTileX(frame.lon0, cz)), cy = Math.floor(latToTileY(frame.lat0, cz)); this.roots = [];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) this.roots.push(this.tile(cz, cx + dx, cy + dy));
@@ -74,7 +74,7 @@ export class Terrain {
     // a small version of each picture first, so there is a landscape to look at while the sharp ones arrive
     const quick = ["Field", "Near", "Mid"].map(k => put(`u${k}`, `${k.toLowerCase()}-quick.avif`, true).catch(() => {})); Promise.all(quick).then(() => { this.painted = true; });
     let missing = null; const tried = p => p.catch(e => { missing ??= e; });          // a picture that does not come takes none of the others with it
-    await Promise.all([tried(put("uFar", "far.avif", true)), tried(put("uCover", "cover.png", false)), tried(put("uTown", "trees.png", false)), ...quick]);
+    await Promise.all([tried(put("uFar", "far.avif", true)), tried(put("uCover", "cover.png", false)), ...quick]);
     for (const k of ["Field", "Near", "Mid"]) await tried(put(`u${k}`, `${k.toLowerCase()}.avif`, true));
     if (missing) throw missing;
     files.forget(this.dir);
@@ -232,12 +232,7 @@ export class Terrain {
           #endif
           g = mix(g, waterCol(p, vW.y, px, py, vAir / dist, dist, body, sunny, deep), wet);
         }
-        if (uDay < .7) {                                                                            // street lamps where the land-cover map shows a town
-          vec2 t = p / ${2 * MID}., q = p / 42. + (textureGrad(uNoise, p / 2600., px / 2600., py / 2600.).rg - .5) * 2., id = floor(q), f = fract(q) - .5; float town = textureGrad(uTown, t + .5, px / ${2 * MID}., py / ${2 * MID}.).b * step(far, ${MID}.) * (1. - wet) * smoothstep(90., 190., max(abs(dot(p - uRun.xy, vec2(-uRun.w, uRun.z))), 120. + max(-dot(p - uRun.xy, uRun.zw), dot(p - uRun.xy, uRun.zw) - uRunSize.x)));
-          float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453), e = (abs(px.x) + abs(py.x) + abs(px.y) + abs(py.y)) / 42.;
-          float lamp = step(.45, h) * ((1. - smoothstep(.01, .09 + e, length(f))) * 1.5 + .06 * (1. - smoothstep(0., .5, length(f))));
-          g += mix(vec3(1., .58, .25), vec3(1., .86, .66), step(.8, h)) * town * mix(lamp, .04, smoothstep(.35, 1.1, e)) * (1. - smoothstep(.1, .7, uDay));
-        }
+        if (uDay < .7) g += g0 * streetLight(cameraPosition.xz + vAir.xz, dist) * 1.6 * (1. - .7 * wet);                 // street lamps (lights.js)
         if (uDay < .62 && dist < 6000.) g += g0 * lampLight(cameraPosition + vAir);
         diffuseColor.rgb = g;`)
         .replace("#include <colorspace_fragment>", `if (far > 50000.) { vec3 d = vAir / dist; d.y = max(d.y, 0.) + .012; gl_FragColor.rgb = mix(gl_FragColor.rgb, skyCol(normalize(d)), smoothstep(50000., 60500., far)); }

@@ -46,7 +46,7 @@ export class Shade {
 export function shaded(root) {
   const sunlit = THREE.ShaderChunk.lights_fragment_begin.replace("getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight );\n#ifdef SHADE\ndirectLight.color *= lightAt(vWorld + inverseTransformDirection(nonPerturbedNormal, viewMatrix) * .07, .06);\n#endif");
   root.traverse(o => [o.material].flat().forEach(m => {
-    if (!m?.isMeshStandardMaterial || m.userData.shaded) return; m.userData.shaded = true; const before = m.onBeforeCompile, key = m.customProgramCacheKey();
+    if (!m?.isMeshStandardMaterial || m.userData.shaded) return; m.userData.shaded = true; Object.assign(m.defines ??= {}, LOOK.defines); const before = m.onBeforeCompile, key = m.customProgramCacheKey();
     m.onBeforeCompile = function (sh, r) {
       before.call(this, sh, r); Object.assign(sh.uniforms, AIR);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWorld;").replace("#include <project_vertex>", "#include <project_vertex>\nvWorld = (modelMatrix * vec4(transformed, 1.)).xyz;");

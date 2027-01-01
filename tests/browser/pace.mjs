@@ -3,7 +3,7 @@
 // CARD=strong asks for the faster of two graphics cards; the answer names the card that was really used.
 // PHONE=iphone or android shows the page as a phone does (size, sharpness, touch), upright; AIRPORT=LXGB flies elsewhere.
 // OVER=-2700,750,120,57 starts there instead of on the approach: metres east, north and above the runway, heading.
-// AIRCRAFT=navion takes another aircraft, VIEW=cockpit another view.
+// AIRCRAFT=navion takes another aircraft, VIEW=cockpit another view, HOUR=20.5 another time of day, RAIN=0.8 rain.
 // Without an address it tests this folder. Every address is flown `ROUNDS` times in turn, so that a busy moment hits all.
 // Prints per flight: screen rate, pictures a second, gaps between pictures [ms] as middle/90 %/99 %/longest, work of the
 // processor and the graphics card per picture, and how unevenly the ground moves from picture to picture [%].
@@ -44,7 +44,8 @@ const all = []; try {
     await send("Page.navigate", { url: `${base}/fly/#aircraft=${process.env.AIRCRAFT || "c172p"}` }); await sleep(500); await until("document.body.classList.contains('ready-to-fly')"); await sleep(1500);
     if (process.env.AIRPORT) { await js(`(() => { const a = document.getElementById("airport"); a.value = [...a.options].findIndex(o => o.textContent.includes("${process.env.AIRPORT}")); a.dispatchEvent(new Event("change")); })()`); await until(`__sim.place.icao === "${process.env.AIRPORT}" && __sim.land.there && !!__sim.town?.crowns`); }
     await js("document.querySelector('[data-start=air]').click()"); await sleep(1000); if (process.env.OVER) { const [E, N, h, t] = process.env.OVER.split(",").map(Number), a = t * Math.PI / 360; await js(`(() => { const x = [...__sim.x]; x[0] = ${N}; x[1] = ${E}; x[2] = -(__sim.land.raw(0, 0) + ${h}); x.splice(9, 4, ${Math.cos(a)}, 0, 0, ${Math.sin(a)}); __sim.x = x; })()`); }
-    if (process.env.VIEW) { await js(`document.querySelector('[data-cam=${process.env.VIEW}]').click()`); await until(`__sim.cam === "${process.env.VIEW}"`, 5); }
+    for (const [id, v] of [["clock", process.env.HOUR], ["rain", process.env.RAIN]]) if (v) await js(`(() => { const e = document.getElementById("${id}"); e.value = ${+v}; e.dispatchEvent(new Event("input")); })()`);
+    await js("document.querySelector('[data-start=air]').click()"); await sleep(1000); if (process.env.VIEW) { await js(`document.querySelector('[data-cam=${process.env.VIEW}]').click()`); await until(`__sim.cam === "${process.env.VIEW}"`, 5); }
     const size = await js("({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, level: __gfx.level, card: (() => { const g = __gfx.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; })() })"), x = size.w / 2, y = size.h * .3;
     const turn = async s => { let at = x, way = 9; const t = Date.now(); await finger("mousePressed", x, y); while (Date.now() - t < s * 1000) { at += way; if (at > size.w * .72 || at < size.w * .28) way = -way; await finger("mouseMoved", at, y + 25 * Math.sin(at / 90)); await sleep(12); } await finger("mouseReleased", at, y); };
     await turn(6); const row = { site: name, round, ...size };                                                     // the picture settles

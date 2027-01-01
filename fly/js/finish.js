@@ -12,6 +12,7 @@ const common = {
   wwSun: AIR.uSun, wwLight: AIR.uSunCol, wwDay: AIR.uDay, wwStorm: AIR.uRain,
   wwAGL: { value: 0 }, wwLand: { value: null }, wwClouds: AIR.uCloudMap, wwLayer: AIR.uLayer,
   wwSky: AIR.uZen, wwHorizon: AIR.uHor, wwNoise: AIR.uNoise,
+  uLampOn: AIR.uLampOn, uLampP: AIR.uLampP, uLampC: AIR.uLampC,
 };
 export function updateFinish(plane, inside, terrain, height) {
   common.wwLand.value = terrain.uniforms.uNear.value;
@@ -37,7 +38,8 @@ uniform float wwSize, wwInside, wwDay, wwStorm;
 uniform vec3 wwSun, wwLight, wwSky, wwHorizon, wwSeat;
 uniform sampler2D wwNoise, wwLand, wwClouds;
 uniform float wwAGL, wwPanel, wwIce;
-uniform vec3 wwOrigin, wwLayer;
+uniform vec3 wwOrigin, wwLayer, uLampP[4], uLampC[4];
+uniform float uLampOn;
 `;
 const coating = `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
@@ -116,6 +118,11 @@ const coating = `
     outgoingLight += diffuseColor.rgb * bounce * ao;
     outgoingLight = mix(outgoingLight, sky * vec3(.88,.94,1.), fresnel);
     outgoingLight += wwLight * sunUp * pow(sunSpot, 140.) * sheen * (.39 + .85 * grazing);
+    // the aircraft's own lamps on its skin (lights.js)
+    if (uLampOn > 0.) for (int i = 0; i < 4; i++) {
+      vec3 to = wwAxes * (uLampP[i] - wwOrigin) - wwBody; float q = dot(to, to);
+      outgoingLight += (diffuseColor.rgb + .04) * uLampC[i] * (.12 + .88 * max(dot(wwAxes * wn, to) / sqrt(q + 1e-5), 0.)) * .09 / (.02 + q);
+    }
     outgoingLight *= clamp(1. + dim + grain * .071 - .60 * joint - .52 * heads, .32, 1.16);
   #endif
 `;

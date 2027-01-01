@@ -8,7 +8,7 @@ import { Terrain } from "./terrain.js";
 import { Runway } from "./runway.js";
 import { Scenery } from "./scenery.js";
 import { AIRPORTS } from "./airports.js";
-import { SkySystem } from "./sky.js";
+import { AIR as LIGHT, SkySystem } from "./sky.js";
 import { Precipitation, Seat } from "./precipitation.js";
 import { HANGAR } from "./ready.js";
 import { CHALLENGES, MEDALS, medal, landingScore } from "./challenges.js";
@@ -33,6 +33,7 @@ import { installDesk } from "./desk.js";
 import { ICE_LIMIT } from "./systems.js";
 import { Graphics } from "./graphics.js";
 import { shaded } from "./shade.js";
+import { AircraftLamps } from "./lights.js";
 import { Mirror } from "./mirror.js";
 import { Waves } from "./water.js";
 import { finishAircraft, finishCabin, updateFinish } from "./finish.js";
@@ -86,19 +87,8 @@ const windows = new Windows(plane, () => !model || cabin.ready, [plane.userData.
 /** What the plate on the panel says about the aircraft. */
 function placard() { const kt = v => `${Math.round(v / KT)} KT`; return [design?.name ?? "Navion", ["MAX MASS", `${Math.round(AC.m)} KG`], ["WINGSPAN", `${AC.b.toFixed(1)} M`], ...(design ? [["STALL", kt(design.predict.vsEAS)], ...(VNE < Infinity ? [["NEVER EXCEED", kt(VNE)]] : [])] : [])]; }
 const blob = rgb => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0"), glowTex = blob("255,255,255");
-// position lights: red on the left wing, green on the right, white at the tail, and a flash twice every 1.2 s
-const lamps = [[0xff2a1a, -1], [0x22ff66, 1], [0xffffff, 0], [0xffffff, -1], [0xffffff, 1]].map(([color, side], i) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); s.userData = { side, flash: i > 2 }; scene.add(s); return s; });
-/** Where the lamps sit, just clear of the skin: the outermost point of each drawn wing, which moves with it as it bends, and the rearmost point of the aircraft. */
-let lampsAt = null;
-function lampSpots() {
-  if (lampsAt) return lampsAt; plane.updateMatrixWorld(true); const back = plane.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), best = new Map([-1, 1, 0].map(k => [k, { d: -1e9 }]));
-  plane.traverse(o => {
-    const p = o.isMesh && !o.userData.blur && o.geometry.attributes.position; if (!p) return; m.multiplyMatrices(back, o.matrixWorld);
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m); for (const [k, b] of best) { const d = k ? k * v.y + 0.01 * v.x : -v.x - 0.2 * Math.abs(v.y); if (d > b.d) Object.assign(b, { d, o, p, i }); } }
-  });
-  return lampsAt = new Map([...best].map(([k, { o, p, i }]) => [k, to => { o.updateWorldMatrix(true, false); return to.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).add(v.set(-0.06 * !k, 0.06 * k, 0).applyQuaternion(plane.quaternion)); }]));
-}
+  r.addColorStop(0, `rgba(${rgb},1)`); r.addColorStop(0.55, `rgba(${rgb},${rgb[0] === "0" ? 0.6 : 0.15})`); r.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }, shadowTex = blob("0,0,0");
+const lamps = new AircraftLamps(scene, plane, drawn ? design?.model : null, glider);
 const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, fog: false }));
 shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 11; scene.add(shadow);
 const hud = new Hud($("hud"), $("dials")), sound = new Sound(design?.kind, matchMedia("(pointer: coarse)").matches);
@@ -776,8 +766,9 @@ function frame(now) {
   desk?.scene();
   sky.follow(plane.position);
   updateFinish(plane, inside, S.land, sh);
-  lamps.forEach(l => { const { side, flash } = l.userData, t = now / 1000 % 1.2; l.visible = !(S.systems?.enabled && S.systems.electric) && plane.visible && !(side && side === S.env.lost) && sky.night > 0.35 && !(inside && !side) && (!flash || t < 0.06 || (t > 0.16 && t < 0.22)); l.scale.setScalar(flash ? 2.2 : 0.7); l.position.set(0, 0, 0); lampSpots().get(side)(l.position); if (!side) { _v.subVectors(camera.position, l.position).normalize(); const back = -_v.dot(_v2.set(1, 0, 0).applyQuaternion(plane.quaternion)); l.material.opacity = Math.max(0, Math.min(1, (back - 0.17) / 0.34)); } });      // the white one shines backwards, 70 degrees to each side, and fades out beyond
-  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8, (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2);
+  LIGHT.uPix.value = (gfx?.pixels ?? 1) / Math.tan(camera.fov * D2R / 2) / 2;
+  lamps.update(!(S.systems?.enabled && S.systems.electric), S.env.lost, inside, Math.max(0, Math.min(1, 1 - (sh - 300) / 150)), now / 1000);
+  S.strip.updatePapi(S.x[0], S.x[1], -S.x[2] + 0.8);
   if (S.landing && S.contacts.length > 2 && Math.hypot(S.x[3], S.x[4]) < 1) scoreLanding();
   if (menu.on) { if (!desk?.open) menuCamera(dtReal); } else updateCamera(dtReal);
   const visualDt = S.paused ? 0 : dtReal;
@@ -798,7 +789,7 @@ function frame(now) {
   }
   if ($("out").clientWidth !== view.w || $("out").clientHeight !== view.h) layout();
   sky.update(visualDt, camera, S.wind); sea?.update(visualDt, S.wind, S.place.icao); S.town.update(camera, S.wind, dtReal);
-  S.land.deliver(); if (gfx) { gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.dark(sky.night); mirror?.update(inside || !gfx.L.mirror || !gfx.target ? null : [gfx.target.width, gfx.target.height].map(v => Math.max(1, Math.round(v * gfx.L.mirror))), camera, plane, plane.position.y - sh, lamps); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
+  S.land.deliver(); if (gfx) { S.town.streets.update(gfx.renderer, camera); gfx.shade.update(camera, Math.max(1, camera.position.y + curvatureDrop(-camera.position.z, camera.position.x) - displayGround(-camera.position.z, camera.position.x)), plane, Math.max(12, AC.b * 0.75), S.town.group.children, S.town.stamp); gfx.dark(sky.night); mirror?.update(inside || !gfx.L.mirror || !gfx.target ? null : [gfx.target.width, gfx.target.height].map(v => Math.max(1, Math.round(v * gfx.L.mirror))), camera, plane, plane.position.y - sh, [lamps.group, lamps.lamps.mesh]); gfx.render(scene, camera); } curtain(); gfx?.tune(since, document.hidden || !opened || !S.land.there);
   if (hud.touch) drawTouch(); else drawKeys();
   if ((counterTimer -= dtReal) < 0) { counterTimer = 0.1; if (!$("panel").classList.contains("collapsed")) drawGraphics(); showCounters({ a: a.diag, nz, agl: kg === null ? NaN : S.clearance(kg) }); }
   // HUD
@@ -917,4 +908,4 @@ function curtain() {
 }
 requestAnimationFrame(frame);
 window.__setSeed = n => { windSeed = n; S.wf = new WindField({ W20: S.wind, turbW20: S.turb * 45 * KT, seed: n }); };
-window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map; window.__camera = camera; window.__wreck = wreck; window.__menu = menu; window.__crashView = crashView; window.__pause = pause; window.__windows = windows; window.__cabin = cabin;   // for automated checks
+window.__sim = S; window.__gfx = gfx; window.__input = input; window.__plane = plane; window.__THREE = THREE; window.__euler = () => eulerFromQuat(S.x); window.__ap = () => S.ap; window.__map = map; window.__camera = camera; window.__wreck = wreck; window.__menu = menu; window.__crashView = crashView; window.__pause = pause; window.__windows = windows; window.__cabin = cabin; window.__lamps = lamps;   // for automated checks

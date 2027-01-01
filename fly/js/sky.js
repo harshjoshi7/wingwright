@@ -64,6 +64,8 @@ export const AIR = {
   uRelief: { value: null }, uReliefReady: { value: 0 },
   uVolume: { value: 0 }, uWinter: { value: 0 }, uBeam: { value: new THREE.Vector4() }, uBeamK: { value: 0 },
   uGlare: { value: 1 }, uRun: { value: new THREE.Vector4() }, uRunSize: { value: new THREE.Vector4() },                       // how far lamps go beyond white (graphics.js); the runway: corner and direction, length, width, displaced thresholds
+  uPix: { value: 800 }, uLampOn: { value: 0 }, uLampAt: { value: new THREE.Vector3() }, uLampP: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, uLampC: { value: [0, 1, 2, 3].map(() => new THREE.Color(0, 0, 0)) },      // lights.js: pixels per unit of the view's tangent; the aircraft's own lamps
+  uStreet: { value: null }, uStreetAt: { value: new THREE.Vector4() },                                                             // the light of the street lamps on the ground: whole area and close by; where the close part lies, its half width, that of the area (0: none)
   uMirror: { value: null }, uMirrorM: { value: new THREE.Matrix4() }, uMirrorK: { value: 0 },                                  // the aircraft upside down, for a wet runway (mirror.js)
   uCloudMap: { value: null }, uLayer: { value: new THREE.Vector3() },
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
@@ -97,24 +99,37 @@ float lightAt(vec3 w, float off) {
 }
 #endif
 `,
-  /** Builds every material below root anew with the current choice. */
-  renew(root) { root.traverse(o => [o.material].flat().forEach(m => { if (!m) return; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return; m.needsUpdate = true; })); },
+  /** Builds one material anew with the current choice. False: the choice doesn't concern it. */
+  redo(m) { if (!m) return false; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return false; m.needsUpdate = true; return true; },
+  /** The same for every material below root. */
+  renew(root) { root.traverse(o => [o.material].flat().forEach(LOOK.redo)); },
 };
-// Light that lamps throw on the ground after dark: those of the runway, and the landing light of the aircraft.
+// Light that lamps throw on the ground after dark: those of the runway, the aircraft's own, and the street lamps.
 export const LAMPS_GLSL = `
-uniform vec4 uRun, uRunSize, uBeam; uniform float uBeamK;
+uniform vec4 uRun, uRunSize, uBeam, uStreetAt; uniform float uBeamK, uLampOn, uPix; uniform vec3 uLampAt, uLampP[4], uLampC[4]; uniform sampler2D uStreet;
+// street lamps at the point p, seen from dist metres away. No derivatives, so it may stand in a branch.
+vec3 streetLight(vec2 p, float dist) {
+  if (uStreetAt.w < 1. || uDay > .7) return vec3(0.);
+  vec2 a = p / uStreetAt.w, b = (p - uStreetAt.xy) / uStreetAt.z; float rim = max(abs(b.x), abs(b.y)), near = 1. - smoothstep(.8, .96, rim), texel = dist / uPix * 1.5; vec3 sum = vec3(0.); ivec2 n = textureSize(uStreet, 0); float one = float(n.y);
+  if (near < 1. && max(abs(a.x), abs(a.y)) < .995) sum = textureLod(uStreet, vec2((a.x * .5 + .5) / 1.5, a.y * .5 + .5), log2(max(1., texel * one / (2. * uStreetAt.w)))).rgb * (1. - near);
+  if (near > 0.) sum += textureLod(uStreet, vec2((2. + b.x * .5 + .5) / 3., b.y * .25 + .25), log2(max(1., texel * one / (4. * uStreetAt.z)))).rgb * near;
+  return sum * (1. - smoothstep(.12, .62, uDay));
+}
 vec3 lampLight(vec3 w) {
   float dark = 1. - smoothstep(.12, .62, uDay); vec3 sum = vec3(0.);
   if (uBeamK > 0. && dark > 0.) {                                  // two overlapping pools, long and soft, straight ahead
     vec2 d = w.xz - uBeam.xy; float ahead = dot(d, uBeam.zw), off = dot(d, vec2(-uBeam.w, uBeam.z)) / (3.2 + .15 * max(ahead, 0.));
-    sum += vec3(1., .93, .8) * uBeamK * dark * 2.8 * smoothstep(1., 26., ahead) * (1. - smoothstep(110., 340., ahead)) / (1. + ahead * ahead / 4200.) * exp(-off * off);
+    sum += vec3(1., .93, .8) * uBeamK * dark * 1.7 * smoothstep(1., 26., ahead) * (1. - smoothstep(110., 340., ahead)) / (1. + ahead * ahead / 4200.) * exp(-off * off);
   }
+  if (uLampOn > 0. && distance(w, uLampAt) < 70.) for (int i = 0; i < 4; i++) { vec3 to = uLampP[i] - w; float q = dot(to, to); sum += uLampC[i] * (.45 + .55 * max(to.y, 0.) / sqrt(q + .01)) * 1.5 / (1.2 + q); }
   vec2 d = w.xz - uRun.xy; float s = dot(d, uRun.zw), c = dot(d, vec2(-uRun.w, uRun.z)), half_ = uRunSize.y * .5;
   if (dark <= 0. || uRunSize.x < 1. || abs(c) > half_ + 30. || s < -40. || s > uRunSize.x + 40.) return sum;
   float a = s - clamp(floor(s / 60. + .5) * 60., 0., uRunSize.x), k = abs(c) - half_ - 1.5, r = a * a + k * k;                          // edge lamps every 60 m
-  sum += vec3(1., .85, .6) * dark * 2.6 / (1. + r * .22) * (1. - smoothstep(200., 700., r));
-  float row = 1. - smoothstep(half_, half_ + 5., abs(c)), g1 = s - uRunSize.z + 2., g2 = uRunSize.x - uRunSize.w + 2. - s, r1 = s + 3., r2 = uRunSize.x + 3. - s;
-  sum += dark * row * (vec3(.12, 1., .32) * (1.5 / (1. + g1 * g1 * .8) + 1.5 / (1. + g2 * g2 * .8)) + vec3(1., .12, .08) * (1.1 / (1. + r1 * r1 * .8) + 1.1 / (1. + r2 * r2 * .8)));
+  sum += vec3(1., .85, .6) * dark * .62 / (1. + r * .16) * (1. - smoothstep(200., 700., r));
+  float row = 1. - smoothstep(half_, half_ + 5., abs(c)), one = c - floor(c / 3. + .5) * 3., g1 = s - uRunSize.z + 2., g2 = uRunSize.x - uRunSize.w + 2. - s, r1 = s + 3., r2 = uRunSize.x + 3. - s;
+  // lamps in the pavement shine along it, each in its own direction: green towards the approach, red towards the runway
+  float side = exp(-one * one * 1.4);
+  sum += dark * row * side * (vec3(.08, 1., .3) * .5 * (smoothstep(-.3, .6, -g1) / (1. + g1 * g1 * 1.1) + smoothstep(-.3, .6, -g2) / (1. + g2 * g2 * 1.1)) + vec3(1., .07, .04) * .5 * (smoothstep(-.3, .6, r1) / (1. + r1 * r1 * 1.1) + smoothstep(-.3, .6, r2) / (1. + r2 * r2 * 1.1)));
   return sum;
 }`;
 // inAir: thin is the mean of exp(-y / 2200) between the camera and the point. Written as the difference of the two
