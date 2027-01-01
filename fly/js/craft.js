@@ -3,11 +3,9 @@
 // at the centre of gravity) and says which parts move, bend, break off or hide from the pilot.
 import * as THREE from "three";
 import { GEAR, LIMITS } from "./physics.js";
-import { AIR } from "./sky.js";
 
-const glow = new THREE.Color();
 
-const STAMP = "?v=20261231b";                                  // as in index.html one folder up
+const STAMP = "?v=20270101c";                                  // as in index.html one folder up
 const script = name => new Promise((done, fail) => {
   const s = document.createElement("script"); s.src = `../js/${name}.js${STAMP}`; s.async = false; s.onload = done; s.onerror = () => fail(new Error(`js/${name}.js did not load`)); document.head.append(s);
 });
@@ -56,7 +54,7 @@ export async function buildCraft(s) {
     movers.elevL.userData.turn(ctrl.de); movers.elevR.userData.turn(ctrl.de);     // positive: trailing edge down
     movers.ailR.userData.turn(ctrl.da); movers.ailL.userData.turn(-ctrl.da);      // positive: right one down
     movers.rud.userData.turn(ctrl.dr);                                            // positive: trailing edge left
-    const rpm = 600 * turning + 2100 * throttle; c.prop.userData.spin(-rpm / 60 * 2 * Math.PI * dt, Math.max(0, Math.min(1, (rpm - 150) / 400))); const S = AIR.uSunCol.value, top = Math.max(S.r, S.g, S.b); disc.material.color.setRGB(1, 1, 1); if (top > 0) disc.material.color.lerp(glow.copy(S).multiplyScalar(1 / top), 0.6); disc.material.color.multiplyScalar(0.12 + 0.88 * AIR.uDay.value);
+    const rpm = 600 * turning + 2100 * throttle; c.prop.userData.spin(-rpm / 60 * 2 * Math.PI * Math.min(dt, 1 / 40), Math.max(0, Math.min(1, (rpm - 150) / 400)), Math.min(1, rpm / 2000), root.userData.within ? 0.6 : 0.25);
     parts.gear.visible = !gearUp;
     parts.legs.forEach((l, i) => { const k = contacts?.find(q => q.name === s.gear[i].name); l.position.y = l.userData.rest + (k ? Math.min(k.pen, 0.3) : 0); });
     parts.legs[0].rotation.y = ctrl.dr / (LIMITS.dr * Math.PI / 180) * GEAR.steer_max;              // same law as gearForces in physics.js

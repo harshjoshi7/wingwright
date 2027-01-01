@@ -88,7 +88,8 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
 
   const hangar = async (mode) => {
     const { p, errors, drag } = await open(`${site}?view=${mode}`, 390, 760, { 'ww-seen': '1' }); await p.waitForFunction(() => window.WWHangar && document.body.classList.contains('loaded'), null, { timeout: 60000 }); await p.waitForTimeout(1600);
-    const at = await p.evaluate(() => { for (let y = innerHeight * 0.3; y < innerHeight; y += 12) for (let x = 60; x < innerWidth - 60; x += 12) if ([-30, 0, 30].every((d) => document.elementFromPoint(x + d, y)?.tagName === 'CANVAS')) return [x, y]; return null; });
+    const room = () => p.evaluate(() => { for (let y = innerHeight * 0.3; y < innerHeight; y += 12) for (let x = 60; x < innerWidth - 60; x += 12) if ([-30, 0, 30].every((d) => document.elementFromPoint(x + d, y)?.tagName === 'CANVAS')) return [x, y]; return null; });
+    let at = await room(); for (let i = 0; i < 20 && !at; i++) { await p.waitForTimeout(500); at = await room(); }      // a slow computer needs longer for the page to settle
     const look = () => p.evaluate(() => { const { controls: c, camera: k } = WWHangar.view; return { turn: c.getAzimuthalAngle(), far: c.getDistance(), x: k.view.offsetX, y: k.view.offsetY }; });
     if (!at) { say(false, `${mode}: room for two fingers`); return p.close(); } const [x, y] = at, a = await look();
     await drag([[x, y]], (i, k) => [50 * k, 0]); const b = await look(); say(Math.abs(b.turn - a.turn) > 0.1, `${mode}: one finger turns the aircraft`);

@@ -1,12 +1,11 @@
 // Ready aircraft drawn from FlightGear models (GPL, each in its own folder under aircraft/), converted by tools/flightgear.py.
 // What moves in them (surfaces, wheels, needles, drums) is a node with its rule: which of the simulator's values it follows,
 // by which table, about which axis. Everything here is in the model's axes: x aft, y up, z to port, in metres.
-import { propBlur } from "../../js/propblur.js?v=20261231b";
+import { propBlur, YELLOW } from "../../js/propblur.js?v=20270101c";
 import * as THREE from "three";
 import { load, shell, glow, clamp, to, wrap } from "./modelkit.js";
 import { displays } from "./screens.js";
 import { finishCabin } from "./finish.js";
-import { AIR } from "./sky.js";
 import { OUTSIDE } from "./touch.js";
 
 const D2R = Math.PI / 180, KT = 0.514444;
@@ -72,10 +71,19 @@ function readings(s, now, look) {
   };
 }
 
-/** The blur of a propeller that turns too fast to see (js/propblur.js one folder up). tips: yellow blade tips. */
-function blur([x, y, z, R, blades, tips], root) {
-  const m = propBlur(R, { blades, tips: !!tips, deep: 0.06 * R + 0.05 }); m.rotation.y = -Math.PI / 2; m.position.set(x, y, z); root.add(m);
-  return (rpm, dt) => { m.visible = rpm > 350; m.material.opacity = Math.min(1, (rpm - 350) / 350); m.material.color.setScalar(0.12 + 0.88 * AIR.uDay.value); m.rotateZ(dt * (0.9 + rpm / 2500)); };
+// the blades of each model: widest chord over the radius, colour ahead and behind, painted ends
+const BLADES = {
+  c172p: { front: 0x24262a }, dr400: { front: 0x8d9299 }, dhc6: { wide: 0.18, front: 0x2b2d31 }, cub: { front: 0xb98a5a, back: 0x6a4a2c, bands: [[0.68, 0x2b48a0], [0.84, 0xc01a22]] },
+  spitfire: { wide: 0.2, front: 0x202226, bands: YELLOW }, p51d: { wide: 0.2, front: 0x202226, bands: YELLOW },
+};
+/** A propeller that turns too fast to see (js/propblur.js one folder up), in the colours of the standing one. */
+function blur([x, y, z, R, blades], root, id) {
+  const m = propBlur(R, { blades, bands: [], ...BLADES[id] }); m.rotation.y = -Math.PI / 2; m.position.set(x, y, z); root.add(m);
+  // the blades of the file, which would go on turning as sharp as they stand, and the flat grey disc that some files show instead: away while this one is drawn
+  root.updateWorldMatrix(true, true); const mid = m.getWorldPosition(new THREE.Vector3()), box = new THREE.Box3(), size = new THREE.Vector3(), own = [];
+  root.traverse(o => { if (o === m || !o.isMesh || o.userData.blur) return; box.setFromObject(o).getSize(size); if (box.distanceToPoint(mid) < 0.3 * R && Math.max(size.y, size.z) > 1.4 * R && size.x < 0.6 * R && Math.max(size.y, size.z) < 2.6 * R) { o.userData.disc = o.material.transparent; own.push(o); } });
+  const lay = m.quaternion.clone(), axis = new THREE.Vector3(0, 0, 1), q = new THREE.Quaternion(), fast = blades > 2 ? 1400 : 2000;
+  return (rpm, dt, within) => { const seen = Math.max(0, Math.min(1, (rpm - 120) / 160)); for (const o of own) o.visible = !o.userData.disc && seen < 1; const turn = m.userData.run(rpm / 60 * 2 * Math.PI * Math.min(dt, 1 / 40), seen, Math.min(1, rpm / fast), within ? 0.6 : 0.25); m.quaternion.copy(lay).multiply(q.setFromAxisAngle(axis, turn)); };
 }
 
 /** Windscreen of a file that has holes there: without it one looks through the empty nose at the country behind. Dark glass, slightly domed so that the sky in it changes from edge to edge, for the look from outside only. list: corners of the openings on one side. */
@@ -96,7 +104,7 @@ export async function buildModel(s) {
   const { root, cutWing } = shell(file.scene, [cx, 0, cy], [L.cut[0], cx - L.cut[1]], { eye: [cx - L.eye[0], -L.eye[2], cy - L.eye[1]], tilt: [-L.eye[3] * D2R, 0], tail: L.cut[1] + 1.5 - cx, back: L.back });
   const now = { gear: 1, n1: 25, rpm: 0, blades: 1 }; let seen = null;
   const tinted = move.mats.filter(m => m.transparent && !m.map && m.opacity < 0.7).map(m => [m, m.opacity]);                     // eyes get used to a tinted canopy, a picture does not
-  root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); if (screen) screen.visible = !v; for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0]));
+  root.userData.model = { dir, now, look: L, rig: move, inside: v => { if (v !== seen) { seen = v; move.view(v); if (screen) screen.visible = !v; for (const [m, o] of tinted) m.opacity = v ? o * 0.25 : o; } } }; root.userData.model.inside(false); const discs = (L.props || []).map(p => blur(p, root.children[0], s.model));
   const stroke = OUTSIDE[s.model].stroke, GIVE = 0.06;             // the wheels of these files hang free by what the struts give at rest (tools/ready.js): only more than that presses them in
   root.userData.drive = ({ c, dt, gearUp, side, motor = 0, power = 0, turning = 1, contacts = [], alpha = 0 }) => {
     const wheels = contacts.filter(k => k.name !== "nose"); now.gear = to(now.gear, gearUp ? 0 : 1, dt / 6); now.flap = c.flap || 0; now.brk = c.airbrake || 0; now.burn = Math.max(0, (power - 0.61) / 0.39);
@@ -104,7 +112,7 @@ export async function buildModel(s) {
     now.rpm = L.rpm ? L.rpm[0] * turning + (L.rpm[1] - L.rpm[0]) * Math.sqrt(Math.max(0, power)) : 0; now.n1 = 24 * turning + 72 * Math.sqrt(Math.max(0, power)); now.n2 = 60 * turning + 40 * Math.sqrt(Math.max(0, power));
     now.motor = motor;
     move.set(now, dt); cutWing(side);
-    discs.forEach((f,i) => f(motor && -Math.sign(L.props[i][2]) === motor ? now.rpm*.32 : now.rpm,dt));
+    discs.forEach((f,i) => f(motor && -Math.sign(L.props[i][2]) === motor ? now.rpm*.32 : now.rpm,dt,root.userData.within));
   };
   root.userData.stop = () => { now.rpm = now.n1 = now.n2 = now.burn = 0; move.set(now, 0); for (const f of discs) f(0, 0); };      // the engines stand still at once: a crash
   root.userData.drive({ c: { de: 0, da: 0, dr: 0 }, dt: 0, side: 0 });
