@@ -77,7 +77,7 @@ vec3 waterCol(vec2 p, float level, vec2 px, vec2 py, vec3 v, float dist, vec3 bo
   #endif
   body *= 1. + 1.6 * clamp(dot(s, -uSun.xz), -.3, .5) * uDay;                                                    // light shines through the slopes that face the sun
   vec3 c = mix(body, sky, f);
-  // the sun in every small mirror that is tilted the right way
+  // the sun in every small mirror that is tilted the right way, brightest towards the sun and soft at the sides
   vec3 h = normalize(uSun - v); float hy = max(h.y, .05); vec2 z = -h.xz / hy - s; float vv = max(var, .0025);
   float glint = exp(-.5 * dot(z, z) / vv) / (6.2832 * vv) * (.02 + .98 * pow(max(1. - max(dot(h, -v), 0.), 0.), 5.)) / (4. * hy * hy * hy * hy * max(-v.y, .1 + sig * .5));
   float few = 1. - smoothstep(.25, 3., foot); if (glint > .002 && few > 0.) {                                   // close by a pixel holds only a few mirrors: single sparks that come and go, not a white sheet
@@ -85,7 +85,7 @@ vec3 waterCol(vec2 p, float level, vec2 px, vec2 py, vec3 v, float dist, vec3 bo
     float h1 = seaHash(one), h2 = seaHash(two), t1 = .5 + .5 * sin(uTime * (3. + 5. * h1) + 40. * h1), t2 = .5 + .5 * sin(uTime * (3. + 5. * h2) + 40. * h2);
     float spark = mix(h1 * h1 * h1 * t1, h2 * h2 * h2 * t2, k) * 8.; glint *= mix(1., spark, few);
   }
-  float shine = 1. - exp(-5. * glint); c += uSunCol * shine * mix(1.15, .8, smoothstep(0., .25, -uSun.y + .25)) * uDay * sunny * smoothstep(-.01, .06, uSun.y);
+  float shine = min(.36 * log(1. + 7. * glint), 2.4); c += uSunCol * shine * mix(1.15, .8, smoothstep(0., .25, -uSun.y + .25)) * uDay * sunny * smoothstep(-.01, .06, uSun.y);
   if (uCrests > 0.) {                                                                      // whitecaps: on the steepest waves near by, as a mean from afar
     float break_ = smoothstep(.02, .3, uCrests * gust * 9. - .28 + length(s) * .9) * smoothstep(.5, .72, textureGrad(uNoise, w / 47., px / 47., py / 47.).b);
     c = mix(c, vec3(.78, .83, .86) * uTint * (.35 + .65 * sunny), mix(uCrests * gust, break_ * .8, a * b) * deep);
