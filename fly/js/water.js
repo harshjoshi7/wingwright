@@ -37,6 +37,7 @@ export class Waves {
     }
     SEA.uSeaCol.value.setRGB(...colour); const g = SEA.uSeaWind.value; g.z = (g.z + g.x * 0.5 * w.U * dt) % 23000; g.w = (g.w + g.y * 0.5 * w.U * dt) % 23000;
     w.run(dt); for (let i = 0; i < 2 * N; i++) this.list[i].w = w.phase[i];
+    if (dt < 1 / 90 && (this.rest = !this.rest)) return;      // on a fast screen every second picture is enough: nobody sees waves move in 1/144 s
     const R = this.renderer, was = R.getRenderTarget(); R.setRenderTarget(this.rt); R.render(this.sheet, this.eye); R.setRenderTarget(was);
   }
 }
