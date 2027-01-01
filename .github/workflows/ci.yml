@@ -98,6 +98,8 @@ jobs:
         run: node tests/browser/cockpit.js
       - name: A broken wing and the pieces of a crash do not pass through anything
         run: node tests/browser/solid.js
+      - name: The lamps of every aircraft sit on it, and street lamps stand at every airport
+        run: node tests/browser/lights.js
   flight-model:
     runs-on: ubuntu-latest
     timeout-minutes: 45

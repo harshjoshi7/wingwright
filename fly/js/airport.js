@@ -20,7 +20,7 @@ export function geometry(s, into = new THREE.BufferGeometry()) {
 }
 
 /** How one shape is drawn many times. iPos: place and turn about the vertical; iCol: the colour of what the owner paints. */
-const many = step => ({
+export const many = step => ({
   head: "attribute vec3 place, face; attribute vec4 paint, iPos; attribute vec3 iCol;",
   main: `float c = cos(iPos.w), s = sin(iPos.w); vec3 p = place * ${step.toFixed(9)}; pos = iPos.xyz + vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
       nor = vec3(c * face.x - s * face.z, face.y, s * face.x + c * face.z); vC = mix(iCol, vec3(1.), paint.a) * paint.rgb * paint.rgb;`,

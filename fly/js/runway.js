@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { curvatureDrop } from "./geo.js";
 import { Strip } from "./strip.js";
 import { AIR, surface } from "./sky.js";
-import { shapes, crowd } from "./airport.js";
+import { shapes, geometry } from "./airport.js";
+import { Lamps, lantern, inset, approach } from "./lights.js";
 
 // Markings after ICAO Annex 14 (simplified), drawn in metres by the shader so that they stay sharp up close:
 // s from the landing threshold in the landing direction, c to the right of the centreline.
@@ -97,50 +98,35 @@ export class Runway extends Strip {
         glow += vec3(1., .81, .53) * shine * wet * (1. - .81 * uDay) * 1.7;
       }` }, { uSize: { value: new THREE.Vector4(this.L, this.W, this.dispA, this.dispB) }, uIds: { value: this.ids } });
     const m = new THREE.Mesh(g, mat); m.renderOrder = 10; m.frustumCulled = false; this.group.add(m);
-    // lights: edge (white), threshold (green), runway end (red), PAPI on the left of each aim point; one draw call
-    this.lamps = []; const lamp = (p, h, colour, size) => { this.lamps.push([p.E, h - curvatureDrop(p.N, p.E), -p.N, ...new THREE.Color(colour), size]); return this.lamps.length - 1; };
-    const at = (s, c, colour, size = 1) => lamp(this.point(s, c), this.elev(s) + 0.5, colour, size), white = 0xfff2d6, green = 0x35ff6a, red = 0xff3b30;
-    for (let s = 0; s <= this.L; s += 60) for (const c of [-1, 1]) at(s, c * (this.W / 2 + 1.5), white);
-    for (let c = -this.W / 2; c <= this.W / 2; c += 3) { at(this.dispA - 2, c, green); at(this.L - this.dispB + 2, c, green); at(-3, c, red); at(this.L + 3, c, red); }
-    this.papi = [0, 1].map(end => {
+    // lights: edge (white), threshold (green), runway end (red), PAPI on the left of each aim point, approach. Each has a fixture close
+    // by and a point with glare from afar (lights.js). dir: the way the beam goes, 1 along the runway from A to B, -1 back.
+    const L = this.lamps = new Lamps(), along = (dir, up = 0) => [this.ux.E * dir * Math.cos(up), Math.sin(up), -this.ux.N * dir * Math.cos(up)], turn = dir => this.hdg + (dir > 0 ? 0 : Math.PI), spot = (s, c, up) => { const p = this.point(s, c); return [p.E, this.elev(s) + up - curvatureDrop(p.N, p.E), -p.N]; };
+    const white = 0xffe9c4, green = [0.03, 1, 0.3], red = [1, 0.03, 0.015], stands = [], rings = [], tints = [];
+    for (let s = 0; s <= this.L; s += 60) for (const c of [-1, 1]) { const at = c * (this.W / 2 + 1.5); stands.push(...spot(s, at, 0), 0); L.add(spot(s, at, 0.45), white, 260, { aim: along(1, 0.05), lobe: -2, glass: 0.055 }); }
+    const row = (s, dir, hue) => { for (let k = -Math.floor(this.W / 6); k <= this.W / 6; k++) { rings.push(...spot(s, 3 * k, 0.08), turn(dir)); tints.push(...hue); L.add(spot(s, 3 * k, 0.115), new THREE.Color(...hue), 420, { aim: along(dir, 0.06), lobe: 3, glass: 0.03 }); } };
+    row(this.dispA - 2, -1, green); row(this.L - this.dispB + 2, 1, green); row(-3, 1, red); row(this.L + 3, -1, red);
+    const boxes = []; this.papi = [0, 1].map(end => {
       // four units left of the runway as seen by the landing pilot, 9 m apart; setting angles 3.5, 3.17, 2.83, 2.5 deg
-      // from the runway edge outwards (ICAO Annex 14, Vol. I, 5.3.5)
-      const aim = this.aimPoint(end); return { aim, units: [0, 1, 2, 3].map(i => ({ i: at(aim.s, (end ? 1 : -1) * (this.W / 2 + 15 + 9 * i), 0xffffff, 2.4), angle: [3.5, 3.17, 2.83, 2.5][i] })) };
+      // from the runway edge outwards (ICAO Annex 14, Vol. I, 5.3.5). Three lenses each.
+      const aim = this.aimPoint(end), dir = end ? 1 : -1; return { aim, units: [0, 1, 2, 3].map(i => {
+        const c = dir * (this.W / 2 + 15 + 9 * i); boxes.push(...spot(aim.s, c, 0), turn(dir)); return { i: [-0.38, 0, 0.38].map(x => L.add(spot(aim.s + 0.66 * dir, c + x, 0.53), 0xffffff, 9000, { aim: along(dir, 0.05), lobe: 12, glass: 0.11 })), angle: [3.5, 3.17, 2.83, 2.5][i] };
+      }) };
     });
-    // what the lamps sit in; only worth drawing from close by
-    const stands = [], boxes = []; for (let q = 0; q <= this.L; q += 60) for (const c of [-1, 1]) { const p = this.point(q, c * (this.W / 2 + 1.5)); stands.push(p.E, this.elev(q) - curvatureDrop(p.N, p.E), -p.N, 0); }
-    for (const [end, u] of this.papi.entries()) for (const i of [0, 1, 2, 3]) { const p = this.point(u.aim.s, (end ? 1 : -1) * (this.W / 2 + 15 + 9 * i)); boxes.push(p.E, this.elev(u.aim.s) - curvatureDrop(p.N, p.E), -p.N, this.hdg + (end ? 0 : Math.PI)); }
-    shapes().then(S => { if (this.gone) return; this.fixtures = [crowd(S.lamp, stands), crowd(S.papi, boxes)].map(({ geo, mat, cast }) => { cast.dispose(); const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; this.group.add(m); return m; }); }).catch(e => console.warn("runway lamps", e));
-    this.lampMat = new THREE.ShaderMaterial({ uniforms: { ...AIR, uH: { value: 800 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-      vertexShader: `attribute vec4 lamp; uniform float uDay, uH, uGlare; varying vec3 vC; varying float vA, vG;
-        #include <common>
-        #include <logdepthbuf_pars_vertex>
-        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv; float px = lamp.w * mix(uGlare > 1. ? 1.5 : 2.6, .7, uDay) * uH / max(1., -mv.z); gl_PointSize = clamp(px, mix(2.6, 1.6, uDay) * lamp.w, uH * .06); vC = lamp.rgb; vG = (uGlare - 1.) * smoothstep(.15, 1.6, px); vA = mix(1., .5, uDay) * clamp(px * .9, .1, 1.);
-          #include <logdepthbuf_vertex>
-        }`,
-      fragmentShader: `varying vec3 vC; varying float vA, vG;
-        #include <logdepthbuf_pars_fragment>
-        void main() {
-          #include <logdepthbuf_fragment>
-          float r = length(gl_PointCoord - .5) * 2., k = 1. - smoothstep(0., 1., r); gl_FragColor = vec4(mix(vC, vec3(1.), pow(k, 4.) * .7) * (k * k + pow(k, 6.)), vA);
-          #include <colorspace_fragment>
-          gl_FragColor.rgb *= 1. + vG * k * k * k * k;
-        }` });
-    this.light(); land?.heights.catch(() => {}).then(() => {         // approach lights stand on the ground, so they wait for it; without heights they stay out
-      if (land.disposed || !land.hMid || this.ap.icao === "LXGB") return;
-      for (const end of [0, 1]) for (let k = 1; k <= 14; k++) for (const c of k === 10 ? [-13, -10, -7, -4, -1.5, 0, 1.5, 4, 7, 10, 13] : [-1.5, 0, 1.5]) { const p = this.point(end ? this.L - this.dispB + 30 * k : this.dispA - 30 * k, c), s = this.local(p.N, p.E).s; if (s < -4 || s > this.L + 4) lamp(p, Math.max(land.raw(p.N, p.E) + 1.2, this.elev(s)), white, 1.3); }
-      this.light();
+    shapes().then(S => {
+      if (this.gone) return; const bulb = new THREE.Color(white).toArray(), put = (s, p, c, test) => lantern(geometry(s, new THREE.InstancedBufferGeometry()), s.step, p, c, test), bare = n => Array(3 * n).fill(1);
+      this.boxes = put(S.papi, boxes, bare(8), `paint.b > paint.r + .03 && p.z < -.5`); this.fixtures = [put(S.lamp, stands, stands.filter((_, i) => i % 4 === 0).flatMap(() => bulb), `p.y > .378`), this.boxes, inset().crowd(rings, tints)]; this.group.add(...this.fixtures); this.shown = null;
+    }).catch(e => console.warn("runway lamps", e));
+    this.group.add(L.build().mesh); land?.heights.catch(() => {}).then(() => {         // approach lights stand on the ground, so they wait for it; without heights they stay out
+      if (land.disposed || this.gone || !land.hMid || this.ap.icao === "LXGB") return; const poles = [];
+      for (const end of [0, 1]) for (let k = 1; k <= 14; k++) for (const c of k === 10 ? [-13, -10, -7, -4, -1.5, 0, 1.5, 4, 7, 10, 13] : [-1.5, 0, 1.5]) { const at = end ? this.L - this.dispB + 30 * k : this.dispA - 30 * k, p = this.point(at, c), s = this.local(p.N, p.E).s, dir = end ? 1 : -1; if (s < -4 || s > this.L + 4) { const y = Math.max(land.raw(p.N, p.E) + 1.2, this.elev(s)) - curvatureDrop(p.N, p.E); poles.push(p.E, y, -p.N, turn(dir)); L.add([p.E + 0.1 * dir * this.ux.E, y, -p.N - 0.1 * dir * this.ux.N], white, 3600, { aim: along(dir, 0.1), lobe: 14, glass: 0.085 }); } }
+      if (!poles.length) return; const m = approach().crowd(poles, poles.filter((_, i) => i % 4 === 0).flatMap(() => new THREE.Color(white).toArray())); this.group.add(m); this.poles = m; L.build(); this.shown = null;
     });
-  }
-  light() {
-    const g = this.lampGeo ??= new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(this.lamps.flatMap(l => l.slice(0, 3)), 3)); g.setAttribute("lamp", new THREE.Float32BufferAttribute(this.lamps.flatMap(l => l.slice(3)), 4));
-    if (!this.points) { this.points = new THREE.Points(g, this.lampMat); this.points.frustumCulled = false; this.points.renderOrder = 12; this.group.add(this.points); }
   }
   // PAPI colours for an aircraft at (N, E, h): each unit is white if the eye is above its angle
-  updatePapi(N, E, h, pixels) {
-    const a = this.lampGeo.attributes.lamp; this.lampMat.uniforms.uH.value = pixels;
-    for (const p of this.papi) { const ang = Math.atan2(h - p.aim.h, Math.hypot(N - p.aim.N, E - p.aim.E)) * 180 / Math.PI; for (const u of p.units) { if (ang > u.angle) a.setXYZ(u.i, 1, 1, 1); else a.setXYZ(u.i, 1, 0.022, 0.01); } }
-    a.needsUpdate = true; const low = h - this.elev(0) < 150; this.fixtures?.forEach(m => { m.visible = low; });
+  updatePapi(N, E, h) {
+    let now = ""; const low = h - this.elev(0) < 150; for (const p of this.papi) { const ang = Math.atan2(h - p.aim.h, Math.hypot(N - p.aim.N, E - p.aim.E)) * 180 / Math.PI; for (const u of p.units) now += ang > u.angle ? 1 : 0; }
+    for (const m of [...(this.fixtures ?? []), this.poles]) if (m) m.visible = low; if (now === this.shown) return; this.shown = now;
+    this.papi.flatMap(p => p.units).forEach((u, k) => { const c = now[k] === "1" ? [1, 0.95, 0.86] : [1, 0.022, 0.01]; for (const i of u.i) this.lamps.hue(i, ...c); this.boxes?.geometry.attributes.iCol.setXYZ(k, ...c); }); this.lamps.sent("hue"); if (this.boxes) this.boxes.geometry.attributes.iCol.needsUpdate = true;
   }
   dispose(scene) { this.gone = true; scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.ids.dispose(); }
 }

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { surface, outline } from "./sky.js";
 import { unzip, NEAR, MID } from "./terrain.js";
 import { curvatureDrop } from "./geo.js";
+import { Streets } from "./lights.js";
 import { shapes, crowd, thing } from "./airport.js";
 import { Obstacles, readBuildings, small, hash } from "./obstacles.js";
 
@@ -21,7 +22,7 @@ const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Ar
 
 export class Scenery {                                              // drawn before the ground (renderOrder), so that no ground is painted where a house or a tree covers it
   constructor(scene, land, strip, icao, quality) {
-    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); this.group.renderOrder = -1; scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
+    this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); this.group.renderOrder = -1; scene.add(this.group); this.disposed = false; this.streets = new Streets(scene, land, quality.small); this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
     this.obstacles = new Obstacles((N, E) => land.raw(N, E), (i, j) => this.map && this.seen() ? this.cell(i, j) : null);
     this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }
@@ -31,6 +32,7 @@ export class Scenery {                                              // drawn bef
     readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands)).catch(e => console.warn("airliners", e));
     this.land.footprints(this.obstacles.items);
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
+    const spots = []; for (let o = 7 * boxes + polys; o < 7 * boxes + polys + 3 * stands; o += 3) spots.push(v[o] / 2, 0, -v[o + 1] / 2, v[o + 2] / 1e4); this.streets.load(this.map, spots).catch(e => console.warn("street lamps", e));
   }
   put(N, E) { return this.land.raw(N, E) - curvatureDrop(N, E); }
   add(geo, mat, shape = null) {                                                                     // shape: how the sun sees it, for the shadows
@@ -113,7 +115,8 @@ export class Scenery {                                              // drawn bef
           glow = glint * window * (.46 + .54 * grazing) * (1. - blind * .6);
           float night = 1. - smoothstep(.03,.49,uDay);
           vec3 bulb = mix(vec3(1.,.52,.21),vec3(.71,.86,1.),smoothstep(.71,.92,floorID));
-          glow += bulb * night * window * mix(.13,litRoom * (.44 - .30*blind),resolved);
+          glow += bulb * night * window * mix((.015 + .06 * smoothstep(.25, .95, seed)) * (shed ? .35 : 1.),litRoom * (.44 - .30*blind),resolved);
+          glow += c0 * streetLight(cameraPosition.xz + vAir.xz, dist) * (.35 + 1.1 * exp(-uv.y / 4.5));        // the street in front of the house
         } else if (vW.z > -1.5) {
           // Roof coordinates run along the local ridge on rectangular houses.
           // The outline mesh carries true horizontal coordinates in metres.
@@ -299,5 +302,5 @@ export class Scenery {                                              // drawn bef
   /** A tree of obstacles.js is knocked over: a stump stays. stand() puts all of them back. */
   fell(o) { this.fallen.push([o.from, o.k, o.wall]); o.from[o.k + 3] = o.wall = Math.min(1.2, o.wall * 0.1); this.cut = true; }
   stand() { for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
-  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.all.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
+  dispose() { this.disposed = true; this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.all.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
 }

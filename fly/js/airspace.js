@@ -1,3 +1,4 @@
+import { Lamps } from "./lights.js";
 import * as THREE from "three";
 import { AIR } from "./sky.js";
 import { curvatureDrop } from "./geo.js";
@@ -33,10 +34,14 @@ function commuter() {
     const discs = new THREE.Mesh(single(S.commuter_discs), new THREE.MeshBasicMaterial({vertexColors:true, transparent:true, opacity:.2, depthWrite:false, side:THREE.DoubleSide}));
     discs.renderOrder = 11; g.add(discs);
   }).catch(e => console.warn("traffic", e));
+  // position lights, flashes and landing light (lights.js), in the axes of this model: x right, the nose towards -z
+  const lamps = new Lamps(), flash = [];
   for (const d of [-1,1]) {
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(.13,12,8), new THREE.MeshBasicMaterial({color:d === 1 ? 0x29ff80 : 0xff3015}));
-    lamp.position.set(d*12.3,1.96,-.42); g.add(lamp);
+    lamps.add([d*12.3,1.96,-.42], new THREE.Color(...(d === 1 ? [.02,1,.22] : [1,.03,.015])), 60, { aim: [d*.819,0,-.574], lobe: 200.56 });
+    flash.push(lamps.add([d*12.3,1.96,-.3], 0xdcecff, 900));
   }
+  g.add(lamps.build().mesh);
+  g.userData.lights = t => { const w = (t + .4) % 1.2, on = w < .05 || (w > .15 && w < .2); flash.forEach(i => lamps.power(i, on ? 900 : 0)); lamps.sent("power"); };
   return g;
 }
 
@@ -57,6 +62,7 @@ export function airspace({scene, camera, S, plane, AC, displayGround}) {
     }
     traffic.visible = s.traffic;
     if (traffic.visible) {
+      traffic.userData.lights(performance.now() / 1000);
       const lead = trafficAt(current,S.t);
       traffic.position.set(lead.E,lead.h-curvatureDrop(lead.N,lead.E),-lead.N);
       traffic.rotation.set(0,-lead.hdg,-.13-.23*Math.sin(lead.angle)**2,"YXZ");
