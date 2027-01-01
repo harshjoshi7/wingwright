@@ -13,7 +13,12 @@ const common = {
   wwAGL: { value: 0 }, wwLand: { value: null }, wwClouds: AIR.uCloudMap, wwLayer: AIR.uLayer,
   wwSky: AIR.uZen, wwHorizon: AIR.uHor, wwNoise: AIR.uNoise,
 };
+const discs = [];
 export function updateFinish(plane, inside, terrain, height) {
+  for (const d of discs) {                                                // half its colour taken out: thin grey metal would turn blue
+    const c = d.userData.sky.copy(AIR.uZen.value).add(AIR.uHor.value), grey = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+    c.setRGB((c.r + grey) / 2, (c.g + grey) / 2, (c.b + grey) / 2).multiplyScalar(.45 * (.03 + .97 * AIR.uDay.value));
+  }
   common.wwLand.value = terrain.uniforms.uNear.value;
   common.wwAGL.value = height;
   common.wwOrigin.value.copy(plane.position);
@@ -178,7 +183,8 @@ export function finishAircraft(plane, id, span) {
   common.wwSeat.value.set(...plane.userData.parts.eye);
   common.wwSize.value = THREE.MathUtils.clamp(span / 11, .85, 1.65);
   plane.traverse(o => {
-    if (!o.isMesh) return;
+    if (o.userData.blur) discs.push(o);
+    if (!o.isMesh || o.userData.blur) return;
     for (const m of [o.material].flat()) {
       if (!m?.isMeshStandardMaterial) continue;
       if (m.userData.pane) { coat(m, "pane"); continue; }

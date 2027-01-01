@@ -32,6 +32,7 @@ async function lab(s, d) {
   say(v.fast && v.slow, `${d.name}: blades at rest, blur when it turns`); say(!errors.length, `${d.name}: ${errors.length} errors ${errors[0] || ''}`); await p.close();
 }
 
+const PROPS = { c172p: 1, dr400: 1, dhc6: 2, cub: 1, spitfire: 1, p51d: 1 };
 /** A flight in the simulator, 900 m up at V [m/s], with an own design or a ready aircraft. */
 async function flying(s, name, own, V) {
   const c = await s.browser.newContext({ viewport: { width: 700, height: 500 } }), p = await c.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.setDefaultTimeout(90000); await p.route('https://**/*', (r) => r.abort()); await p.addInitScript(DEEP);
@@ -45,6 +46,7 @@ async function flying(s, name, own, V) {
 async function fly(s, name, own, V, load) {
   const { p, errors, c } = await flying(s, name, own, V), tag = `${name} at ${V} m/s, wing gone at ${load} g`; await p.waitForTimeout(500);
   const disc = await p.evaluate(() => { let n = 0, o = 0; __plane.traverseVisible((q) => { if (q.userData.blur) { n++; o = q.material.opacity; } }); return [n, o]; }); if (own) say(disc[0] === 1 && disc[1] > 0.9, `${name}: the propeller shows as a blur in flight (${disc})`);
+  if (PROPS[name]) { const own = await p.evaluate(() => { const n = []; __plane.traverse((q) => { if ('disc' in q.userData) n.push(q.visible); }); return n; }); say(disc[0] === PROPS[name] && disc[1] > 0.9 && own.every((v) => !v), `${name}: ${disc[0]} blurred propellers, and the ${own.length} blades and discs of its file are away`); await c.close(); return; }
   await p.evaluate((g) => { const S = __sim; S.load = g; S.loseWing(1, { flutter: false, eas: 60, what: 'front spar cap' }); }, load); await p.waitForFunction(() => __see.far > 25); const r = await p.evaluate(() => ({ ...__see, shed: __wreck.shed.length, boxes: __wreck.shed[0].part.boxes.length, half: __wreck.shed[0].part.half }));
   say(r.shed === 1 && r.hull < 0.12, `${tag}: it never lies inside the aircraft (deepest ${(100 * r.hull).toFixed(1)} cm, ${(100 * r.first).toFixed(1)} at the break; ${r.n} pictures, half size ${r.half.map((v) => v.toFixed(2))})`); say(!errors.length, `${tag}: ${errors.length} errors ${errors[0] || ''}`); await c.close();
 }
@@ -57,7 +59,7 @@ async function crash(s, name, own, V, dive) {
 (async () => {
   const s = await local(), run = async (list, n) => { for (let i = 0; i < list.length; i += n) await Promise.all(list.slice(i, i + n).map((f) => f().catch((e) => say(false, e.message)))); };
   if (!only || only === 'lab') await run(DESIGNS.map((d) => () => lab(s, d)), 3);
-  if (!only || only === 'fly') await run([() => fly(s, 'trainer4', true, 60, 6.4), () => fly(s, 'tourer', true, 70, -4), () => fly(s, 'motorglider', true, 45, 7), () => fly(s, 'f16', false, 200, 9)], 2);
+  if (!only || only === 'fly') await run([() => fly(s, 'trainer4', true, 60, 6.4), () => fly(s, 'tourer', true, 70, -4), () => fly(s, 'motorglider', true, 45, 7), () => fly(s, 'f16', false, 200, 9), ...Object.keys(PROPS).map((n) => () => fly(s, n, false, 60))], 2);
   if (!only || only === 'crash') await run([() => crash(s, 'trainer4', true, 55, 25), () => crash(s, 'c172p', false, 60, 40), () => crash(s, 'a320', false, 120, 10)], 2);
   await s.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);
 })();
