@@ -4,8 +4,8 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/OrbitControls.js';
-import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20261231b';
-import { paintJob } from './livery.js?v=20261231b';
+import { COL, D2R, layout, buildAircraft, LIFT_RAMP } from './craft3d.js?v=20270101c';
+import { paintJob } from './livery.js?v=20270101c';
 
 export { LIFT_RAMP };
 

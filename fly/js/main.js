@@ -757,7 +757,7 @@ function frame(now) {
   if (model) plane.userData.drive({ c, motor: S.env.systems?.motor || 0, dt: S.paused || S.crashed ? 0 : dtReal, gearUp: S.gearUp || wreck.folded, side: S.env.lost, power: S.crashed ? 0 : S.power, turning: S.crashed ? 0 : S.turning, contacts: S.contacts, alpha: a.diag.V > 10 ? a.diag.alpha : 0 });
   else animateNavion(plane, c, S.crashed ? 0 : S.power, S.paused || S.crashed ? 0 : dtReal, S.contacts, S.gearUp || wreck.folded, S.crashed ? 0 : S.turning);
   if (design?.strength) bendWings(plane, Math.max(-1.5, Math.min(2.5, design.strength.tip * S.bend[0])) + (S.shake ? 0.35 * S.shake * Math.sin(now * 0.05) : 0), S.env.lost);
-  plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.15 : 1;
+  plane.userData.parts.disc.material.opacity *= S.cam === "cockpit" ? 0.7 : 1; plane.userData.within = S.cam === "cockpit";
   const inside = S.cam === "cockpit" && !menu.on && !wreck.on; plane.userData.parts.canopy.visible = plane.userData.parts.dash.visible = !inside; plane.userData.parts.hull.forEach(m => { m.visible = !inside; }); plane.userData.parts.cowl.visible = inside; cabin.group.visible = inside; cabin.show?.(inside);
   const sh = Math.max(0, -S.x[2] - gh);
   shadow.position.set(S.x[1], gh - curvatureDrop(S.x[0], S.x[1]) + 0.12, -S.x[0]);

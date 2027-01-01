@@ -5,8 +5,8 @@
  * Each page brings its own three.js under the name 'three', and physics.js, fuselage.js and airfoil.js must be loaded first.
  */
 import * as THREE from 'three';
-import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20261231b';
-import { propBlur } from './propblur.js?v=20261231b';
+import { paintJob, theme, tipColour, draw, FINISHES } from './livery.js?v=20270101c';
+import { propBlur } from './propblur.js?v=20270101c';
 
 const WW = window.WW;
 export const COL = {
@@ -274,9 +274,9 @@ export function buildAircraft(a, res, opts) {
     hub.add(bl, tip); hub.rotation.z = ang; hub.position.z = S.spinL * 0.75;
     bl.castShadow = true; prop.add(hub);
   });
-  const disc = propBlur(a.propDiam / 2); disc.position.z = S.spinL * 0.75; prop.add(disc); let creep = 0;
+  const disc = propBlur(a.propDiam / 2); disc.position.z = S.spinL * 0.75; prop.add(disc);
   /** Turns the propeller by d rad. seen: 0 while the eye still sees each blade, 1 when only the blur is left. */
-  prop.userData.spin = (d, seen) => { prop.rotation.z += d; creep -= Math.sign(d) * Math.min(0.045, Math.abs(d)); disc.rotation.z = creep - prop.rotation.z; disc.visible = seen > 0; disc.material.opacity = seen; prop.children[1].visible = prop.children[2].visible = seen < 0.7; };
+  prop.userData.spin = (d, seen, fast, spread) => { prop.rotation.z += d; disc.rotation.z = disc.userData.run(d, seen, fast, spread) - prop.rotation.z; prop.children[1].visible = prop.children[2].visible = seen < 0.7; };
   grp.add(prop);
   // cowl air intakes either side of the spinner
   [1, -1].forEach((sd) => {
