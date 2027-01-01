@@ -99,8 +99,10 @@ float lightAt(vec3 w, float off) {
 }
 #endif
 `,
-  /** Builds every material below root anew with the current choice. */
-  renew(root) { root.traverse(o => [o.material].flat().forEach(m => { if (!m) return; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return; m.needsUpdate = true; })); },
+  /** Builds one material anew with the current choice. False: the choice doesn't concern it. */
+  redo(m) { if (!m) return false; if (m.userData.shaded) { for (const k of ["SHADE", "DETAIL", "REVERSED"]) delete m.defines[k]; Object.assign(m.defines, LOOK.defines); } else if (m.defines !== LOOK.defines) return false; m.needsUpdate = true; return true; },
+  /** The same for every material below root. */
+  renew(root) { root.traverse(o => [o.material].flat().forEach(LOOK.redo)); },
 };
 // Light that lamps throw on the ground after dark: those of the runway, the aircraft's own, and the street lamps.
 export const LAMPS_GLSL = `

@@ -111,6 +111,9 @@ const FIT = {
 };
 const RED = [1, 0.03, 0.015], GREEN = [0.02, 1, 0.22], WHITE = [1, 0.93, 0.82], FLASH = [0.86, 0.93, 1];
 
+/** Several plain shapes as one, so that the graphics card is asked once. */
+const one = parts => { const p = parts.flatMap(g => [...g.toNonIndexed().attributes.position.array]), g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); return g; };
+
 export class AircraftLamps {
   /** plane: the drawn aircraft; id: of a ready one, or null; glider. */
   constructor(scene, plane, id, glider) {
@@ -154,7 +157,7 @@ export class AircraftLamps {
     } else if (kind === "beacon") {
       solid(new THREE.CylinderGeometry(0.045 * k, 0.05 * k, 0.03 * k, 18).rotateX(Math.PI / 2)).position.z = -0.005 * k; glass(RED, drop(0.04, 0.04, 0.062)).position.z = -0.03 * k; led(RED, new THREE.CylinderGeometry(0.012 * k, 0.012 * k, 0.05 * k, 8).rotateX(Math.PI / 2)).position.z = -0.04 * k; on.no.beacon = lamp(RED, 1, { ...body, glass: 0.03 * k });
     } else {                                                       // landing light: lenses behind a clear cover in the leading edge
-      solid(new THREE.CylinderGeometry(0.066 * k, 0.05 * k, 0.05 * k, 20).rotateZ(-Math.PI / 2)).position.x = -0.012 * k; for (const [y, z] of [[0, 0], [0.034, 0], [-0.034, 0], [0.017, 0.029], [-0.017, 0.029], [0.017, -0.029], [-0.017, -0.029]]) { const e = led(WHITE, new THREE.CircleGeometry(0.0135 * k, 12).rotateY(Math.PI / 2)); e.position.set(0.0145 * k, y * k, z * k); }
+      solid(new THREE.CylinderGeometry(0.066 * k, 0.05 * k, 0.05 * k, 20).rotateZ(-Math.PI / 2)).position.x = -0.012 * k; led(WHITE, one([[0, 0], [0.034, 0], [-0.034, 0], [0.017, 0.029], [-0.017, 0.029], [0.017, -0.029], [-0.017, -0.029]].map(([y, z]) => new THREE.CircleGeometry(0.0135 * k, 12).rotateY(Math.PI / 2).translate(0.0145 * k, y * k, z * k))));
       glass([0.9, 0.95, 1], new THREE.SphereGeometry(0.064 * k, 20, 8, 0, 2 * Math.PI, 0, Math.PI / 2).rotateZ(-Math.PI / 2).scale(0.5, 1, 1)).position.x = 0.012 * k; on.no.land = lamp(WHITE, 1, { lobe: 24, glass: 0.055 * k });
     }
   }
