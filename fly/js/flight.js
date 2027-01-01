@@ -303,7 +303,7 @@ export class Flight {
   checkGround(c) {
     const C = dcm(this.x), x = this.x;
     const down = r => C[2] * r[0] + C[5] * r[1] + C[8] * r[2], N = r => x[0] + C[0] * r[0] + C[3] * r[1] + C[6] * r[2], E = r => x[1] + C[1] * r[0] + C[4] * r[1] + C[7] * r[2];
-    const below = r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.02, end = (r, why) => this.crash(why, this.water?.(N(r), E(r)) ? "water" : "ground");
+    const below = r => -(x[2] + down(r)) < this.ground(N(r), E(r)) - 0.02, end = (r, why) => this.water?.(N(r), E(r)) ? this.crash("You came down on water", "water") : this.crash(why);
     const hit = (this.gearUp ? TOUCH.belly : TOUCH.hard).find(below); if (hit) return end(hit, this.gearUp && !hit[3] ? "Belly landing: gear was up" : STRUCK[hit[3]]);
     const push = gearForces(x, c, this.env); this.skids = push.skids; const blow = push.skids.find(k => k.vUp < -TAIL_BLOW); if (blow) return this.crash(`${STRUCK[1]} at ${Math.round(-blow.vUp * 196.85)} ft/min`);
     // told once for each time the tail comes down, not for every little hop
@@ -336,6 +336,6 @@ export class Flight {
     const C = dcm(this.x), v = [0, 1, 2].map(i => C[i] * this.x[3] + C[3 + i] * this.x[4] + C[6 + i] * this.x[5]), V = Math.hypot(...v);
     const [n, e] = this.x, h = (a, b) => this.known(n + a, e + b) ?? 0, into = v[2] + (v[0] * (h(8, 0) - h(-8, 0)) + v[1] * (h(0, 8) - h(0, -8))) / 16;      // speed into the ground, on a slope too
     const calm = (kind === "water" || !this.onRunway() ? 1.6 : 2) * this.vStall(1);      // a belly landing holds together, a dash along the ground does not
-    this.on.crash?.(why, { kind, v, V, violent: V > 12 && (kind === "building" || kind === "tree" || into > (kind === "water" ? 4 : 7) || C[8] < 0.7 || V > calm) });
+    this.on.crash?.(why, { kind, v, V, violent: V > 12 && (kind === "building" || kind === "tree" || into > (kind === "water" ? 5 : 7) || C[8] < 0.7 || V > calm) });
   }
 }
