@@ -303,14 +303,14 @@ export class Terrain {
     } });
   }
   /** Cars and aircraft that now stand in the scene: the photos lose the printed ones. list: readParked() of obstacles.js, boxes(o): [x, z, width, length, bottom, top] in metres. */
-  stands(list, boxes, reach) {
+  stands(list, boxes) {
     if (!this.source.look || !this.source.shade) return; const [sE, sN] = this.source.shade, map = (N, E) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; };
     const things = list.map(o => {
       const c = Math.cos(o.turn), s = Math.sin(o.turn), [u, v] = map(o.N, o.E), m = (map(o.N, o.E + 100)[0] - u) / 100, air = o.kind > 6; let r = 0;
       const shapes = boxes(o).flatMap(([x, z, w, l, low, top]) => [low, (low + top) / 2, top, 0].slice(0, low ? 3 : 4).map(h => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([i, j]) => { const a = (x + i * w / 2) * o.size, b = (z + j * l / 2) * o.size, E = c * a - s * b + sE * h * o.size, N = -(s * a + c * b) + sN * h * o.size; r = Math.max(r, Math.hypot(E, N) + 2); return [E * m, -N * m]; })));
       return [u, v, r * m, air, (air ? 1.1 : .55) * m, shapes];
     });
-    this.worker.postMessage({ things, from: reach < .9 ? 18 : 17 }); for (const t of this.tiles.values()) if (t.z > 14 && t.tex) this.forgetPhoto(t);
+    this.worker.postMessage({ things, from: 17 }); for (const t of this.tiles.values()) if (t.z > 14 && t.tex) this.forgetPhoto(t);
   }
   /** Every picture: hands over at most two photos, because each takes the graphics card a moment. */
   deliver() {

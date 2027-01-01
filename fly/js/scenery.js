@@ -287,7 +287,7 @@ export class Scenery {                                              // drawn bef
   }
   async cars(list) {
     this.taken = new Set(); for (const o of list) { const r = KINDS[o.kind].boxes.reduce((m, b) => Math.max(m, b[2] / 2, b[3] / 2), 0) * o.size + 2; for (let i = Math.floor((o.E - r) / 4); i <= (o.E + r) / 4; i++) for (let j = Math.floor((o.N - r) / 4); j <= (o.N + r) / 4; j++) this.taken.add(i * 8192 + j); }      // no tree grows here
-    const p = new Parked(list, (N, E) => this.put(N, E), (...m) => this.add(...m), () => this.q.reach); await p.load(); if (this.disposed) p.dispose(); else { this.parked = p; this.land.stands(list, o => [...KINDS[o.kind].boxes, ...(TAIL[KINDS[o.kind].name] ?? [])], this.q.reach); }
+    const p = new Parked(list, (N, E) => this.put(N, E), (...m) => this.add(...m), () => this.q.reach); await p.load(); if (this.disposed) p.dispose(); else { this.parked = p; this.land.stands(list, o => [...KINDS[o.kind].boxes, ...(TAIL[KINDS[o.kind].name] ?? [])]); }
   }
   // ---------------------------------------------------------------- windsocks beside both touchdown zones
   socks() {
