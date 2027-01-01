@@ -1,10 +1,12 @@
 // What a crash looks like. A violent one breaks the aircraft into nose, middle, tail and wings, which tumble, dig in and
 // slide to a stop (how they move: debris.js), with torn-off scraps, marks in the ground, fire and smoke, or spray over
-// water. After a gentle one the aircraft slides on its belly.
+// water. After a gentle one the aircraft slides on its belly, or comes down on water in one piece (hydro.js).
 import * as THREE from "three";
-import { AIRFRAME_POINTS, eulerFromQuat } from "./physics.js";
+import { AIRFRAME_POINTS, dcm, eulerFromQuat } from "./physics.js";
 import { curvatureDrop } from "./geo.js";
 import { Part, Scraps, Slide, thrown, together, rnd } from "./debris.js";
+import { Ditching } from "./hydro.js";
+import { Foam, Spray } from "./foam.js";
 import { pointsOn, boxesOf, around as whole } from "./solid.js";
 
 const PUFFS = 700, SCRAPS = 170, TRACK = 900, LOGS = 160;
@@ -134,20 +136,20 @@ function open(from, m) {
 export class Wreck {
   /** ground(N, E) -> drawn height. */
   constructor(scene, ground) {
-    this.scene = scene; this.ground = ground; const floor = (x, z) => ground(-z, x); this.puffs = new Puffs(scene); this.metal = new Metal(scene); this.logs = new Logs(scene); this.marks = new Marks(scene, floor);
+    this.scene = scene; this.ground = ground; const floor = (x, z) => ground(-z, x); this.puffs = new Puffs(scene); this.metal = new Metal(scene); this.logs = new Logs(scene); this.marks = new Marks(scene, floor); this.foam = new Foam(scene); this.drops = new Spray(scene);
     this.pieces = []; this.shed = []; this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; this.field = { ground: floor };
   }
-  clear() { this.hull = null; this.next = []; for (const p of this.pieces) this.drop(p); this.pieces = []; this.puffs.clear(); this.metal.clear(); this.logs.clear(); this.marks.clear(); this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; }
+  clear() { this.hull = null; this.next = []; for (const p of this.pieces) this.drop(p); this.pieces = []; this.puffs.clear(); this.metal.clear(); this.logs.clear(); this.marks.clear(); this.foam.clear(); this.drops.clear(); this.on = false; this.slide = null; this.fires = []; this.t = this.knock = 0; }
   /** Everything, with the wings that broke off in flight. */
   reset() { this.clear(); for (const p of this.shed) this.drop(p); this.shed = []; }
   drop(p) { this.scene.remove(p.mesh); if (p.dark) this.scene.remove(p.dark); p.mats?.forEach(m => m.dispose()); }
   floor(p) { return this.ground(-p.z, p.x); }
 
   /** What stands around a part: looked up again when it has moved on. O: obstacles.js. */
-  around(O, water, wind) {
+  around(O, water, wind, wave = null) {
     const seen = { x: 1e9, z: 0, list: [], built: [] }, look = p => { if (O && Math.hypot(p[0] - seen.x, p[2] - seen.z) > 10) { seen.x = p[0]; seen.z = p[2]; seen.list = O.within(-p[2], p[0], 26); seen.built = seen.list.filter(o => !o.tree); } }, find = p => { look(p); return O ? O.hit(-p[2], p[0], p[1] + curvatureDrop(-p[2], p[0]), seen.list) : null; };
     const pool = { N: 1e9, E: 0, is: false }, wet = (N, E) => { if (Math.abs(N - pool.N) + Math.abs(E - pool.E) > 1.5) { pool.N = N; pool.E = E; pool.is = !!water?.(N, E); } return pool.is; };      // asking the map is slow: once for each 1.5 m
-    return { ground: this.field.ground, wind, wet, water: (x, z) => wet(-z, x), top: (p, corner) => { if (!corner) look(p); if (!seen.built.length) return null; const h = O.roof(-p[2], p[0], seen.built); return h === null ? null : h - curvatureDrop(-p[2], p[0]); }, wood: p => !!find(p)?.tree, near: (p, r) => { find(p); return seen.list.filter(o => o.tree && Math.hypot(o.E - p[0], o.N + p[2]) < r && p[1] + curvatureDrop(o.N, o.E) < o.base + o.wall); } };
+    return { ground: this.field.ground, wind, wet, wave: wave && ((x, z) => wave(-z, x)), water: (x, z) => wet(-z, x), top: (p, corner) => { if (!corner) look(p); if (!seen.built.length) return null; const h = O.roof(-p[2], p[0], seen.built); return h === null ? null : h - curvatureDrop(-p[2], p[0]); }, wood: p => !!find(p)?.tree, near: (p, r) => { find(p); return seen.list.filter(o => o.tree && Math.hypot(o.E - p[0], o.N + p[2]) < r && p[1] + curvatureDrop(o.N, o.E) < o.base + o.wall); } };
   }
   /** Trees in the way of a heavy, fast part are knocked over, and each one takes some of its speed. */
   through(p) {
@@ -164,7 +166,7 @@ export class Wreck {
     const boxes = boxesOf(P, 6), box = whole(boxes), hold = new THREE.Group(); hold.position.set(...box.c).applyQuaternion(q).add(plane.position); hold.quaternion.copy(q); this.scene.add(hold); hold.updateMatrixWorld(true); hold.attach(mesh);
     // it folds about the break: the tip goes the way of the load, so its middle leaves with half the speed of the tip
     const turn = 3.2 * up, w = new THREE.Vector3(-side * turn, 0, rnd(-0.4, 0.4)).applyQuaternion(q), go = new THREE.Vector3(0, side * 2.5, -turn * box.h[1]).applyQuaternion(q);
-    this.shed.push({ mesh: hold, part: new Part({ half: box.h, x: hold.position.toArray(), q: q.toArray(), v: v.map((k, i) => k + go.getComponent(i)), w: w.toArray(), load, boxes: boxes.map(b => ({ c: b.c.map((k, i) => k - box.c[i]), h: b.h })) }), field: this.around(about.obstacles, about.water, about.wind) });
+    this.shed.push({ mesh: hold, part: new Part({ half: box.h, x: hold.position.toArray(), q: q.toArray(), v: v.map((k, i) => k + go.getComponent(i)), w: w.toArray(), load, boxes: boxes.map(b => ({ c: b.c.map((k, i) => k - box.c[i]), h: b.h })) }), field: this.around(about.obstacles, about.water, about.wind, about.wave) });
     // the aircraft it has left is as solid as the part
     // (it is measured in the next pictures, one step in each, so that the flight does not stutter)
     this.hull = null; let rest;
@@ -176,11 +178,11 @@ export class Wreck {
 
   /**
    * plane: the drawn aircraft. x: its state. how: what flight.js reports. lost: the wing that is gone already. skip: what must
-   * not appear in the pieces. obstacles, water, runway: what is around. load: mass for each m² of wing.
+   * not appear in the pieces. obstacles, water, wave, runway: what is around. load: mass for each m² of wing. craft: what it is, for hydro.js.
    */
-  start(plane, x, how, { lost = 0, skip = null, obstacles = null, water = null, runway = null, fell = null, wind = [0, 0, 0], fuel = true, load = 100 } = {}) {
-    this.clear(); this.on = true; this.kind = how.kind; this.runway = runway; this.fell = fell; const vel = new THREE.Vector3(how.v[1], -how.v[2], -how.v[0]);
-    if (!how.violent) { this.belly = { part: null }; this.slide = this.belly.part = new Slide({ v: how.v, up: -how.v[2], e: eulerFromQuat(x), load }); const mine = this.around(obstacles, water, wind); this.way = { ground: (N, E) => this.ground(N, E) + curvatureDrop(N, E), water: mine.wet, runway, hit: (N, E, h) => { const p = [E, h - curvatureDrop(N, E), -N];      // its state counts heights without the curve of the earth
+  start(plane, x, how, { lost = 0, skip = null, obstacles = null, water = null, runway = null, fell = null, wind = [0, 0, 0], wave = null, fuel = true, load = 100, craft = {} } = {}) {
+    this.clear(); this.on = true; this.craft = craft; this.kind = how.kind; this.runway = runway; this.fell = fell; const vel = new THREE.Vector3(how.v[1], -how.v[2], -how.v[0]);
+    if (!how.violent) { this.belly = { part: null }; this.slide = this.belly.part = how.kind === "water" ? new Ditching({ x, ...craft }) : new Slide({ v: how.v, up: -how.v[2], e: eulerFromQuat(x), load }); const mine = this.around(obstacles, water, wind); this.way = { wave, wind: [-wind[2], wind[0], 0], ground: (N, E) => this.ground(N, E) + curvatureDrop(N, E), water: mine.wet, runway, hit: (N, E, h) => { const p = [E, h - curvatureDrop(N, E), -N];      // its state counts heights without the curve of the earth
       return mine.wood(p) ? "tree" : (mine.top(p) ?? -1e9) > p[1] ? "building" : null; } }; return; }
     const [nose, tail, left] = AIRFRAME_POINTS, half = Math.abs(left[1]), r = Math.max(0.8, 0.13 * half), x1 = 0.42 * nose[0], x2 = 0.45 * tail[0], sink = how.kind === "water", fast = how.V > 85, mid = (r + half) / 2;
     // each piece: the box of the aircraft it keeps, [x from, to, y from, to], the side it is on, and how heavy it is for its size
@@ -196,11 +198,12 @@ export class Wreck {
         o.material = copies.get(o.material); o.castShadow = false;
       });
       body.position.copy(centre).negate(); mesh.add(body); this.scene.add(mesh); const at = centre.clone().applyQuaternion(q).add(plane.position), out = centre.clone().applyQuaternion(q).normalize();
-      const part = new Part({ half: size.toArray(), x: at.toArray(), q: q.toArray(), v: thrown(V, n, sink ? "ground" : how.kind, out.toArray(), !!side), w: [rnd(-w, w), rnd(-w, w) * 0.6, rnd(-w, w)], load: heavy * load, floats: heavy < 0.5, boxes: solid.map(b => ({ c: b.c.map((k, j) => k - centre.getComponent(j)), h: b.h })) }), field = this.around(obstacles, water, wind);
+      const part = new Part({ half: size.toArray(), x: at.toArray(), q: q.toArray(), v: thrown(V, n, sink ? "ground" : how.kind, out.toArray(), !!side), w: [rnd(-w, w), rnd(-w, w) * 0.6, rnd(-w, w)], load: heavy * load, floats: heavy < 0.5, boxes: solid.map(b => ({ c: b.c.map((k, j) => k - centre.getComponent(j)), h: b.h })) }), field = this.around(obstacles, water, wind, wave);
       if (how.kind === "building" && how.V > 1) for (let k = 0; k < 24; k++) { const top = field.top(part.x); if (top === null || part.x[1] > top - 1.5) break; for (const j of [0, 2]) part.x[j] -= V[j] / how.V; }      // back out of the wall it struck
       const dark = new THREE.Mesh(this.marks.square, this.marks.shade); dark.renderOrder = 11; dark.matrixAutoUpdate = false; this.scene.add(dark); this.pieces.push({ mesh, own, planes, mats: [...copies.values()], part, field, side, dark });
     });
     this.pieces.forEach(p => this.put(p)); const at = plane.position, floor = this.floor(at), burst = Math.min(1, how.V / 60), size = Math.max(0.7, half / 6), high = how.kind === "ground" ? n : [0, 1, 0]; this.field = { ...this.around(obstacles, water, wind) };
+    if (sink) for (let i = 0; i < 26; i++) { const a = rnd(0, 6.283), d = Math.sqrt(Math.random()) * 4 * size, go = rnd(1, 7) * burst; this.foam.add(at.x + Math.cos(a) * d, floor, at.z + Math.sin(a) * d, rnd(1.2, 3) * size, { grow: rnd(1, 2.4), life: rnd(14, 34), alpha: rnd(0.5, 1), v: [Math.cos(a) * go + vel.x * 0.15, Math.sin(a) * go + vel.z * 0.15] }); }
     this.metal.throw(Math.round((sink ? 18 : 40) + 110 * Math.min(1, how.V / 200)), at.toArray(), V, high, how.kind === "water" ? "ground" : how.kind);
     if (sink) { this.spray(at, floor, 90, burst * Math.min(2, size)); return; }
     if (at.y - floor < 6 * size) this.marks.burn(at, vel, Math.min(26, 5 * size * (0.6 + how.V / 110)), !fuel);
@@ -211,7 +214,11 @@ export class Wreck {
   /** The ground's upright at p, east, up and south. */
   upright(p) { const g = this.field.ground, a = (g(p.x + 6, p.z) - g(p.x - 6, p.z)) / 12, b = (g(p.x, p.z + 6) - g(p.x, p.z - 6)) / 12, l = Math.hypot(a, 1, b); return [-a / l, 1 / l, -b / l]; }
   smoke(at, floor, vel, rgb, life, k = 1) { const a = rnd(0, 6.283), s = rnd(1, 9) * k; this.puffs.add({ x: [at.x + rnd(-2, 2) * k, at.y, at.z + rnd(-2, 2) * k], v: [Math.cos(a) * s + vel.x * 0.2, rnd(1, 9) * k, Math.sin(a) * s + vel.z * 0.2], age: 0, life, size: 3 * k, grow: rnd(9, 20) * k, drag: 1.1, rise: rnd(1.5, 4) * k, fall: 0, floor, alpha: 0.55, rgb, fire: false, seed: Math.random() }); }
-  spray(at, floor, n, k) { for (let i = 0; i < n; i++) { const a = rnd(0, 6.283), s = rnd(2, 13) * k; this.puffs.add({ x: [at.x + rnd(-3, 3), floor + 0.3, at.z + rnd(-3, 3)], v: [Math.cos(a) * s, rnd(5, 24) * k, Math.sin(a) * s], age: 0, life: rnd(1.4, 3.4), size: 1.2, grow: rnd(4, 9), drag: 0.5, rise: 0, fall: 8, floor, alpha: 0.75, rgb: [0.93, 0.96, 0.98], fire: false, seed: Math.random() }); } }
+  /** Water thrown up where something falls in: n sheets, k: how hard. */
+  spray(at, floor, n, k) {
+    for (let i = 0; i < 3 * n; i++) { const a = rnd(0, 6.283), o = Math.random(), s = (1.5 + 11 * o) * k; this.drops.add([at.x + Math.cos(a) * rnd(0, 2.5), floor + 0.2, at.z + Math.sin(a) * rnd(0, 2.5)], [Math.cos(a) * s, rnd(4, 21) * k * (1.15 - 0.6 * o), Math.sin(a) * s], rnd(0.35, 0.9) * (0.5 + 0.6 * k), rnd(1, 2.2) + k, floor, rnd(0.5, 0.95)); }
+    for (let i = 0; i < n / 7; i++) { const a = rnd(0, 6.283), s = rnd(1, 6) * k; this.puffs.add({ x: [at.x + rnd(-2, 2), floor + 1, at.z + rnd(-2, 2)], v: [Math.cos(a) * s, rnd(2, 9) * k, Math.sin(a) * s], age: 0, life: rnd(1.6, 3), size: 3, grow: rnd(7, 13) * k, drag: 1.2, rise: 0, fall: 1.5, floor, alpha: 0.22, rgb: [0.93, 0.96, 0.98], fire: false, seed: Math.random() }); }      // fine mist
+  }
 
   /** The drawing follows the part. */
   put(p) {
@@ -235,11 +242,11 @@ export class Wreck {
     if (this.slide && !this.slide.still) again = this.sliding(dt, x);
     for (const p of this.pieces) {
       const m = p.part; if (m.still && !live.includes(p)) continue; this.through(p); this.put(p); const at = p.mesh.position, h = this.floor(at), V = m.speed, wet = p.field.water?.(at.x, at.z), low = at.y - h < Math.max(...m.half) + 1; this.knock = Math.max(this.knock, Math.min(1, m.hard / 30));
-      if (wet) { if (m.hard > 9 && low && !p.splash) { p.splash = true; this.spray(at, h, 24, Math.min(1.3, m.hard / 40)); } continue; }
+      if (wet) { if (m.hard > 9 && low && !p.splash) { p.splash = true; this.spray(at, h, 24, Math.min(1.3, m.hard / 40)); } if (low && V > 1.5 && Math.random() < dt * Math.min(7, V)) this.foam.add(at.x, h, at.z, rnd(0.5, 1) * Math.min(2.5, m.half[0]), { life: rnd(8, 18), grow: 1.6, v: [m.v[0] * 0.2, m.v[2] * 0.2] }); continue; }
       if (m.hard > 5 && low) for (let i = 0; i < Math.min(7, m.hard / 4); i++) this.smoke(at, h, { x: m.v[0], z: m.v[2] }, DRY, rnd(1.5, 4), 0.8);
       if (m.touch && V > 2) { const hard = !!this.runway?.(-at.z, at.x); this.marks.furrow(p, at.x, at.z, Math.min(1.6, 0.35 * Math.min(m.half[0], m.half[1]) + 0.2), hard, 0.35 + 0.65 * day); if (V > 5 && Math.random() < dt * Math.min(26, V)) this.smoke(at, h, { x: m.v[0], z: m.v[2] }, hard ? [0.5, 0.5, 0.5] : DRY, rnd(1.2, 3.2), 0.6); } else p.last = null;
     }
-    this.metal.update(dt, this.field); this.logs.update(dt);
+    this.metal.update(dt, this.field); this.logs.update(dt); this.foam.update(dt); this.drops.update(dt, wind, camera);
     for (const f of this.fires) {
       if ((f.left -= dt) < -60) continue; const m = f.p.mesh.position, fl = m.y - 0.5, burning = f.left > 0; f.rate += dt * (burning ? 16 : 4);
       while (f.rate > 1) { f.rate--; if (burning && Math.random() < 0.6) this.puffs.add({ x: [m.x + rnd(-1.4, 1.4), m.y - 0.3, m.z + rnd(-1.4, 1.4)], v: [rnd(-1, 1), rnd(2, 5), rnd(-1, 1)], age: 0, life: rnd(0.5, 1.1), size: 2.4, grow: 1, drag: 1, rise: 5, fall: 0, floor: fl, alpha: 0.85, rgb: [1, rnd(0.5, 0.7), 0.2], fire: true, seed: Math.random() });
@@ -249,8 +256,12 @@ export class Wreck {
   }
   /** In one piece, on its belly or afloat, until it stops or meets something. */
   sliding(dt, x) {
+    if (this.slide instanceof Ditching) return this.afloat(dt, x);
     const s = this.slide, was = s.afloat, again = s.move(dt, x, this.way), V = s.speed, at = { x: x[1], y: -x[2] - 0.6 - curvatureDrop(x[0], x[1]), z: -x[0] }, h = this.floor(at);
-    if (s.afloat && !was) this.spray(at, h, 40, Math.min(1, V / 30)); if (s.afloat ? V > 4 && Math.random() < dt * V : false) this.spray(at, h, 2, 0.4);
+    if (s.afloat && !was) {      // from the shore into the water: from here on it swims
+      const C = dcm(x), v = [...s.v, 0], y = [...x]; for (let i = 0; i < 3; i++) { y[3 + i] = C[3 * i] * v[0] + C[3 * i + 1] * v[1] + C[3 * i + 2] * v[2]; y[6 + i] = 0; }
+      this.slide = this.belly.part = new Ditching({ x: y, ...this.craft, wheels: false }); return null;
+    }
     if (!s.afloat && s.touch && V > 4) {
       const hard = !!this.runway?.(x[0], x[1]), way = { x: s.v[1], z: -s.v[0] }; if (Math.random() < dt * (hard ? 9 : 16)) this.smoke(at, h, way, hard ? [0.55, 0.55, 0.55] : [0.45, 0.4, 0.33], rnd(1.2, 2.8), hard ? 0.4 : 0.6);
       if (hard && V > 9) for (let n = 0; n < 3; n++) if (Math.random() < dt * 40) this.puffs.add({ x: [at.x + rnd(-1, 1), h + 0.1, at.z + rnd(-1, 1)], v: [way.x * 0.7 + rnd(-3, 3), rnd(0.5, 4), way.z * 0.7 + rnd(-3, 3)], age: 0, life: rnd(0.25, 0.7), size: 0.3, grow: 0.12, drag: 0.8, rise: 0, fall: 9, floor: h, alpha: 1, rgb: [1, 0.75, 0.35], fire: true, seed: Math.random() });      // sparks on the concrete
@@ -258,10 +269,28 @@ export class Wreck {
     }
     return again;
   }
+  /** In one piece on the water: the forces are in hydro.js, here is the white water that goes with them. */
+  afloat(dt, x) {
+    const s = this.slide, again = s.move(dt, x, this.way), [vN, vE, vD] = s.v, V = Math.hypot(vN, vE), C = dcm(x), north = -vN, top = this.floor({ x: x[1], z: -x[0] }), dir = V > 0.5 ? [vE / V, north / V] : [1, 0];
+    for (const p of s.parts) {      // every part that cuts the surface throws water, the more the faster
+      const k = p.k, was = p.was ?? 0; p.was = k; if (!(k > 0.02 && k < 0.98)) continue; const X = x[1] + C[1] * p.r[0] + C[4] * p.r[1] + C[7] * p.r[2], Z = -(x[0] + C[0] * p.r[0] + C[3] * p.r[1] + C[6] * p.r[2]), fall = Math.max(0, vD), wide = p.hull ? p.R : 0.4 * p.c, hit = was < 0.02 ? Math.min(6, (V + 3 * fall) / 6) : 0;
+      const n = 5 * hit + dt * Math.max(0, V - 2) * (p.hull ? 6 : 3) * Math.min(1, 3 * k) * (1 + 0.7 * Math.min(5, s.load)); for (let i = Math.floor(n + Math.random()); i > 0; i--) {
+        const side = Math.random() < 0.5 ? -1 : 1, out = rnd(0.12, 0.38) * V + rnd(0, 1.5) + fall, ahead = rnd(0.15, 0.6) * V, size = Math.min(2, wide); this.drops.add([X - dir[1] * side * wide * rnd(0.6, 1.1) + rnd(-0.5, 0.5), top + 0.1, Z + dir[0] * side * wide * rnd(0.6, 1.1) + rnd(-0.5, 0.5)], [dir[0] * ahead - dir[1] * side * out, rnd(0.08, 0.3) * V + rnd(0.5, 1.5) + 0.8 * fall, dir[1] * ahead + dir[0] * side * out], rnd(0.22, 0.5) * size, rnd(0.6, 1.3) + 0.012 * V, top, rnd(0.5, 0.95));
+      }
+      if (Math.random() < dt * (V > 1.2 ? Math.min(3, 0.4 + V * 0.2) : 0.03) * (p.hull ? 1 : 0.5) + 0.2 * hit) this.foam.add(X + rnd(-1, 1) * wide, top, Z + rnd(-1, 1) * wide, rnd(0.7, 1.3) * Math.max(0.5, wide), { life: rnd(8, 20), grow: rnd(0.8, 2), alpha: Math.min(0.95, 0.35 + V / 25), v: [dir[0] * V * 0.12, dir[1] * V * 0.12] });
+    }
+    // the white trail: churned water from the whole width of the hull, one patch after the other along the way
+    const wet = s.parts.filter(p => p.hull && p.k > 0.02), R = Math.max(...s.parts.map(p => p.hull ? p.R : 0)), back = wet.reduce((a, p) => !a || p.r[0] < a.r[0] ? p : a, null), step = 0.55 * R; if (back && V > 2) for (this.trail = Math.min(12, (this.trail ?? 0) + V * dt / step); this.trail > 1; this.trail--) {
+      const q = back.r, off = rnd(-2, 2) * R, on = this.trail * step; this.foam.add(x[1] + C[1] * q[0] + C[7] * q[2] - dir[0] * on - dir[1] * off, top, -(x[0] + C[0] * q[0] + C[6] * q[2]) - dir[1] * on + dir[0] * off, rnd(0.9, 1.6) * R, { life: rnd(14, 34), grow: rnd(0.6, 1.5), alpha: Math.min(1, 0.4 + V / 25), v: [dir[0] * V * 0.05, dir[1] * V * 0.05] });
+    }
+    return again;
+  }
   /** Where the camera looks: the middle of the fuselage pieces, or the aircraft. */
   focus(plane) { const b = this.pieces[1] ?? this.pieces[0]; return b ? b.mesh.position : plane.position; }
+  /** The wheels are gone: it lies on its belly. */
+  get folded() { return !!this.slide && !this.slide.legs?.length; }
   /** Nothing moves any more. */
-  get rest() { return this.slide ? this.slide.still : this.pieces.every(p => p.part.still); }
+  get rest() { return this.slide ? this.slide.still || !!this.slide.settled : this.pieces.every(p => p.part.still); }
 }
 /** Points on everything solid that is drawn in o, brought into other axes by the matrix `back`. */
 function drawn(o, back, step, skip = []) {

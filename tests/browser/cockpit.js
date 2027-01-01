@@ -56,8 +56,9 @@ const READY = ['c172p', 'c101', 'f16', 'a320', 'p51d', 'spitfire', 'cub', 'dr400
           const to = new T.Vector3(x + 0.15, seat * Math.abs(y), z + dz), a = to.clone().add(new T.Vector3(...from)); __plane.localToWorld(to); __plane.localToWorld(a); ray.set(a, to.sub(a).normalize()); if (!ray.intersectObjects(list, false).length) open.push(name);
         } return [...new Set(open)];
       };
-      document.querySelector('[data-cam=orbit]').click(); await wait(600); const out = through(), pane = []; __plane.traverse((o) => { if (o.material?.userData?.pane) pane.push(o); }); const shown = pane.every((o) => o.visible);
-      document.querySelector('[data-cam=cockpit]').click(); await wait(600); return { out, shown, clear: pane.every((o) => !o.visible), panes: pane.length };
+      document.querySelector('[data-cam=orbit]').click(); const pane = []; __plane.traverse((o) => { if (o.material?.userData?.pane) pane.push(o); }); const turned = async (on) => { await wait(600); for (let i = 0; i < 100 && !pane.every((o) => o.visible === on); i++) await wait(200); };      // a slow computer needs longer for the next picture
+      await turned(true); const out = through(), shown = pane.every((o) => o.visible);
+      document.querySelector('[data-cam=cockpit]').click(); await turned(false); return { out, shown, clear: pane.every((o) => !o.visible), panes: pane.length };
     });
     say(!r.out.length && r.shown && r.clear && !errors.length, `${name}: from outside no window is an open hole${r.out.length ? `, but one looks through from ${r.out.join(', ')}` : ''}${r.panes ? ', and from the seat that glass is gone' : ''}${errors.length ? `, error ${errors[0]}` : ''}`); await c.close();
   };
