@@ -11,16 +11,17 @@ const CELL = 128, VEHICLES = 7;                                   // the first k
 // how far each amount of detail is drawn [m]: for vehicles and for aircraft
 const NEAR = [55, 130], MIDDLE = [230, 620], FAR = [900, 7000];
 
-const VERTEX = step => ({
-  head: "attribute vec3 place, face; attribute vec4 paint, iPos, iCol; attribute vec2 iLean; attribute float shine; varying vec2 vShine;",
-  main: `float c = cos(iPos.w), s = sin(iPos.w), size = abs(iCol.w), away = distance(iPos.xyz, uEye); vec3 p = place * ${step.toFixed(9)} * size;
+// one program for all shapes: building one holds the picture up, so nothing that differs between them (uStep, uReach) may stand in the text
+const VERTEX = {
+  head: "uniform float uStep, uReach; attribute vec3 place, face; attribute vec4 paint, iPos, iCol; attribute vec2 iLean; attribute float shine; varying vec2 vShine;",
+  main: `float c = cos(iPos.w), s = sin(iPos.w), size = abs(iCol.w), away = distance(iPos.xyz, uEye); vec3 p = place * uStep * size;
     if (iCol.w > 0.) p.y *= 1. - smoothstep(uReach * .86, uReach, away);                                          // at the edge of sight a car rises out of its own picture on the ground
     pos = iPos.xyz + vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z); pos.y += dot(iLean, pos.xz - iPos.xz); nor = vec3(c * face.x - s * face.z, face.y, s * face.x + c * face.z);
     vC = mix(iCol.rgb, vec3(1.), paint.a) * paint.rgb * paint.rgb; vShine = vec2(shine, iCol.w > 0. ? 0. : step(.4, fract(iPos.x * .37 + iPos.z * .61)));`,
-});
+};
 // paint and glass mirror the sky, more so at a flat angle, and throw back the sun; aprons are lit after dark, and some cabins with them
 const FRAGMENT = {
-  head: "varying vec2 vShine;",
+  head: "varying vec2 vShine; uniform float uReach;",
   main: `vec3 ray = normalize(vAir); if (dot(ray, n) > 0.) n = normalize(n - ray * dot(ray, n) * 1.02);
     vec3 back = reflect(ray, n); float flat_ = pow(1. - clamp(-dot(ray, n), 0., 1.), 5.), glass = smoothstep(.9, .97, vShine.x), mirror = vShine.x * (.035 + .5 * flat_) + glass * .05;
     vec3 seen = mix(vec3(.055, .057, .055) * uDay, skyCol(normalize(vec3(back.x, max(back.y, .02), back.z))), smoothstep(-.12, .10, back.y)); float sun = pow(max(dot(back, uSun), 0.), mix(60., 700., vShine.x)) * vShine.x * uDay * (1. - .95 * uRain) * smoothstep(.01, .08, uSun.y);
@@ -50,8 +51,8 @@ export class Parked {
       if (!here.has(i)) return null; const most = this.list.reduce((n, o) => n + (o.kind === i), 0), air = +(i >= VEHICLES);
       const level = ["", "_mid", "_far"].map((end, l) => {
         const g = geometry(S[name + end], new THREE.InstancedBufferGeometry());
-        g.instanceCount = 0; const pos = room(g, "iPos", most), col = room(g, "iCol", most), lean = room(g, "iLean", most, 2), shape = VERTEX(S[name + end].step); shape.head += " uniform float uReach;"; const uniforms = { uReach: this.limit[air] }, frag = { ...FRAGMENT, head: FRAGMENT.head + " uniform float uReach;" };
-        const mat = surface(shape, frag, uniforms), cast = outline(shape); Object.assign(cast.uniforms = { ...cast.uniforms }, uniforms); const mesh = this.add(g, mat, l ? cast : null); if (!l) cast.dispose(); mesh.visible = false; return { g, pos, col, lean, mesh, n: 0 };      // what is close throws the shadow of its middle shape
+        g.instanceCount = 0; const pos = room(g, "iPos", most), col = room(g, "iCol", most), lean = room(g, "iLean", most, 2), uniforms = { uReach: this.limit[air], uStep: { value: S[name + end].step } };
+        const mat = surface(VERTEX, FRAGMENT, uniforms), cast = outline(VERTEX); Object.assign(cast.uniforms = { ...cast.uniforms }, uniforms); const mesh = this.add(g, mat, l ? cast : null); if (!l) cast.dispose(); return { g, pos, col, lean, mesh, n: 0 };      // what is close throws the shadow of its middle shape
       });
       // the middle shape also throws the shadow of everything that is close
       const all = new THREE.InstancedBufferGeometry(); for (const k of ["place", "face", "paint", "shine"]) all.setAttribute(k, level[1].g.attributes[k]); all.setIndex(level[1].g.index); const pos = room(all, "iPos", most), col = room(all, "iCol", most), lean = room(all, "iLean", most, 2); all.instanceCount = 0; level[1].mesh.userData.cast.geometry = all;
@@ -75,7 +76,7 @@ export class Parked {
     const n = Math.ceil(lim[0].value / CELL), i0 = Math.floor(p.x / CELL), j0 = Math.floor(-p.z / CELL);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const o of this.cells.get((i0 + i) * 4096 + j0 + j) ?? []) if (o.kind < VEHICLES) place(o);
     for (const o of this.planes ??= this.list.filter(o => o.kind >= VEHICLES)) place(o);
-    const send = l => { l.g.instanceCount = l.n; if (l.mesh) l.mesh.visible = l.n > 0; if (l.n) for (const a of [l.pos, l.col, l.lean]) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } };
+    const first = !this.drawn; this.drawn = true; const send = l => { l.g.instanceCount = l.n; if (l.mesh) l.mesh.visible = l.n > 0 || first; if (l.n) for (const a of [l.pos, l.col, l.lean]) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } };
     for (const k of this.kinds) if (k) { k.level.forEach(send); send(k.all); if (k.all.n) k.level[1].mesh.visible = true; } send(this.under);
     return true;
   }
