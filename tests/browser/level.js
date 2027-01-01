@@ -9,9 +9,15 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
 
 (async () => {
   const s = await local(), p = await s.page({ viewport: { width: 480, height: 300 } }), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (/THREE\.|INVALID|GL_/.test(m.text()) && !/ReadPixels/.test(m.text())) errors.push(m.text().slice(0, 300)); });
+  const ready = async () => { await p.waitForFunction(() => window.__sim && __sim.land?.there && document.body.classList.contains('ready-to-fly'), null, { timeout: 90000 });   await p.evaluate(() => { document.querySelector('[data-start=air]').click(); __gfx.tuned = __gfx.tune.bind(__gfx); __gfx.tune = () => {}; }); await p.waitForTimeout(6000); };
   await p.addInitScript(() => localStorage.setItem('sixdof-graphics', JSON.stringify({ pick: 'auto', level: 'medium', ratio: 0.85 })));
-  await p.goto(s.base, { waitUntil: 'domcontentloaded', timeout: 90000 }); await p.waitForFunction(() => window.__sim && __sim.land?.there && document.body.classList.contains('ready-to-fly'), null, { timeout: 90000 });
-  await p.evaluate(() => { document.querySelector('[data-start=air]').click(); __gfx.tuned = __gfx.tune.bind(__gfx); __gfx.tune = () => {}; }); await p.waitForTimeout(6000);
+  await p.goto(s.base, { waitUntil: 'domcontentloaded', timeout: 90000 }); await ready();
+  const level = await p.evaluate(async () => {                       // another airport in the middle of it: half of what is being prepared is thrown away
+    const a = document.getElementById('airport'), wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); __gfx.turn('low'); while (!__gfx.coming?.had) await wait(5); a.value = (+a.value + 1) % a.options.length; a.dispatchEvent(new Event('change'));
+    const t = performance.now(); while ((__gfx.level !== 'low' || !__sim.land.there) && performance.now() - t < 90000) await wait(50); await wait(1500); return __gfx.level;
+  });
+  say(level === 'low', 'another airport while the level changes');
+  await p.reload({ waitUntil: 'domcontentloaded' }); await ready();
   for (const [to, work] of [['low', 99], ['medium', 1]]) {
     const r = await p.evaluate(async ([to, work]) => {
       const g = __gfx, gl = g.gl, link = gl.linkProgram, draw = g.render, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)); let n = 0, inside = 0, early = 0, at = null, level = g.level, most = 0, ahead = false, stray = 0; const prepare = g.prepare; g.prepare = function (...a) { ahead = true; try { return prepare.apply(g, a); } finally { ahead = false; } };
