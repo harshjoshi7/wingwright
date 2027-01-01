@@ -263,7 +263,7 @@ export class Scenery {                                              // drawn bef
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); if (this.parked?.update(camera.position)) this.stamp++; if (!this.crowns || !this.tree.value || !this.seen()) return;
+    this.blow(wind, dt); if (this.parked?.update(camera)) this.stamp++; if (!this.crowns || !this.tree.value || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.cut && t0 - this.cutAt > 120) { this.cut = false; this.cutAt = t0; this.at = null; }
     if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }

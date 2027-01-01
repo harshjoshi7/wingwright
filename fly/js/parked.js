@@ -64,21 +64,24 @@ export class Parked {
     for (const o of this.list) { o.y = this.put(o.N, o.E); const d = o.kind < VEHICLES ? 2 : 5; o.lean = [(this.put(o.N, o.E + d) - this.put(o.N, o.E - d)) / 2 / d, (this.put(o.N - d, o.E) - this.put(o.N + d, o.E)) / 2 / d]; if (o.kind < VEHICLES) o.box = [HALF[o.kind][0], HALF[o.kind][1] * o.size, 0, 0]; c.setRGB(o.r, o.g, o.b, THREE.SRGBColorSpace); o.c = [c.r, c.g, c.b, o.kind < VEHICLES ? o.size : -o.size]; }
     this.at = null;
   }
-  /** Sorts what stands around the camera into its amounts of detail. Returns true when something changed, for the shadows. */
-  update(p) {
-    if (!this.kinds || this.at && Math.hypot(p.x - this.at.x, p.y - this.at.y, p.z - this.at.z) < 9) return false;
-    this.at = p.clone(); const R = this.reach(), lim = this.limit; lim[0].value = FAR[0] * R; lim[1].value = FAR[1]; this.see.value = MIDDLE[0] * R; this.under.n = 0; for (const k of this.kinds) if (k) { k.all.n = 0; for (const l of k.level) l.n = 0; }
+  /** Sorts what the camera sees into its amounts of detail. Returns true when something changed for the shadows, which also come from what stands behind it. */
+  update(camera) {
+    if (!this.kinds) return false; camera.updateMatrixWorld(); const p = camera.position, e = camera.matrixWorld.elements, m = camera.projectionMatrix.elements, half = Math.atan(Math.hypot((1 + Math.abs(m[8])) / m[0], (1 + Math.abs(m[9])) / m[5]));      // the picture may lie off the middle (setViewOffset)
+    const moved = !this.at || Math.hypot(p.x - this.at.x, p.y - this.at.y, p.z - this.at.z) >= 9, [x, y, z] = [-e[8], -e[9], -e[10]], to = this.to; if (!moved && to[0] * x + to[1] * y + to[2] * z > Math.cos(.14) && half < to[3] + .05) return false;
+    this.to = [x, y, z, half]; const edge = half + .25, wide = edge < Math.PI / 2 ? Math.cos(edge) : -2;      // seen: inside a cone a little wider than the picture, so that small turns need no new sorting
+    if (moved) this.at = p.clone(); const R = this.reach(), lim = this.limit; lim[0].value = FAR[0] * R; lim[1].value = FAR[1]; this.see.value = MIDDLE[0] * R; this.under.n = 0; for (const k of this.kinds) if (k) { k.all.n = 0; for (const l of k.level) l.n = 0; }
     const enter = (l, o, c) => { const n = l.n++, q = 4 * n, a = l.pos.array; a[q] = o.E; a[q + 1] = o.y; a[q + 2] = -o.N; a[q + 3] = o.turn; l.col.array.set(c, q); l.lean.array.set(o.lean, 2 * n); };
     const place = o => {
       const air = +(o.kind >= VEHICLES), d = Math.hypot(p.x - o.E, p.y - o.y, p.z + o.N) / (air ? Math.max(1, o.size) : 1); if (d > lim[air].value) return; const k = this.kinds[o.kind], m = d < NEAR[air] * R ? 0 : d < MIDDLE[air] * R ? 1 : 2;
-      enter(k.level[m], o, o.c); if (m < 2) { enter(k.all, o, o.c); if (!air) enter(this.under, o, o.box); }
+      const a = o.E - p.x, b = o.y - p.y, f = -o.N - p.z, off = air ? 45 : 16; if (a * x + b * y + f * z > wide * Math.hypot(a, b, f) - off) enter(k.level[m], o, o.c); if (m < 2) { enter(k.all, o, o.c); if (!air) enter(this.under, o, o.box); }
     };
     const n = Math.ceil(lim[0].value / CELL), i0 = Math.floor(p.x / CELL), j0 = Math.floor(-p.z / CELL);
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const o of this.cells.get((i0 + i) * 4096 + j0 + j) ?? []) if (o.kind < VEHICLES) place(o);
     for (const o of this.planes ??= this.list.filter(o => o.kind >= VEHICLES)) place(o);
-    const first = !this.drawn; this.drawn = true; const send = l => { l.g.instanceCount = l.n; if (l.mesh) l.mesh.visible = l.n > 0 || first; if (l.n) for (const a of [l.pos, l.col, l.lean]) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } };
+    const send = l => { l.g.instanceCount = l.n; if (l.mesh) l.mesh.visible = l.n > 0; if (l.n) for (const a of [l.pos, l.col, l.lean]) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } };
     for (const k of this.kinds) if (k) { k.level.forEach(send); send(k.all); if (k.all.n) k.level[1].mesh.visible = true; } send(this.under);
-    return true;
+    this.under.mesh.visible = this.kinds.find(k => k).level[1].mesh.visible = true;                                  // drawn even when empty: then their shaders are built with all others, not when the first car comes near
+    return moved;
   }
   dispose() { this.gone = true; this.kinds?.forEach(k => k?.all.g.dispose()); }
 }
