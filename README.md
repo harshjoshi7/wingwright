@@ -133,6 +133,8 @@ Select **Flight desk** in the menu, tap it during flight or press **O**. Choose 
 - **Controls on the screen:** every key is shown with what it does and lights up when pressed. K hides them.
 - **On a phone:** the throttle is under the left thumb and the stick under the right, upright or sideways. Flaps, gear, brakes and view are next to them; everything else is behind the menu button at the top left, which pauses the flight.
 - **Map:** the small round map is always on the screen, with your heading at the top. Its range grows with the distance, so the runway stays on it. Press M or click it for the large map: the whole scenery, 66 nautical miles across, with towns, distances from the runway and the way you have flown. The flight waits while it is open. A flag marks the runway in the view, and a message gives the heading back before the scenery ends.
+- **Water:** the waves follow the wind you set and the size of the bay or lake, and each airport has its own water colour. Sun, sky and mountains are mirrored in them.
+- **Landing on water:** with a slow, flat approach the aircraft stays in one piece, skims, digs in and stops, then floats until it fills up and sinks. Fixed wheels usually tip it over its nose. Coming down too fast or too steep breaks it up. Run, g-load and time afloat are shown afterwards. The forces act on slices of the hull, wing, tail and wheels, and the runs are checked against the ditching tests in [NACA Report 1347](https://ntrs.nasa.gov/citations/19930092335). How fast each part fills with water is an assumption.
 - **Collisions:** buildings, trees, parked cars and aircraft and water are solid. The aircraft breaks into its parts, slides, burns or sinks, depending on how it hits.
 - **Menu:** Esc opens it at any time, also after a crash. Drag with the mouse to turn the view.
 
@@ -374,6 +376,7 @@ node tests/charts.js
 node flight-model/tests/js/check_design.mjs
 node flight-model/tests/js/check_any_design.mjs
 node flight-model/tests/js/check_crash.mjs
+node flight-model/tests/js/check_ditching.mjs
 node flight-model/tests/js/check_ground.mjs
 node flight-model/tests/js/check_engine.mjs
 node flight-model/tests/js/check_challenges.mjs
