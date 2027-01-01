@@ -350,6 +350,7 @@ def bake(p, out):
         c = q + out_n * 25; tail = q + out_n * 44; r, k = int(FIELD - c[1]), int(c[0] + FIELD); r2, k2 = int(FIELD - tail[1]), int(tail[0] + FIELD)
         if max(map(abs, (*c, *tail))) > FIELD - 5 or conc[r, k] < 200 or conc[r2, k2] < 200 or roof[r, k] or roof[r2, k2] or any(math.hypot(*(c - s[:2])) < 38 for s in stands): continue
         stands.append([*c, math.atan2(-out_n[0], -out_n[1])])
+    if p.icao == "EGLC": stands += [(-640, -96, -3.0932), (-558, -96, -3.0932), (-478, -96, -3.0932)]      # gates along the narrow west pier, where the apron ends right behind the tail
     i2 = lambda v: np.clip(np.array(v, "i8"), -32767, 32767).astype("<i2").tobytes()
     open(f"{out}/buildings.bin", "wb").write(gzip.compress(np.array([len(boxes) // 7, len(polys), 0], "<i4").tobytes() + i2(boxes) + i2(polys), 9))
     if p.icao in ("NZQN", "EGLC"):                            # no open aerial photo: an airliner at each gate, and nothing else. For the others tools/find_parked.py writes parked.bin

@@ -34,7 +34,7 @@ function clear(p, W, H, z, x, y) {
   for (let j = 0; j < H; j++) { sweep(j * W, 1, W); sweep(j * W + W - 1, -1, W); } for (let i = 0; i < W; i++) { sweep(i, W, H); sweep((H - 1) * W + i, -W, H); }
   for (let i = 0; i < W * H; i++) { const w = sum[4 * i + 3]; if (w > 0) for (let k = 0; k < 3; k++) p[4 * i + k] = sum[4 * i + k] / w; }
 }
-onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look } }) => {
+onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look, gap } }) => {
   if (things) { standing = things; carsFrom = from; return; }
   const box = (Z, X, Y) => { const s = 40075016.6856 / 2 ** Z, o = s * 2 ** (Z - 1); return [X * s - o, o - (Y + 1) * s, (X + 1) * s - o, o - Y * s].join(","); };                // the same square in metres of the web map
   const at = (Z, X, Y) => url.replace("{z}", Z).replace("{x}", X).replace("{y}", Y).replace("{box}", () => box(Z, X, Y)); let list = [];
@@ -44,6 +44,10 @@ onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look } }) => 
     if (!list[0]) return postMessage({ id });
     const n = list[0].width, c = new OffscreenCanvas(four ? 2 * n : n, four ? 2 * n : n), g = c.getContext("2d", { willReadFrequently: !!look });
     list.forEach((b, i) => { g.drawImage(b, (i & 1) * n, (i >> 1) * n); b.close(); });
+    if (gap) {                                                       // nothing is shown there, and the edge fades over a few metres: the ground fades where a photo is 0.9 to 1 opaque
+      const k = 2 ** z, W = c.width; g.beginPath(); for (const [u, v] of gap) g.lineTo((u * k - x) * W, (v * k - y) * W); g.closePath(); g.globalCompositeOperation = "destination-out"; g.fill(); g.lineJoin = "round"; g.strokeStyle = "rgba(0, 0, 0, .02)";
+      for (const m of [2, 4, 6, 8, 10]) { g.lineWidth = m * 1.5 * k * W / 40075016.6856; g.stroke(); } g.globalCompositeOperation = "source-over";
+    }
     if (look) {
       const d = g.getImageData(0, 0, c.width, c.height), p = d.data, k = four ? 1 : 0, [er, eg, eb] = look.empty; let none = 0;
       for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - er) < 3 && Math.abs(p[i + 1] - eg) < 3 && Math.abs(p[i + 2] - eb) < 3) { p[i + 3] = 0; none++; }                // beyond the border there is one plain colour: that part is left to the simulator's own picture

@@ -2,7 +2,7 @@
 // on their way while the program itself still loads. It also counts what has arrived, for the bar on the screen.
 window.files = (() => {
   // browsers keep the scenery for days: count up when a file changes and has to match the code
-  const NEWER = { "airport.bin": "?v=2", "buildings.bin": "?v=3", "a320.glb": "?v=2" };
+  const NEWER = { "airport.bin": "?v=2", "buildings.bin": "?v=3", "parked.bin": "?v=2", "a320.glb": "?v=2" };
   // rough sizes in kB, for the bar only
   const KB = { "airport.bin": 75, "ground.bin": 865, "parked.bin": 110, "height.bin": 2350, "buildings.bin": 535, "streets.bin": 220, "trees.png": 380, "cover.png": 110, "far.avif": 400, "field.avif": 1000, "near.avif": 1500, "mid.avif": 1800, "field-quick.avif": 60, "near-quick.avif": 60, "mid-quick.avif": 60,
     "a320/a320.glb": 1510, "a320/cockpit.glb": 4160, "ask21/ask21.glb": 220, "ask21/cockpit.glb": 1140, "c101/c101.glb": 1300, "c101/cockpit.glb": 1860, "c172p/c172p.glb": 1040, "c172p/cockpit.glb": 1810, "cub/cockpit.glb": 10, "cub/cub.glb": 490, "dhc6/cockpit.glb": 2290, "dhc6/dhc6.glb": 1130, "dr400/cockpit.glb": 1280, "dr400/dr400.glb": 660, "f16/cockpit.glb": 2200, "f16/f16.glb": 740, "p51d/cockpit.glb": 2760, "p51d/p51d.glb": 1080, "spitfire/cockpit.glb": 920, "spitfire/spitfire.glb": 540 };
