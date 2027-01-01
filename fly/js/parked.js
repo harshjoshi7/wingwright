@@ -27,7 +27,8 @@ const FRAGMENT = {
     #ifdef SHADE
       if (sun > .002) sun *= lightAt(cameraPosition + vAir, .1);
     #endif
-    glow = seen * mirror + uSunCol * sun * 1.6; float dark = 1. - smoothstep(0., .45, uDay); if (vShine.y > 0. || uReach > 2000.) glow += dark * mix(c0 * vec3(1., .82, .58) * (.10 + .05 * n.y), vec3(1., .74, .42) * .5, glass * vShine.y); else glow += dark * c0 * vec3(.011, .012, .020) * (.65 + .35 * n.y);      // a car park at night is dark, not black`,
+    glow = seen * mirror + uSunCol * sun * 1.6; float dark = 1. - smoothstep(0., .45, uDay); if (vShine.y > 0. || uReach > 2000.) glow += dark * mix(c0 * vec3(1., .82, .58) * (.10 + .05 * n.y), vec3(1., .74, .42) * .5, glass * vShine.y); else glow += dark * c0 * vec3(.011, .012, .020) * (.65 + .35 * n.y);      // a car park at night is dark, not black
+    glow += (c0 + .03 * vShine.x) * streetLight(cameraPosition.xz + vAir.xz, length(vAir)) * (.45 + .9 * max(n.y, 0.));`,
 };
 
 // Under a vehicle hardly any light of the sky arrives. This darkens the ground there, which is also where the photo shows the vehicle itself.
