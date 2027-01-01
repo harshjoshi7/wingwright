@@ -10,12 +10,12 @@ import { AIR, LAMPS_GLSL, LOOK, inAir } from "./sky.js";
 const FINEST = 17, ROOT_Z = 9, SPLIT = 2.2, BUILD_MS = 2.5, PHOTOS_AT_ONCE = 12, points = z => z <= FINEST ? 32 : 32 >> z - FINEST;      // squares smaller than level 17 need no closer points: the heights hold no more
 export const NEAR = 6144, MID = 20480;
 export const FIELD = 2048, FAR = 61440; const N_MID = 1537, N_FAR = 1025;             // as in tools/build_scenery.py
-// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; look: colours and empty places, for photos.js.
+// Where the photos come from. from: the first level used, before that the simulator's own picture is as sharp; to: the sharpest level there is; fine: four of the next level may be asked for at once; look: colours and empty places, for photos.js; shade: where the shadow of something 1 m high ends in the photos [m east, north].
 const ESRI = { url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", from: ROOT_Z, to: 17, credit: "Close-up photos © Esri, Maxar, Earthstar Geographics" };
 const PHOTOS = {
-  LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, look: { curve: [1.36, 1], red: [1.8, 4], blue: [1.4, 15], empty: [255, 255, 255], year: true }, credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' },
-  KSFO: { url: "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage?bbox={box}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image", from: 14, to: 18, fine: true, look: { curve: [1.7, 1.25], red: [1.8, -12, 7], blue: [1.2, 32, -2], empty: [0, 0, 0] }, credit: 'Close-up photos: USDA NAIP 2022 from <a href="https://catalog.data.gov/dataset/naip-2022-60cm-california">CDFW</a>, CC BY' },
-  LXGB: { url: "https://www.ign.es/wms/pnoa-historico?service=WMS&version=1.1.1&request=GetMap&layers=PNOA2019&styles=&srs=EPSG:3857&bbox={box}&width=256&height=256&format=image/jpeg", from: 14, to: 19, fine: true, look: { curve: [1.1, 1], red: [2.2, 8], blue: [1.3, 28], empty: [255, 255, 255] }, credit: 'Close-up photos: PNOA 2019, <a href="https://www.scne.es">scne.es</a>, CC BY 4.0' } };         // the newest year that shows all of the Rock
+  LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, look: { curve: [1.36, 1], red: [1.8, 4], blue: [1.4, 15], empty: [255, 255, 255], year: true }, shade: [-.27, .75], credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' },
+  KSFO: { url: "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage?bbox={box}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image", from: 14, to: 18, fine: true, look: { curve: [1.7, 1.25], red: [1.8, -12, 7], blue: [1.2, 32, -2], empty: [0, 0, 0] }, shade: [.57, .65], credit: 'Close-up photos: USDA NAIP 2022 from <a href="https://catalog.data.gov/dataset/naip-2022-60cm-california">CDFW</a>, CC BY' },
+  LXGB: { url: "https://www.ign.es/wms/pnoa-historico?service=WMS&version=1.1.1&request=GetMap&layers=PNOA2019&styles=&srs=EPSG:3857&bbox={box}&width=256&height=256&format=image/jpeg", from: 14, to: 19, fine: true, look: { curve: [1.1, 1], red: [2.2, 8], blue: [1.3, 28], empty: [255, 255, 255] }, shade: [-.85, -.05], credit: 'Close-up photos: PNOA 2019, <a href="https://www.scne.es">scne.es</a>, CC BY 4.0' } };         // the newest year that shows all of the Rock
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 // one height raster: residuals of a plane predictor, low bytes first, then high bytes
@@ -301,6 +301,16 @@ export class Terrain {
       if (!picture) { if (t) t.photo = "none"; if (!empty && ++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
       P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; } P.come.push([t, picture]);
     } });
+  }
+  /** Cars and aircraft that now stand in the scene: the photos lose the printed ones. list: readParked() of obstacles.js, boxes(o): [x, z, width, length, bottom, top] in metres. */
+  stands(list, boxes, reach) {
+    if (!this.source.look || !this.source.shade) return; const [sE, sN] = this.source.shade, map = (N, E) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; };
+    const things = list.map(o => {
+      const c = Math.cos(o.turn), s = Math.sin(o.turn), [u, v] = map(o.N, o.E), m = (map(o.N, o.E + 100)[0] - u) / 100, air = o.kind > 6; let r = 0;
+      const shapes = boxes(o).flatMap(([x, z, w, l, low, top]) => [low, (low + top) / 2, top, 0].slice(0, low ? 3 : 4).map(h => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([i, j]) => { const a = (x + i * w / 2) * o.size, b = (z + j * l / 2) * o.size, E = c * a - s * b + sE * h * o.size, N = -(s * a + c * b) + sN * h * o.size; r = Math.max(r, Math.hypot(E, N) + 2); return [E * m, -N * m]; })));
+      return [u, v, r * m, air, (air ? 1.1 : .55) * m, shapes];
+    });
+    this.worker.postMessage({ things, from: reach < .9 ? 18 : 17 }); for (const t of this.tiles.values()) if (t.z > 14 && t.tex) this.forgetPhoto(t);
   }
   /** Every picture: hands over at most two photos, because each takes the graphics card a moment. */
   deliver() {

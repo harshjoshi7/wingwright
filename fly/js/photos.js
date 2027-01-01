@@ -23,7 +23,19 @@ function match(p, look) {
     p[i] = G - red; p[i + 1] = G; p[i + 2] = G - blue;            // the array itself keeps them between 0 and 255
   }
 }
-onmessage = async ({ data: { id, url, z, x, y, fine, look } }) => {
+// Where a car or an aircraft stands in the scene, the one in the photo and its shadow give way to the ground around them. Each item: [middle on the map (0 to 1), aircraft or not, its corners and those of its shadow in turn], everything as parts of the whole map.
+let standing = [], carsFrom = 17;
+function clear(p, W, H, z, x, y) {
+  const n = 2 ** z, here = standing.filter(([u, v, r, air]) => z >= (air ? 15 : carsFrom) && u + r > x / n && u - r < (x + 1) / n && v + r > y / n && v - r < (y + 1) / n); if (!here.length) return;
+  const g = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true }); g.lineJoin = "round"; g.fillStyle = g.strokeStyle = "#000";
+  for (const [u, v, , , rim, shapes] of here) { g.lineWidth = Math.max(1, 2 * rim * n * W); for (const q of shapes) { g.beginPath(); for (let i = 0; i < q.length; i += 2) g.lineTo(((u + q[i]) * n - x) * W, ((v + q[i + 1]) * n - y) * H); g.closePath(); g.fill(); g.stroke(); } }
+  const m = g.getImageData(0, 0, W, H).data, sum = new Float32Array(4 * W * H), hit = i => m[4 * i + 3] > 40;
+  const sweep = (from, step, count) => { let last = -1, far = 0; for (let k = 0, i = from; k < count; k++, i += step) { if (!hit(i)) { last = i; far = 0; continue; } if (last < 0) continue; const w = 1 / ++far ** 2, a = 4 * i, b = 4 * last; sum[a] += w * p[b]; sum[a + 1] += w * p[b + 1]; sum[a + 2] += w * p[b + 2]; sum[a + 3] += w; } };      // from all four sides, the nearest counts most
+  for (let j = 0; j < H; j++) { sweep(j * W, 1, W); sweep(j * W + W - 1, -1, W); } for (let i = 0; i < W; i++) { sweep(i, W, H); sweep((H - 1) * W + i, -W, H); }
+  for (let i = 0; i < W * H; i++) { const w = sum[4 * i + 3]; if (w > 0) for (let k = 0; k < 3; k++) p[4 * i + k] = sum[4 * i + k] / w; }
+}
+onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look } }) => {
+  if (things) { standing = things; carsFrom = from; return; }
   const box = (Z, X, Y) => { const s = 40075016.6856 / 2 ** Z, o = s * 2 ** (Z - 1); return [X * s - o, o - (Y + 1) * s, (X + 1) * s - o, o - Y * s].join(","); };                // the same square in metres of the web map
   const at = (Z, X, Y) => url.replace("{z}", Z).replace("{x}", X).replace("{y}", Y).replace("{box}", () => box(Z, X, Y)); let list = [];
   try {
@@ -37,7 +49,7 @@ onmessage = async ({ data: { id, url, z, x, y, fine, look } }) => {
       for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - er) < 3 && Math.abs(p[i + 1] - eg) < 3 && Math.abs(p[i + 2] - eb) < 3) { p[i + 3] = 0; none++; }                // beyond the border there is one plain colour: that part is left to the simulator's own picture
       if (none > p.length / 4 * 0.97) return postMessage({ id, empty: true }); if (none < p.length / 4 * 0.01) for (let i = 3; i < p.length; i += 4) p[i] = 255;
       if (look.year && YEAR[z + k]) cover(p, c.width, c.height, YEAR[z + k], (x << k) * n, (y << k) * n);
-      match(p, look); g.putImageData(d, 0, 0);
+      clear(p, c.width, c.height, z, x, y); match(p, look); g.putImageData(d, 0, 0);
     }
     const picture = c.transferToImageBitmap(); postMessage({ id, picture }, [picture]);
   } catch { postMessage({ id }); }

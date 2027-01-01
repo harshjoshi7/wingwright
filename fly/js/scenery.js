@@ -1,11 +1,12 @@
-// What stands on the ground: buildings, trees, parked airliners and windsocks. Positions come with the airport
+// What stands on the ground: buildings, trees, parked cars and aircraft, and windsocks. Positions come with the airport
 // (scenery/<airport>/, made by tools/build_scenery.py); trees grow where the land-cover map says forest or town.
 import * as THREE from "three";
 import { surface, outline } from "./sky.js";
 import { unzip, NEAR, MID } from "./terrain.js";
 import { curvatureDrop } from "./geo.js";
-import { shapes, crowd, thing } from "./airport.js";
-import { Obstacles, readBuildings, small, hash } from "./obstacles.js";
+import { shapes, thing } from "./airport.js";
+import { Parked } from "./parked.js";
+import { Obstacles, readBuildings, readParked, KINDS, small, hash } from "./obstacles.js";
 
 // walls, roofs of houses, share of conifers, share of pitched roofs
 const LOOK = {
@@ -19,6 +20,8 @@ const BIG = ["#e2e1da", "#c9ccca", "#b9b6ac", "#d8cfbd", "#9aa1a4"], FLAT = ["#a
 
 const attr = (a, n) => new THREE.InstancedBufferAttribute(a instanceof Float32Array ? a : new Float32Array(a), n);
 
+const TAIL = { bizjet: [[0, 7.2, 6.8, 2.2, 4, 4.6]], airliner: [[0, 16.5, 13.5, 5.5, 5, 6], [0, 2.5, 33, 7, 3, 4.5]], widebody: [[0, 28, 23, 9, 8, 10], [0, 5, 56, 11, 5, 8]] };      // what else of an aircraft the photos show, besides its boxes for crashes
+
 export class Scenery {                                              // drawn before the ground (renderOrder), so that no ground is painted where a house or a tree covers it
   constructor(scene, land, strip, icao, quality) {
     this.scene = scene; this.land = land; this.strip = strip; this.look = LOOK[icao]; this.q = quality; this.group = new THREE.Group(); this.group.renderOrder = -1; scene.add(this.group); this.disposed = false; this.shapes = new Set(); this.stamp = 0; this.cells = new Map(); this.at = null; this.fallen = []; this.cut = false; this.cutAt = 0;
@@ -26,9 +29,9 @@ export class Scenery {                                              // drawn bef
     this.socks(); this.ready = land.heights.then(() => land.disposed ? null : this.load()).catch(e => { console.warn("buildings", e); land.problem ??= "The buildings and trees could not be loaded. Load the page again to see them"; });
   }
   async load() {
-    const [a, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
+    const [a, parked, b] = await Promise.all([files.get(`${this.land.dir}buildings.bin`).then(unzip), files.get(`${this.land.dir}parked.bin`).then(unzip).catch(e => { console.warn("parked cars and aircraft", e); return new ArrayBuffer(0); }), files.get(`${this.land.dir}trees.png`).then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))]);
     if (this.disposed) return;
-    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys, stands] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.airliners(v.subarray(7 * boxes + polys, 7 * boxes + polys + 3 * stands)).catch(e => console.warn("airliners", e));
+    readBuildings(this.obstacles, a, this.q.buildings, this.look.pitched, this.q.corners); const [boxes, polys] = new Int32Array(a, 0, 3), v = new Int16Array(a, 12); this.buildings(v.subarray(0, 7 * boxes)); this.outlines(v.subarray(7 * boxes, 7 * boxes + polys)); this.cars(readParked(this.obstacles, parked)).catch(e => console.warn("parked cars and aircraft", e));
     this.land.footprints(this.obstacles.items);
     const c = new OffscreenCanvas(b.width, b.height), g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(b, 0, 0); this.map = g.getImageData(0, 0, b.width, b.height); this.forest();
   }
@@ -251,13 +254,13 @@ export class Scenery {                                              // drawn bef
     for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) {
       const id = (i * 4096 + j) * 1024 + a * m + b, r = hash(id % 65536, i), r2 = hash(j + 0.5, id % 65536), E = (i + (a + 0.1 + 0.8 * r) / m) * 256, N = (j + (b + 0.1 + 0.8 * r2) / m) * 256, far = Math.max(Math.abs(E), Math.abs(N)); if (far > 20000) continue;
       const near = far < 6100, half = near ? NEAR : MID, x = Math.floor((E + half) / (2 * half) * n), y = Math.floor((half - N) / (2 * half) * n), kind = d[4 * (y * n + x) + (near ? 0 : 1)], rank = hash(id % 9973, a - b); if (kind < 60) continue;
-      const town = kind < 120; if (town && rank > (near ? 0.24 : 0.12)) continue; const s = this.strip.local(N, E); if (Math.abs(s.c) < 110 && s.s > -260 && s.s < this.strip.L + 260) continue;
+      const town = kind < 120; if (town && rank > (near ? 0.24 : 0.12)) continue; const s = this.strip.local(N, E); if (Math.abs(s.c) < 110 && s.s > -260 && s.s < this.strip.L + 260 || this.taken?.has(Math.floor(E / 4) * 8192 + Math.floor(N / 4))) continue;
       const cone = hash(a * 31 + i, b * 17 + j) < this.look.conifer * (town ? 0.35 : 1), size = town ? 5 + 5 * r : cone ? 13 + 12 * r2 : 9 + 8 * r2, c = this.colour(N, E), f = 0.75 + 0.6 * r; out.push(E, this.put(N, E), -N, size, town ? 1500 : rank < 0.45 ? 2300 : 1300, (0.04 + 0.45 * c[0]) * f, (0.06 + 0.5 * c[1]) * f, (0.022 + 0.42 * c[2]) * f, cone ? 0 : 1);
     }
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); this.park(camera.position); if (!this.crowns || !this.tree.value || !this.seen()) return;
+    this.blow(wind, dt); if (this.parked?.update(camera.position)) this.stamp++; if (!this.crowns || !this.tree.value || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.cut && t0 - this.cutAt > 120) { this.cut = false; this.cutAt = t0; this.at = null; }
     if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }
@@ -271,18 +274,10 @@ export class Scenery {                                              // drawn bef
     this.crowns.forEach((c, w) => { c.g.instanceCount = c.card.instanceCount = n[w]; c.p.clearUpdateRanges(); c.s.clearUpdateRanges(); c.p.addUpdateRange(0, 4 * n[w]); c.s.addUpdateRange(0, 4 * n[w]); c.p.needsUpdate = c.s.needsUpdate = true; });
     this.at = p.clone(); this.stamp++; if (this.cells.size > 4000) for (const key of [...this.cells.keys()].slice(0, 1500)) this.cells.delete(key);
   }
-  // ---------------------------------------------------------------- airliners at the gates
-  async airliners(v) {
-    const n = v.length / 3; if (!n) return; const S = await shapes(); if (this.disposed) return;
-    const c = new THREE.Color(), tails = ["#1f3c78", "#b3242b", "#0f6e6a", "#e0a21b", "#3a3f46", "#5b2d82", "#d5d8da"], P = [], C = [];
-    for (let i = 0; i < n; i++) { const E = v[3 * i] / 2, N = v[3 * i + 1] / 2; P.push(E, this.put(N, E), -N, v[3 * i + 2] / 1e4); c.set(tails[Math.floor(hash(E, N) * 7)]); C.push(c.r, c.g, c.b); }
-    // the full model close up, the simple one far away and for all the shadows
-    const all = crowd(S.airliner_far, P, C), far = crowd(S.airliner_far, P, C), near = crowd(S.airliner, P, C); this.add(near.geo, near.mat); const m = this.add(far.geo, far.mat, all.cast); m.userData.cast.geometry = all.geo; near.cast.dispose(); far.cast.dispose(); this.parked = { P, C, near: near.geo, far: far.geo, all: all.geo, at: null }; this.stamp++;                // the shadows are drawn anew
-  }
-  park(p) {
-    const k = this.parked; if (!k || k.at && Math.hypot(p.x - k.at.x, p.y - k.at.y, p.z - k.at.z) < 25) return; k.at = p.clone(); const n = { near: 0, far: 0 };
-    for (let i = 0; i < k.P.length / 4; i++) { const w = Math.hypot(p.x - k.P[4 * i], p.y - k.P[4 * i + 1], p.z - k.P[4 * i + 2]) < 420 ? "near" : "far", o = n[w]++; k[w].attributes.iPos.array.set(k.P.slice(4 * i, 4 * i + 4), 4 * o); k[w].attributes.iCol.array.set(k.C.slice(3 * i, 3 * i + 3), 3 * o); }
-    for (const w of ["near", "far"]) { k[w].instanceCount = n[w]; k[w].attributes.iPos.needsUpdate = k[w].attributes.iCol.needsUpdate = true; }
+  // ---------------------------------------------------------------- cars and aircraft that are parked
+  async cars(list) {
+    this.taken = new Set(); for (const o of list) { const r = KINDS[o.kind].boxes.reduce((m, b) => Math.max(m, b[2] / 2, b[3] / 2), 0) * o.size + 2; for (let i = Math.floor((o.E - r) / 4); i <= (o.E + r) / 4; i++) for (let j = Math.floor((o.N - r) / 4); j <= (o.N + r) / 4; j++) this.taken.add(i * 8192 + j); }      // no tree grows here
+    const p = new Parked(list, (N, E) => this.put(N, E), (...m) => this.add(...m), () => this.q.reach); await p.load(); if (this.disposed) p.dispose(); else { this.parked = p; this.land.stands(list, o => [...KINDS[o.kind].boxes, ...(TAIL[KINDS[o.kind].name] ?? [])], this.q.reach); }
   }
   // ---------------------------------------------------------------- windsocks beside both touchdown zones
   socks() {
@@ -299,5 +294,5 @@ export class Scenery {                                              // drawn bef
   /** A tree of obstacles.js is knocked over: a stump stays. stand() puts all of them back. */
   fell(o) { this.fallen.push([o.from, o.k, o.wall]); o.from[o.k + 3] = o.wall = Math.min(1.2, o.wall * 0.1); this.cut = true; }
   stand() { for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
-  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.all.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
+  dispose() { this.disposed = true; this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
 }

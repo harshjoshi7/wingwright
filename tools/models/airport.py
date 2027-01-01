@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What stands beside the runway, modelled in Blender: a parked airliner, the commuter of the local traffic, a runway edge
+"""What stands beside the runway, modelled in Blender: the commuter of the local traffic, a runway edge
 light, a PAPI unit and a windsock. Writes fly/scenery/airport.bin, read by fly/js/airport.js.
 
     pip install bpy                      (Blender 5 as a Python module; or run it with `blender --background --python`)
@@ -96,7 +96,7 @@ def windows(s, st, z0, z1, pitch, y, w, h, skip=()):
 def paint(st, low): return lambda m: WHITE if m[1] > curve(st, m[2])[1] + low * curve(st, m[2])[0] else BELLY      # white above, grey belly
 
 def airliner(near=True):
-    """near=False: the same aircraft with few corners, for a distance and for the shadows."""
+    """For ground.py. near=False: the same aircraft with few corners, for a distance and for the shadows."""
     s = Shape("airliner" if near else "airliner_far"); FINE[0] = 9 if near else 4; N = (lambda n: n) if near else (lambda n: max(6, n * 10 // 32)); st = [(-18.9, .02, 3.08), (-18.72, .46, 3.1), (-18.2, .87, 3.16), (-17.2, 1.32, 3.34), (-15.8, 1.72, 3.54), (-14.2, 1.93, 3.68), (-12.8, 1.98, 3.72), (8.2, 1.98, 3.72), (12, 1.72, 3.96), (15.4, 1.12, 4.42), (17.6, .60, 4.78), (18.7, .26, 5.0)]
     tube(s, st, steps(-18.9, 18.7, 4, 6, 1.05) if near else [-18.9, -18.4, -17.2, -15, -12.8, 8.2, 13, 16.5, 18.7], paint(st, -.5), N(32))
     if near: windows(s, st, -12.6, 10.6, .533, 4.28, .25, .36, ((-2.4, -1.9), (-.9, -.4)))
@@ -172,10 +172,10 @@ def pack(obs, out):
     """Every shape as whole numbers: places in 1/scale metres, directions in 1/127, colours as square roots in 1/255. gzip around it."""
     head, body = {}, []
     for ob in obs:
-        me = ob.data; co = me.color_attributes["Color"].data; far = max(abs(q) for v in me.vertices for q in v.co); k = 32000 / far; seen, idx = {}, []; me.calc_loop_triangles()
+        me = ob.data; co = me.color_attributes["Color"].data; shine = me.attributes.get("shine"); shine = [round(127 * q.value) for q in shine.data] if shine else [0] * len(me.polygons); far = max(abs(q) for v in me.vertices for q in v.co); k = 32000 / far; seen, idx = {}, []; me.calc_loop_triangles()
         for t in me.loop_triangles:
             for l in t.loops:
-                key = (*(round(q * k) for q in me.vertices[me.loops[l].vertex_index].co), 0, *(round(q * 127) for q in me.corner_normals[l].vector), 0, *(round(255 * math.sqrt(max(0, min(1, q)))) if i < 3 else round(255 * q) for i, q in enumerate(co[l].color)))
+                key = (*(round(q * k) for q in me.vertices[me.loops[l].vertex_index].co), 0, *(round(q * 127) for q in me.corner_normals[l].vector), shine[t.polygon_index], *(round(255 * math.sqrt(max(0, min(1, q)))) if i < 3 else round(255 * q) for i, q in enumerate(co[l].color)))
                 idx.append(seen.setdefault(key, len(seen)))
         at = sum(len(b) for b in body); body.append(b"".join(struct.pack("<4h4b4B", *v) for v in seen) + struct.pack(f"<{len(idx)}H", *idx) + b"\0" * (-2 * len(idx) % 4)); head[ob.name] = [at, len(seen), len(idx), round(1 / k, 9)]
     h = json.dumps(head).encode(); h += b" " * (-len(h) % 4)
@@ -200,6 +200,6 @@ def build(s, ground):
 
 if __name__ == "__main__":
     out = sys.argv[-1]; bpy.ops.wm.read_factory_settings(use_empty=True); w = bpy.data.worlds.new("w"); bpy.context.scene.world = w; w.light_settings.distance = 6
-    obs = [build(f, g) for f, g in ((airliner(), 0), (airliner(False), 0), (commuter(), None), (discs(), None), (lamp(), 0), (papi(), 0), (mast(), 0), (sock(), None))]
+    obs = [build(f, g) for f, g in ((commuter(), None), (discs(), None), (lamp(), 0), (papi(), 0), (mast(), 0), (sock(), None))]
     if not out.endswith(".glb"): pack(obs, out); sys.exit()
     bpy.ops.object.select_all(action="SELECT"); bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=False, export_materials="NONE", export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_normals=True, export_texcoords=False, export_animations=False)

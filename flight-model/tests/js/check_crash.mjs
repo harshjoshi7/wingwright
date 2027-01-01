@@ -2,7 +2,8 @@
 // it is really in the way. Uses the simulator's own files. Usage: node tests/js/check_crash.mjs
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Obstacles, readBuildings } from "../../../fly/js/obstacles.js";
+import { Obstacles, readBuildings, readParked, KINDS } from "../../../fly/js/obstacles.js";
+import { AIRPORTS } from "../../../fly/js/airports.js";
 import { quatFromEuler } from "../../../fly/js/physics.js";
 import { Part, Slide, Scraps, thrown, turned, carried } from "../../../fly/js/debris.js";
 import { aloft } from "./pilot.mjs";
@@ -35,7 +36,13 @@ const clip = fly(tower, -100, -14.5, 30, 0, 1.75); check("a wing tip tears that 
 const other = fly(tower, -100, 14.5, 30, 0, 1.75); check("and the other one on the other side", other.broken?.side === -1, JSON.stringify(other.broken));
 const yard = one(O => O.outline([[-40, -40], [40, -40], [40, 40], [-40, 40], [-40, 30], [30, 30], [30, -30], [-40, -30]], 30));      // open to the west
 check("into the open side of a yard, then the far wall", (r => /building/.test(r.w) && r.x[1] > 15)(fly(yard, 0, -100, 15, Math.PI / 2)), "stopped outside or flew through");
-const jet = one(O => O.airliner(0, 0, 0)); check("into a parked airliner", /airliner/.test(fly(jet, -100, 0, 3.5, 0).w), "flew through"); check("over its wing", !fly(jet, 0, -80, 14, Math.PI / 2, 2.4).w, "hit it");
+const jet = one(O => O.stand(0, 0, 0, KINDS.find(k => k.name === "airliner"))); check("into a parked airliner", /airliner/.test(fly(jet, -100, 0, 3.5, 0).w), "flew through"); check("over its wing", !fly(jet, 0, -80, 14, Math.PI / 2, 2.4).w, "hit it");
+// parked cars and aircraft of every airport: enough of them, of known kinds and sizes, all off the runway
+for (const [icao, least] of [["LOWI", 3000], ["KSFO", 5000], ["LXGB", 3000], ["NZQN", 1], ["EGLC", 1]]) {
+  const b = gunzipSync(readFileSync(new URL(`../../../fly/scenery/${icao}/parked.bin`, import.meta.url))), O = new Obstacles(() => GROUND), list = readParked(O, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), A = AIRPORTS.find(a => a.icao === icao), p = A.le, q = A.he;
+  check(`${icao} has parked vehicles or aircraft`, list.length >= least, list.length); check(`${icao}: known kinds and sizes`, list.every(o => KINDS[o.kind] && o.size > .6 && o.size < 2), "something else");
+  const [n, e] = [(q.lat - p.lat), (q.lon - p.lon) * Math.cos(p.lat * Math.PI / 180)], l = Math.hypot(n, e), on = list.filter(o => Math.abs(o.N * n + o.E * e) / l < A.length_ft * .1524 && Math.abs(o.E * n - o.N * e) / l < A.width_ft * .1524 + 5); check(`${icao}: the runway is free`, !on.length, `${on.length} on it`);
+}
 for (const [kind, name] of [[0, "conifer"], [1, "broadleaf tree"]]) {
   const wood = new Obstacles(() => GROUND, (i, j) => i === 0 && j === 0 ? [100, GROUND, -100, 20, 1, 0, 0, 0, kind] : []);
   check(`into a ${name}`, /tree/.test(fly(wood, 0, 100, 9, 0).w), "flew through"); check(`over a ${name}`, !fly(wood, 0, 100, 26, 0, 2.4).w, "hit it"); check(`beside a ${name}`, !fly(wood, 0, 115, 9, 0, 2.4).w, "hit it");

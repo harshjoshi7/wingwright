@@ -351,8 +351,10 @@ def bake(p, out):
         if max(map(abs, (*c, *tail))) > FIELD - 5 or conc[r, k] < 200 or conc[r2, k2] < 200 or roof[r, k] or roof[r2, k2] or any(math.hypot(*(c - s[:2])) < 38 for s in stands): continue
         stands.append([*c, math.atan2(-out_n[0], -out_n[1])])
     i2 = lambda v: np.clip(np.array(v, "i8"), -32767, 32767).astype("<i2").tobytes()
-    body = i2(boxes) + i2(polys) + i2([v for s in stands for v in (round(s[0] * 2), round(s[1] * 2), round(s[2] * 1e4))])
-    open(f"{out}/buildings.bin", "wb").write(gzip.compress(np.array([len(boxes) // 7, len(polys), len(stands)], "<i4").tobytes() + body, 9))
+    open(f"{out}/buildings.bin", "wb").write(gzip.compress(np.array([len(boxes) // 7, len(polys), 0], "<i4").tobytes() + i2(boxes) + i2(polys), 9))
+    if p.icao in ("NZQN", "EGLC"):                            # no open aerial photo: an airliner at each gate, and nothing else. For the others tools/find_parked.py writes parked.bin
+        tails = (0x19EF, 0xB125, 0x0B6D, 0xE503); wrap = lambda v: v - 65536 if v > 32767 else v
+        open(f"{out}/parked.bin", "wb").write(gzip.compress(np.array([v for i, s in enumerate(stands) for v in (round(s[0] * 5), round(s[1] * 5), round(s[2] * 1e4), 11 + 16 * (85 if p.icao == "EGLC" else 100), wrap(tails[i % 4]))], "<i2").tobytes(), 9))
 
     # one grade for all pictures: open the shadows, a little more colour
     def grade(x): f = np.clip(x.astype("f4") / 255 * 1.04, 0, 1) ** .86; g = f.mean(-1, keepdims=True); return (np.clip(g + (f - g) * 1.18, 0, 1) * 255 + .5).astype("u1")
