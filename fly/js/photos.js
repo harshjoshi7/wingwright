@@ -44,9 +44,9 @@ onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look, gap } }
     if (!list[0]) return postMessage({ id });
     const n = list[0].width, c = new OffscreenCanvas(four ? 2 * n : n, four ? 2 * n : n), g = c.getContext("2d", { willReadFrequently: !!look });
     list.forEach((b, i) => { g.drawImage(b, (i & 1) * n, (i >> 1) * n); b.close(); });
-    if (gap) {                                                       // nothing is shown there, and the edge fades over a few metres: the ground fades where a photo is 0.9 to 1 opaque
-      const k = 2 ** z, W = c.width; g.beginPath(); for (const [u, v] of gap) g.lineTo((u * k - x) * W, (v * k - y) * W); g.closePath(); g.globalCompositeOperation = "destination-out"; g.fill(); g.lineJoin = "round"; g.strokeStyle = "rgba(0, 0, 0, .02)";
-      for (const m of [2, 4, 6, 8, 10]) { g.lineWidth = m * 1.5 * k * W / 40075016.6856; g.stroke(); } g.globalCompositeOperation = "source-over";
+    if (gap) {                                                       // plain concrete is painted over the stands, with an edge that fades over a few metres
+      const k = 2 ** z, W = c.width, m = k * W / 40075016.6856 * gap.scale; g.fillStyle = g.strokeStyle = `rgb(${gap.tone})`; g.lineJoin = "round";
+      for (const a of gap.areas) { const way = new Path2D(); for (const [u, v] of a) way.lineTo((u * k - x) * W, (v * k - y) * W); way.closePath(); g.globalAlpha = 1; g.fill(way); g.globalAlpha = .3; for (const w of [1.5, 3, 4.5, 6]) { g.lineWidth = w * m; g.stroke(way); } } g.globalAlpha = 1;
     }
     if (look) {
       const d = g.getImageData(0, 0, c.width, c.height), p = d.data, k = four ? 1 : 0, [er, eg, eb] = look.empty; let none = 0;

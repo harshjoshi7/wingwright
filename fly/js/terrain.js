@@ -17,9 +17,9 @@ const PHOTOS = {
   LOWI: { url: "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", from: 14, to: 19, fine: true, look: { curve: [1.36, 1], red: [1.8, 4], blue: [1.4, 15], empty: [255, 255, 255], year: true }, shade: [-.27, .75], credit: 'Close-up photos: <a href="https://basemap.at">basemap.at</a>, CC BY 4.0' },
   KSFO: { url: "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage?bbox={box}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image", from: 14, to: 18, fine: true, look: { curve: [1.7, 1.25], red: [1.8, -12, 7], blue: [1.2, 32, -2], empty: [0, 0, 0] }, shade: [.57, .65], credit: 'Close-up photos: USDA NAIP 2022 from <a href="https://catalog.data.gov/dataset/naip-2022-60cm-california">CDFW</a>, CC BY' },
   LXGB: { url: "https://www.ign.es/wms/pnoa-historico?service=WMS&version=1.1.1&request=GetMap&layers=PNOA2019&styles=&srs=EPSG:3857&bbox={box}&width=256&height=256&format=image/jpeg", from: 14, to: 19, fine: true, look: { curve: [1.1, 1], red: [2.2, 8], blue: [1.3, 28], empty: [255, 255, 255] }, shade: [-.85, -.05], credit: 'Close-up photos: PNOA 2019, <a href="https://www.scne.es">scne.es</a>, CC BY 4.0' },
-  // apron: no photo is shown on this area [m east, north; Overture Maps], so that no printed aircraft lies beside or under the solid ones
-  NZQN: { ...ESRI, apron: [[-613, -236], [-559, -227], [-559, -222], [-529, -216], [-451, -246], [-444, -277], [-431, -299], [-386, -323], [-314, -534], [-413, -569], [-418, -554], [-450, -552], [-481, -538], [-474, -523], [-489, -516], [-517, -518], [-533, -515], [-531, -505], [-479, -489], [-481, -482], [-467, -478], [-500, -382], [-515, -373], [-514, -370], [-528, -364], [-525, -359], [-568, -338], [-579, -359], [-590, -353], [-580, -331], [-595, -324], [-598, -329], [-613, -322]] },
-  EGLC: { ...ESRI, apron: [[-755, -64], [-708, -75], [-337, -94], [-307, -105], [59, -122], [58, -161], [-133, -152], [-174, -154], [-319, -146], [-325, -140], [-324, -120], [-731, -99], [-745, -95], [-756, -83]] },
+  // apron: plain concrete of this tone covers the photo on these areas [m east, north; Overture Maps], so that no printed aircraft lies beside or under the solid ones
+  NZQN: { ...ESRI, apron: { tone: [150, 150, 146], areas: [[[-613, -236], [-559, -227], [-559, -222], [-529, -216], [-451, -246], [-444, -277], [-431, -299], [-386, -323], [-314, -534], [-413, -569], [-418, -554], [-450, -552], [-481, -538], [-474, -523], [-489, -516], [-517, -518], [-533, -515], [-531, -505], [-479, -489], [-481, -482], [-467, -478], [-500, -382], [-515, -373], [-514, -370], [-528, -364], [-525, -359], [-568, -338], [-579, -359], [-590, -353], [-580, -331], [-595, -324], [-598, -329], [-613, -322]]] } },
+  EGLC: { ...ESRI, apron: { tone: [190, 187, 180], areas: [[[-755, -64], [-708, -75], [-337, -94], [-307, -105], [59, -122], [58, -161], [-133, -152], [-174, -154], [-319, -146], [-325, -140], [-324, -120], [-731, -99], [-745, -95], [-756, -83]]] } },
 };         // the newest year that shows all of the Rock
 
 export const unzip = async blob => new Response(blob.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -296,7 +296,7 @@ export class Terrain {
     while (P.on && P.active < (this.small ? 6 : PHOTOS_AT_ONCE) && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
       if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
-      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to, gap: this.gap ??= this.source.apron?.map(([E, N]) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; }) });
+      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to, gap: this.gap ??= this.cover() });
     }
   }
   get worker() {
@@ -305,6 +305,11 @@ export class Terrain {
       if (!picture) { if (t) t.photo = "none"; if (!empty && ++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
       P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; } P.come.push([t, picture]);
     } });
+  }
+  /** The covered areas of the photos as parts of the whole map. */
+  cover() {
+    const { tone, areas } = this.source.apron ?? {}; if (!areas) return null; const map = ([E, N]) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; };
+    return { tone, areas: areas.map(a => a.map(map)), scale: 1 / Math.cos(this.frame.toLatLon(0, 0).lat * Math.PI / 180) };
   }
   /** Cars and aircraft that now stand in the scene: the photos lose the printed ones. list: readParked() of obstacles.js, boxes(o): [x, z, width, length, bottom, top] in metres. */
   stands(list, boxes) {

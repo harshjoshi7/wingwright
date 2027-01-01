@@ -258,7 +258,7 @@ def houses(p, B, parts):
         for q in parts(g):
             if q.geom_type != "Polygon": continue
             e = p.local(q.exterior.coords); ctr = (e.min(0) + e.max(0)) / 2; dist = math.hypot(*ctr); x, y = e.T; area = abs(np.dot(x[:-1], y[1:]) - np.dot(x[1:], y[:-1])) / 2
-            if dist > 9000 or area < 18: continue
+            if dist > 9000 or area < 18 or p.icao == "EGLC" and area < 150 and math.hypot(ctr[0] + 107, ctr[1] + 111) < 9: continue      # London: a hut in the middle of the stands
             # with a height from the map, its number of floors, or its kind and size
             t = (H or (f * 3.1 + 1 if f else 14 if c in ("apartments", "hotel", "office", "hospital") else 16 if c in ("church", "cathedral") else 3.2 if c in ("shed", "garage", "garages", "roof", "allotment_house", "hut", "carport", "service")
                  else 10 if s in ("industrial", "commercial", "transportation") or area > 1800 else 5.5 if area < 70 else 7.5 if area < 260 else 10.5))
