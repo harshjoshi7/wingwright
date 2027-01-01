@@ -21,7 +21,7 @@ let failed = 0; const say = (ok, text) => { if (!ok) failed++; console.log(`${ok
       const asked = !!g.coming, t = performance.now(); while ((g.level !== to || n < at + 3) && performance.now() - t < 60000) await wait(50); gl.linkProgram = link; g.render = draw;
       return { asked, level: g.level, early, inside, most };
     }, [to, work]);
-    say(r.asked && r.level === to, `automatic change to ${to}`); say((r.early > 5 || to === 'medium') && r.inside === 0, `${to}: ${r.early} shaders built beforehand, at most ${r.most} in one picture, ${r.inside} in the picture that changes over`);
+    say(r.asked && r.level === to, `automatic change to ${to}`); say((r.early > 5 || to === 'medium') && r.inside === 0 && r.most < 3, `${to}: ${r.early} shaders built beforehand, at most ${r.most} in one picture, ${r.inside} in the picture that changes over`);
     await p.waitForTimeout(2000);
   }
   say(!errors.length, `no errors ${[...new Set(errors)].slice(0, 2).join(' | ')}`); await s.close(); console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);

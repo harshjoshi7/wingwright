@@ -108,22 +108,23 @@ export class Graphics {
   }
   /**
    * Another level in the middle of a flight. Its shaders take the graphics driver one to three seconds, and the picture stood still for that long. So
-   * they are built beforehand, a few in each picture, while the flight goes on with the old ones; the level changes once all are there.
+   * they are built beforehand, one after the other, while the flight goes on with the old ones; the level changes once all are there.
    */
   turn(level) { this.coming = { level, list: null, since: performance.now() }; }
   prepare(scene, camera) {
     const c = this.coming, R = this.renderer, old = { ...LOOK.defines }, next = { ...LEVELS[c.level], ...(this.phone ? PHONE[c.level] : {}) }, t0 = performance.now(), known = o => R.properties.get(o).programs;
     const other = this.wants(next), back = () => { for (const k in LOOK.defines) delete LOOK.defines[k]; Object.assign(LOOK.defines, old); };
-    if (!other) c.list = c.built = [];
-    if (!c.list) { c.list = []; c.built = null; const met = new Set(); scene.traverse(o => [o.material].flat().forEach(m => { if (m && !met.has(m) && known(m) && (m.userData.shaded || m.defines === LOOK.defines)) { met.add(m); c.list.push([o, m]); } })); c.had = new Set(R.info.programs); }
-    const one = new THREE.Object3D(), target = R.getRenderTarget(); R.setRenderTarget(this.target);      // the shaders depend on where the picture goes
-    while (c.list.length && performance.now() - t0 < 2) {
+    if (!c.list) { c.list = []; const met = new Set(); if (other) scene.traverse(o => [o.material].flat().forEach(m => { if (m && !met.has(m) && known(m) && (m.userData.shaded || m.defines === LOOK.defines)) { met.add(m); c.list.push([o, m]); } })); c.had = new Set(R.info.programs); }
+    const one = [], target = R.getRenderTarget(), late = performance.now() - c.since > 30000; let fresh = null; R.setRenderTarget(this.target);      // the shaders depend on where the picture goes
+    // one at a time, and the next only when the driver has finished: several at once held up the picture for half a second
+    const waits = () => { fresh = R.info.programs.filter(p => !c.had.has(p)); return fresh.length > 0; };
+    while (!waits() && c.list.length && performance.now() - t0 < 2) {
       const [o, m] = c.list.pop(); if (!known(m)) continue;                // thrown away in the meantime
-      const kids = o.children, all = o.material; o.children = one.children; o.material = m; LOOK.redo(m); R.compile(o, camera, scene); o.children = kids; o.material = all; back(); LOOK.redo(m); this.wants(next);
+      const kids = o.children, all = o.material; o.children = one; o.material = m; LOOK.redo(m); R.compile(o, camera, scene); o.children = kids; o.material = all; back(); LOOK.redo(m); this.wants(next);
     }
-    back(); R.setRenderTarget(target); if (c.list.length) return;
-    c.built ??= R.info.programs.filter(p => !c.had.has(p));
-    if (performance.now() - c.since < 15000) while (c.built.length) { const p = c.built.at(-1); if (!p.isReady()) return; c.built.pop(); p.getUniforms(); p.getAttributes(); if (performance.now() - t0 > 2) return; }
+    back(); R.setRenderTarget(target);
+    if (fresh.length && !late) { const p = fresh[0]; if (p.isReady()) { p.getUniforms(); p.getAttributes(); c.had.add(p); } return; }
+    if (c.list.length && !late) return;
     this.coming = null; this.level = c.level; this.set(Math.min(this.top, 1.1)); this.keep();
   }
   resize(w, h) { this.w = Math.max(1, w); this.h = Math.max(1, h); this.size(true); }
