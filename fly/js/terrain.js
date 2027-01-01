@@ -4,7 +4,7 @@
 // scenery/detail.webp (tools/ground_detail.py) adds grass, soil and asphalt close up.
 // The flight model takes its heights from the same data (raw), so wheels touch what is drawn.
 import * as THREE from "three";
-import { tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
+import { R_EARTH, tileLat, tileLon, lonToTileX, latToTileY, curvatureDrop } from "./geo.js";
 import { AIR, LAMPS_GLSL, LOOK, inAir } from "./sky.js";
 import { SEA, WATER_GLSL } from "./water.js";
 
@@ -296,14 +296,16 @@ export class Terrain {
     while (P.on && P.active < (this.small ? 6 : PHOTOS_AT_ONCE) && P.queue.length) {
       const t = P.queue.shift(); if (t.photo !== "queued") continue;
       if (this.frameNo - t.lastSeen > 20) { t.photo = null; continue; }                       // no longer in view: asked again if it comes back
-      P.active++; t.photo = "loading"; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to, gap: this.gap ??= this.cover() });
+      P.active++; t.photo = "loading"; t.early = !this.cleared; P.waiting.set(t.key, t); const { url, look, to } = this.source; t.fine = this.fineOnes; this.worker.postMessage({ id: t.key, url, look, z: t.z, x: t.x, y: t.y, fine: t.fine && t.z < to, gap: this.gap ??= this.cover() });
     }
   }
   get worker() {
     return this.hand ??= Object.assign(new Worker(new URL("./photos.js", import.meta.url)), { onmessage: ({ data: { id, picture, empty } }) => {
       const P = this.photos, t = P.waiting.get(id); P.waiting.delete(id); P.active--;
       if (!picture) { if (t) t.photo = "none"; if (!empty && ++P.failed >= 6 && !P.ok) { P.on = false; P.queue = []; } return; }           // no access to the photo service: stay with the built-in pictures
-      P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; } P.come.push([t, picture]);
+      P.ok++; if (this.disposed || !t?.mesh) { picture.close(); if (t) t.photo = null; return; }
+      if (t.early && this.cleared && t.z > 14) { picture.close(); t.photo = null; return; }              // asked for before the cars were known: it may still show the printed ones
+      P.come.push([t, picture]);
     } });
   }
   /** The covered areas of the photos as parts of the whole map. */
@@ -311,15 +313,11 @@ export class Terrain {
     const { tone, areas } = this.source.apron ?? {}; if (!areas) return null; const map = ([E, N]) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; };
     return { tone, areas: areas.map(a => a.map(map)), scale: 1 / Math.cos(this.frame.toLatLon(0, 0).lat * Math.PI / 180) };
   }
-  /** Cars and aircraft that now stand in the scene: the photos lose the printed ones. list: readParked() of obstacles.js, boxes(o): [x, z, width, length, bottom, top] in metres. */
-  stands(list, boxes) {
-    if (!this.source.look || !this.source.shade) return; const [sE, sN] = this.source.shade, map = (N, E) => { const { lat, lon } = this.frame.toLatLon(N, E); return [lonToTileX(lon, 0), latToTileY(lat, 0)]; };
-    const things = list.map(o => {
-      const c = Math.cos(o.turn), s = Math.sin(o.turn), [u, v] = map(o.N, o.E), m = (map(o.N, o.E + 100)[0] - u) / 100, air = o.kind > 6; let r = 0;
-      const shapes = boxes(o).flatMap(([x, z, w, l, low, top]) => [low, (low + top) / 2, top, 0].slice(0, low ? 3 : 4).map(h => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([i, j]) => { const a = (x + i * w / 2) * o.size, b = (z + j * l / 2) * o.size, E = c * a - s * b + sE * h * o.size, N = -(s * a + c * b) + sN * h * o.size; r = Math.max(r, Math.hypot(E, N) + 2); return [E * m, -N * m]; })));
-      return [u, v, r * m, air, (air ? 1.1 : .55) * m, shapes];
-    });
-    this.worker.postMessage({ things, from: 17 }); for (const t of this.tiles.values()) if (t.z > 14 && t.tex) this.forgetPhoto(t);
+  /** Cars and aircraft that now stand in the scene: the photos lose the printed ones. lots: readParked() of obstacles.js, boxes: for each kind [x, z, width, length, bottom, top] of its parts in metres. */
+  stands(lots, boxes) {
+    if (!this.source.look || !this.source.shade) return; const v = lots.v.slice(); this.worker.postMessage({ things: { v, boxes, shade: this.source.shade, lat: this.frame.lat0, lon: this.frame.lon0, R: R_EARTH }, from: 17 }, [v.buffer]);
+    this.cleared = true; this.photos.come = this.photos.come.filter(([t, img]) => { if (t.z < 15) return true; img.close(); t.photo = null; return false; });
+    for (const t of this.tiles.values()) if (t.z > 14 && t.tex) this.forgetPhoto(t);
   }
   /** Every picture: hands over at most two photos, because each takes the graphics card a moment. */
   deliver() {

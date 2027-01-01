@@ -253,17 +253,17 @@ export class Scenery {                                              // drawn bef
   }
   cell(i, j) {                                                                                      // 256 m squares: [x, y, z, size, seen up to, r, g, b, kind] per tree
     const key = i * 4096 + j, old = this.cells.get(key); if (old) return old;
-    const out = [], n = this.map.width, d = this.map.data, STEP = 11, m = Math.round(256 / STEP);
+    const out = [], n = this.map.width, d = this.map.data, STEP = 11, m = Math.round(256 / STEP), taken = this.taken(i, j);
     for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) {
       const id = (i * 4096 + j) * 1024 + a * m + b, r = hash(id % 65536, i), r2 = hash(j + 0.5, id % 65536), E = (i + (a + 0.1 + 0.8 * r) / m) * 256, N = (j + (b + 0.1 + 0.8 * r2) / m) * 256, far = Math.max(Math.abs(E), Math.abs(N)); if (far > 20000) continue;
       const near = far < 6100, half = near ? NEAR : MID, x = Math.floor((E + half) / (2 * half) * n), y = Math.floor((half - N) / (2 * half) * n), kind = d[4 * (y * n + x) + (near ? 0 : 1)], rank = hash(id % 9973, a - b); if (kind < 60) continue;
-      const town = kind < 120; if (town && rank > (near ? 0.24 : 0.12)) continue; const s = this.strip.local(N, E); if (Math.abs(s.c) < 110 && s.s > -260 && s.s < this.strip.L + 260 || this.taken?.has(Math.floor(E / 4) * 8192 + Math.floor(N / 4))) continue;
+      const town = kind < 120; if (town && rank > (near ? 0.24 : 0.12)) continue; const s = this.strip.local(N, E); if (Math.abs(s.c) < 110 && s.s > -260 && s.s < this.strip.L + 260 || taken.has(Math.floor(E / 4) * 8192 + Math.floor(N / 4))) continue;
       const cone = hash(a * 31 + i, b * 17 + j) < this.look.conifer * (town ? 0.35 : 1), size = town ? 5 + 5 * r : cone ? 13 + 12 * r2 : 9 + 8 * r2, c = this.colour(N, E), f = 0.75 + 0.6 * r; out.push(E, this.put(N, E), -N, size, town ? 1500 : rank < 0.45 ? 2300 : 1300, (0.04 + 0.45 * c[0]) * f, (0.06 + 0.5 * c[1]) * f, (0.022 + 0.42 * c[2]) * f, cone ? 0 : 1);
     }
     this.cells.set(key, out); return out;
   }
   update(camera, wind, dt) {
-    this.blow(wind, dt); if (this.parked?.update(camera)) this.stamp++; if (!this.crowns || !this.tree.value || !this.seen()) return;
+    this.blow(wind, dt); if (this.parked && this.obstacles.rolling.size) this.parked.moved(this.obstacles.roll(Math.min(dt, 0.05))); if (this.parked?.update(camera)) this.stamp++; if (!this.crowns || !this.tree.value || !this.seen()) return;
     const p = camera.position, R = 2400 * this.q.reach, i0 = Math.floor(p.x / 256), j0 = Math.floor(-p.z / 256), t0 = performance.now(); if (this.cut && t0 - this.cutAt > 120) { this.cut = false; this.cutAt = t0; this.at = null; }
     if (this.at && this.done && Math.hypot(p.x - this.at.x, p.z - this.at.z) < 90) return;
     if (p.y - this.put(-p.z, p.x) > 2300) { this.crowns.forEach(c => { c.g.instanceCount = c.card.instanceCount = 0; }); this.at = null; return; }
@@ -279,15 +279,19 @@ export class Scenery {                                              // drawn bef
   }
   // ---------------------------------------------------------------- cars and aircraft that are parked
   /** [x, y, z, turn] of the airliners that stand with the nose to a building: these places have floodlights. */
-  gates(list) {
-    return list.filter(o => KINDS[o.kind].what === "parked airliner").flatMap(o => {
+  gates(lots) {
+    return lots.planes.filter(o => KINDS[o.kind].what === "parked airliner").flatMap(o => {
       const s = Math.sin(o.turn), c = Math.cos(o.turn), near = this.obstacles.within(o.N + 40 * c, o.E + 40 * s, 30).filter(b => b.what === "building");
       return [26, 34, 42, 50, 58].some(d => this.obstacles.roof(o.N + d * c, o.E + d * s, near) != null) ? [o.E, 0, -o.N, o.turn] : [];
     });
   }
-  async cars(list) {
-    this.taken = new Set(); for (const o of list) { const r = KINDS[o.kind].boxes.reduce((m, b) => Math.max(m, b[2] / 2, b[3] / 2), 0) * o.size + 2; for (let i = Math.floor((o.E - r) / 4); i <= (o.E + r) / 4; i++) for (let j = Math.floor((o.N - r) / 4); j <= (o.N + r) / 4; j++) this.taken.add(i * 8192 + j); }      // no tree grows here
-    const p = new Parked(list, (N, E) => this.put(N, E), (...m) => this.add(...m), () => this.q.reach); await p.load(); if (this.disposed) p.dispose(); else { this.parked = p; this.land.stands(list, o => [...KINDS[o.kind].boxes, ...(TAIL[KINDS[o.kind].name] ?? [])]); }
+  async cars(lots) {
+    const p = new Parked(lots, (N, E) => this.put(N, E), (...m) => this.add(...m), () => this.q.reach); await p.load(); if (this.disposed) p.dispose(); else { this.parked = p; this.land.stands(lots, KINDS.map(k => [...k.boxes, ...(TAIL[k.name] ?? [])])); }
+  }
+  /** Places of 4 m in a square of 256 m where something is parked: no tree grows there. */
+  taken(i, j) {
+    const out = new Set(), lots = this.obstacles.lots; if (!lots) return out; const N = (j + 0.5) * 256, E = (i + 0.5) * 256, near = [...lots.around(N, E, 140)].flat().concat(lots.planes.filter(o => Math.abs(o.N - N) < 190 && Math.abs(o.E - E) < 190));
+    for (const o of near) { const r = KINDS[o.kind].boxes.reduce((m, b) => Math.max(m, b[2] / 2, b[3] / 2), 0) * o.size + 2; for (let a = Math.floor((o.E - r) / 4); a <= (o.E + r) / 4; a++) for (let b = Math.floor((o.N - r) / 4); b <= (o.N + r) / 4; b++) out.add(a * 8192 + b); } return out;
   }
   // ---------------------------------------------------------------- windsocks beside both touchdown zones
   socks() {
@@ -303,6 +307,8 @@ export class Scenery {                                              // drawn bef
   }
   /** A tree of obstacles.js is knocked over: a stump stays. stand() puts all of them back. */
   fell(o) { this.fallen.push([o.from, o.k, o.wall]); o.from[o.k + 3] = o.wall = Math.min(1.2, o.wall * 0.1); this.cut = true; }
-  stand() { for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
+  /** A parked vehicle is struck and slides away; stand() puts it back too. See shove() of obstacles.js. */
+  shove(...hit) { this.obstacles.shove(...hit); }
+  stand() { const back = this.obstacles.stay(); if (back.length) this.parked?.moved(back); for (const [t, k, h] of this.fallen) t[k + 3] = h; if (this.fallen.length) this.at = null; this.fallen = []; this.cut = false; }
   dispose() { this.disposed = true; this.streets.dispose(); this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); this.shapes.forEach(m => m.dispose()); this.crowns?.forEach(c => c.g.dispose()); this.parked?.dispose(); this.tree?.value?.dispose(); this.cells.clear(); }
 }

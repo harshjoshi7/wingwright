@@ -23,7 +23,7 @@ import { AP_TARGET, parseTarget } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
 import { readDesign, setupDesign, check, READY, WINGWRIGHT } from "./design.js";
 import { FlightTest, predicted } from "./flighttest.js";
-import { Wreck } from "./wreck.js";
+import { Wreck, solidOf } from "./wreck.js";
 import { CrashView } from "./crashview.js";
 import { turning } from "./turn.js";
 import { pauseMenu } from "./pause.js";
@@ -134,6 +134,7 @@ const S = Object.assign(new Flight(design, { crash, touchdown, stopped, parked, 
   wind: [0, 0, 0], turb: 0, message: null, msgUntil: 0, landing: null, off: 0,
   rec: [], nextRecT: 0, lastV: 0, Vtrend: 0, showHud: true, apDiscAt: -1e9,
 });
+if (design && !design.outside.solid) { const { legs = [], prop } = plane.userData.parts; S.solid = S.boxes(solidOf(plane, [cabin.group, prop, ...legs], design.ac.b / 2, design.geom.xNose - design.geom.L)); }      // an own design is as solid as it is drawn
 const phone = phoneScreen({ S, input, hud, menu, layout, away: () => S.cam !== "tower" && (Math.hypot(...S.look) > 0.06 || Math.abs(view.near - 1) > 0.05 || Math.hypot(...view.pan) > 0.02), ahead: lookAhead });
 const map = flightMap({ S, hud, menu, phone, camera, windows, flash, again: () => resetOnApproach(), small: quality.small });
 const knownGround = (N, E) => S.known(N, E), displayGround = (N, E) => S.shown(N, E);
@@ -522,7 +523,10 @@ function drawTestCard() {
   }).join("") + (design.strength ? `<tr><td>Wing breaks at</td><td>${design.strength.breaks[0].toFixed(1)} g</td><td>${S.broken && !S.broken.flutter ? `${S.broken.load.toFixed(1)} g` : `<small>most so far</small> ${S.loadMax.toFixed(1)} g`}</td></tr>` : "");
 }
 // The wing gave way: it flies off on its own, the rest falls.
+/** What the aircraft struck last gives way, if it is a parked vehicle. */
+function pushCar() { const h = S.struck, C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5]; if (h?.o.car) S.town.shove(h.o.car, h.wing ? 0.05 * AC.m : AC.m, [v(0), v(1)], h.at); S.struck = null; }
 function broken(b) {
+  if (b.struck) pushCar();
   apButtons(); if (!menu.on) sound.hit(1, true); setAssistOff();
   const w = plane.userData.parts.wings?.find(w => w.side === b.side), off = plane.userData.parts.breakOff?.(b.side);
   if (w || off) { const mesh = off || w.group.clone(); (off ? plane : w.group).matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale); scene.add(mesh); const C = dcm(S.x), v = i => C[i] * S.x[3] + C[3 + i] * S.x[4] + C[6 + i] * S.x[5];
@@ -534,7 +538,7 @@ function broken(b) {
 function scrape() { if (menu.on) return; sound.hit(0.5); flash("Tail strike", "The tail scrapes along the ground. Let the nose down a little", 4, "#a35200"); }
 function setAssistOff() { S.setAssisted(false); $("btnAssist").textContent = "Assist off"; $("btnAssist").setAttribute("aria-pressed", false); }
 function crash(why, how) {
-  desk?.crash();
+  desk?.crash(); pushCar();
   S.landing = null; apButtons(); if (!menu.on) sound.hit(how.kind === "water" && !how.violent ? 0.8 : 1, how.kind !== "water" || how.violent);
   if (!menu.on) breakUp(how);
   if (S.broken) why = S.broken.struck ? `A wing hit a ${S.broken.struck}` : S.broken.flutter ? `The wing fluttered off at ${Math.round(S.broken.eas / KT)} kt` : `The wing broke at ${S.broken.load.toFixed(1)} g: ${S.broken.what}`;

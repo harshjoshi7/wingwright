@@ -170,7 +170,7 @@ export class Slide {
     // friction, earth pushed aside (not on a runway), air, and the slope
     const drag = !s.touch ? 0 : wet ? V * (V / 14 + 0.35) : (0.42 * G + (f.runway?.(N, E) ? 0 : V * V / (3 * s.load))) * (1 + Math.max(0, s.age - 12) / 8), a = drag + 0.07 * V * V / s.load + (s.touch && !wet ? G * grade : 0), left = Math.max(0, V - a * dt);
     s.v = d.map(k => k * left); x[0] += s.v[0] * dt; x[1] += s.v[1] * dt; s.still = left < 0.05 && s.touch && (!wet || s.afloat > 70); if (left < 3 || !f.hit) return null;
-    for (const r of [AIRFRAME_POINTS[0], ...AIRFRAME_POINTS.slice(2, 4).map(p => p.map(k => k * 0.55))]) {      // the nose and the middle of each wing
+    for (const r of [AIRFRAME_POINTS[0], ...AIRFRAME_POINTS.slice(2, 4).flatMap(p => (this.along ??= Array.from({ length: Math.ceil(Math.abs(p[1]) / 1.4) }, (_, i) => (i + 1) * 1.4 / Math.abs(p[1])).filter(q => q < 0.85)).map(q => p.map(k => k * q)))]) {      // the nose and points along each wing, closer than a parked car is wide
       const kind = f.hit(x[0] + C[0] * r[0] + C[3] * r[1] + C[6] * r[2], x[1] + C[1] * r[0] + C[4] * r[1] + C[7] * r[2], Math.max(z - C[2] * r[0] - C[5] * r[1] - C[8] * r[2], here + 1)); if (!kind) continue;
       if (V > 12) return { kind, v: [...s.v, 0], V, violent: true }; s.v = [0, 0]; return null;
     }

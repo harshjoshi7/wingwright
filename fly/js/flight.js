@@ -2,6 +2,7 @@
 // rules for a crash, a touchdown and the end of an autoland. The page (main.js) draws it; the headless flight
 // tests (flight-model/tests/js/check_flying.mjs) fly the same code.
 import { AC, GEAR, AIRFRAME_POINTS, TOUCH, TO_FLAP, maxLift, setAircraft, rk4Wind, aero, gearForces, thrust, isa, dcm, quatFromEuler, trimLevel } from "./physics.js";
+import { OUTSIDE } from "./touch.js";
 import { Autopilot, measure } from "./autopilot.js";
 import { AUTOLAND_STOP, stopTimer, reversedFlowTimer, REVERSED_FLOW } from "./aplogic.js";
 import { WindField } from "./turbulence.js";
@@ -31,7 +32,7 @@ export class Flight {
     this.strip = null; this.terrain = null; this.end = 0;      // runway in use; terrain(N, E) -> height or null
     this.wf = new WindField(); this.env = { ground: (N, E) => this.ground(N, E), wind: null, gearUp: false, groundEffect: true };
     this.contacts = []; this.apOn = false; this.fdOn = false; this.flap = this.flapLever = 0; this.newAutopilot();
-    this.hull = this.skin(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
+    this.hull = this.skin(); this.solid = this.boxes(); this.size = Math.max(...this.hull.map(p => Math.hypot(p[0], p[1], p[2]))); this.obstacles = null; this.water = null;    // the page sets both with the airport
     // nose-up angle on the main wheels at which the tail touches the ground; 0.07 m: how far the struts give under the weight
     const w = GEAR.points[1].r; this.rest = this.assist.rest = design?.rest || 0;       // how far the nose points up when it stands on a tail wheel
     const tip = AIRFRAME_POINTS[3]; this.assist.lean = Math.min(7 * D2R, 0.45 * Math.atan2(w[2] - tip[2], tip[1]));    // bank into the wind at touchdown: a long, low wing allows less
@@ -42,6 +43,24 @@ export class Flight {
     const [nose, tail, left, , fin] = AIRFRAME_POINTS, out = [], line = (a, b, f) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 1.5); for (let i = 0; i <= n; i++) out.push([0, 1, 2].map(k => a[k] + (b[k] - a[k]) * i / n).concat(f)); };
     line(nose, tail, 0); line(tail, fin, 0); const half = Math.abs(left[1]), at = y => [left[0], y, left[2] * Math.abs(y) / half];
     for (const s of [-1, 1]) { line(at(0), at(s * 0.35 * half), 0); line(at(s * 0.4 * half), at(s * half), s); } return out;
+  }
+  /**
+   * The aircraft as solid boxes: wheels and their legs, fuselage, engines under the wing, tail and wings, measured from what is drawn (touch.js; the page measures an own design itself, solidOf() of wreck.js), or else worked out. skin() has
+   * only lines of points, and a parked car fits between two of them. Each: middle [x, y, z], half its size, side of the outer wing or 0, whether it is a wheel.
+   */
+  boxes(known = (this.design ? this.design.outside : OUTSIDE.navion).solid) {
+    const [nose, tail, left, , fin] = AIRFRAME_POINTS, g = this.design?.geom, w = g?.w ?? 1.15, L = nose[0] - tail[0], half = Math.abs(left[1]), out = [], put = (c, h, wing = 0, wheel = false) => out.push({ c, h, wing, wheel, r: Math.hypot(...h) });
+    const keel = TOUCH.belly.filter(p => Math.abs(p[1]) < 0.55 * w && p[2] > fin[2] + 0.5).map(p => [p[0], p[2]]).sort((a, b) => a[0] - b[0]);
+    const low = x => { let a = keel[0], b = keel.at(-1); if (!a) return 0.5 * w; for (const k of keel) { if (k[0] <= x) a = k; if (k[0] >= x) { b = k; break; } } return b[0] - a[0] > 1e-6 ? a[1] + (b[1] - a[1]) * Math.min(1, Math.max(0, (x - a[0]) / (b[0] - a[0]))) : Math.max(a[1], b[1]); };
+    const zw = g?.zWing ?? 0.35, xw = g?.xWing ?? 0, taper = g?.taper ?? 0.7, root = AC.S / (half * (1 + taper)), tyre = 0.2 * (AC.m / 1250) ** (1 / 3);
+    for (const { r } of GEAR.points) { const up = Math.min(r[2] - 2 * tyre, Math.abs(r[1]) > 0.6 * w ? Math.max(zw, left[2]) : low(r[0]) - 0.1); put([r[0], r[1], (r[2] + up) / 2], [tyre, 0.5 * tyre, (r[2] - up) / 2], 0, true); }
+    if (known) { for (const b of known.body) put(b.slice(0, 3), b.slice(3)); for (const [x, y, z, ...h] of known.wing) for (const s of [1, -1]) put([x, s * y, z], h, s); return out; }
+    for (let i = 0; i < 8; i++) { const t = (i + 0.5) / 8, x = nose[0] - t * L, R = 0.5 * w * Math.max(0.25, t < 0.2 ? 0.55 + 2.25 * t : t < 0.5 ? 1 : 1 - 1.5 * (t - 0.5)); put([x, 0, low(x) - R], [L / 16, 0.85 * R, 0.95 * R]); }
+    const pods = AC.m > 2e4 ? TOUCH.belly.filter(p => p[1] > 0.55 * w && p[1] < 0.6 * half && p[2] > zw + 0.1 * w && p[2] > low(p[0]) - 0.1 * w) : [];
+    if (pods.length) { const x = pods.map(p => p[0]), z = Math.max(...pods.map(p => p[2])), y = pods.reduce((s, p) => s + p[1], 0) / pods.length, R = 0.45 * Math.max(0.3, z - zw), a = Math.max(...x), b = Math.min(Math.min(...x), a - 2 * R); for (const s of [-1, 1]) put([(a + b) / 2, s * y, z - R], [(a - b) / 2, 0.85 * R, R]); }
+    const xt = g?.xTail ?? -4.2, c = g ? g.hArea / g.hSpan : 1, hs = g?.hSpan ?? 4, zt = g?.zTail ?? tail[2], up = Math.max(0.5, tail[2] - fin[2]); put([xt, 0, zt], [0.5 * c, 0.5 * hs, 0.06 * c]); put([xt, 0, tail[2] - up / 2], [0.35 * (g?.vArea ?? 1.2) / up, 0.04 * w, up / 2]);
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const t = (i + 0.5) / 6, k = root * (1 - (1 - taper) * t); put([xw + (left[0] - xw) * t, s * half * t, zw + (left[2] - zw) * t], [0.48 * k, half / 12, 0.055 * k + Math.abs(left[2] - zw) / 12], t > 0.4 ? s : 0); }
+    return out;
   }
   /** What touches the ground besides the wheels (physics.js). */
   get touch() { return TOUCH; }
@@ -251,16 +270,14 @@ export class Flight {
     this.loseWing(this.x[6] >= 0 ? 1 : -1, { flutter: this.shake >= 1, eas, what: up || down ? w.where[up ? 0 : 1] : "" });
   }
   loseWing(side, how) { this.env.lost = side; this.broken = { side, load: this.load, ...how }; this.apOn = this.fdOn = this.ap.on = false; this.on.broken?.(this.broken); }
-  // Buildings, trees and parked airliners. An outer wing that hits one is torn off; anything closer to the fuselage ends the flight.
+  // Buildings, trees, parked cars and aircraft. An outer wing that hits one is torn off; anything closer to the fuselage ends the flight.
   checkObstacles() {
     if (this.lastAgl > 260) return; const x = this.x, near = this.obstacles.around(x[0], x[1], this.size); if (!near.length || -x[2] - this.size > this.obstacles.top) return;
-    const C = dcm(x);
-    for (const [a, b, c, wing] of this.hull) {
-      if (wing && this.env.lost === wing) continue;
-      const o = this.obstacles.hit(x[0] + C[0] * a + C[3] * b + C[6] * c, x[1] + C[1] * a + C[4] * b + C[7] * c, -x[2] - C[2] * a - C[5] * b - C[8] * c); if (!o) continue;
-      if (wing && !this.env.lost && !this.contacts.length) return this.loseWing(wing, { struck: o.what, flutter: false, eas: this.airspeed(), what: "" });
-      return this.crash(`You flew into a ${o.what}`, o.tree ? "tree" : "building");
-    }
+    const C = dcm(x), at = ([a, b, c]) => [x[0] + C[0] * a + C[3] * b + C[6] * c, x[1] + C[1] * a + C[4] * b + C[7] * c, -x[2] - C[2] * a - C[5] * b - C[8] * c];
+    const struck = (o, wing, where) => { this.struck = { o, at: where, wing }; if (wing && !this.env.lost && !this.contacts.length) this.loseWing(wing, { struck: o.what, flutter: false, eas: this.airspeed(), what: "" }); else this.crash(`You flew into a ${o.what}`, o.tree ? "tree" : "building"); };
+    const u = [[C[0], C[1], -C[2]], [C[3], C[4], -C[5]], [C[6], C[7], -C[8]]];
+    for (const { c, h, r, wing, wheel } of this.solid) { if (wing && this.env.lost === wing || wheel && this.gearUp) continue; const o = this.obstacles.strike({ p: at(c), u, h }, r); if (o) return struck(o, wing, at(c)); }
+    for (const p of this.hull) { if (p[3] && this.env.lost === p[3]) continue; const o = this.obstacles.hit(...at(p)); if (o) return struck(o, p[3], at(p)); }      // trees, roofs and buildings with many corners
   }
   // the runway below, if any: course flown and distance right of the centreline
   track() {

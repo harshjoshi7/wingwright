@@ -23,10 +23,27 @@ function match(p, look) {
     p[i] = G - red; p[i + 1] = G; p[i + 2] = G - blue;            // the array itself keeps them between 0 and 255
   }
 }
-// Where a car or an aircraft stands in the scene, the one in the photo and its shadow give way to the ground around them. Each item: [middle on the map (0 to 1), aircraft or not, its corners and those of its shadow in turn], everything as parts of the whole map.
-let standing = [], carsFrom = 17;
+// Where a car or an aircraft stands in the scene, the one in the photo and its shadow give way to the ground around them. Places are parts of the whole map (0 to 1). There are
+// tens of thousands of cars, so they are sorted once into the squares of level 16, and their outlines are made when a photo needs them.
+let standing = null, carsFrom = 17; const LEVEL = 2 ** 16, place = (x, y) => Math.floor(x) * LEVEL + Math.floor(y);
+function sort({ v, boxes, shade, lat, lon, R }) {
+  const n = Math.floor(v.length / 5), D = Math.PI / 180, at = new Map(), planes = [], U = new Float64Array(n), V = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const la = lat + v[5 * i + 1] * .3 / R / D, lo = lon + v[5 * i] * .3 / (R * Math.cos(la * D)) / D; U[i] = (lo + 180) / 360; V[i] = (1 - Math.log(Math.tan(Math.PI / 4 + la * D / 2)) / Math.PI) / 2;
+    if ((v[5 * i + 3] & 15) > 6) planes.push(i); else { const k = place(U[i] * LEVEL, V[i] * LEVEL), l = at.get(k); if (l) l.push(i); else at.set(k, [i]); }
+  }
+  return { v, boxes, shade, lat, U, V, at, planes, R };
+}
+/** [middle, reach, aircraft or not, width of the rim, its corners and those of its shadow in turn]. */
+function outline(S, i) {
+  const q = S.v, k = 5 * i, turn = q[k + 2] / 1e4, kind = q[k + 3] & 15, size = (q[k + 3] >> 4) / 100, c = Math.cos(turn), s = Math.sin(turn), air = kind > 6, [sE, sN] = S.shade, la = S.lat + q[k + 1] * .3 / S.R * 180 / Math.PI, m = 1 / (2 * Math.PI * S.R * Math.cos(la * Math.PI / 180)); let r = 0;
+  const shapes = S.boxes[kind].flatMap(([x, z, w, l, low, top]) => [low, (low + top) / 2, top, 0].slice(0, low ? 3 : 4).map(h => [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([a1, b1]) => { const a = (x + a1 * w / 2) * size, b = (z + b1 * l / 2) * size, E = c * a - s * b + sE * h * size, N = -(s * a + c * b) + sN * h * size; r = Math.max(r, Math.hypot(E, N) + 2); return [E * m, -N * m]; })));
+  return [S.U[i], S.V[i], r * m, air, (air ? 1.1 : .55) * m, shapes];
+}
 function clear(p, W, H, z, x, y) {
-  const n = 2 ** z, here = standing.filter(([u, v, r, air]) => z >= (air ? 15 : carsFrom) && u + r > x / n && u - r < (x + 1) / n && v + r > y / n && v - r < (y + 1) / n); if (!here.length) return;
+  if (!standing || z < 15) return; const n = 2 ** z, list = [...standing.planes], f = LEVEL / n, e = .03;      // e: what reaches in from the next square, at most 18 m
+  if (z >= carsFrom) for (let i = Math.floor(x * f - e); i <= Math.floor((x + 1) * f + e - 1e-9); i++) for (let j = Math.floor(y * f - e); j <= Math.floor((y + 1) * f + e - 1e-9); j++) list.push(...standing.at.get(i * LEVEL + j) ?? []);
+  const here = list.map(i => outline(standing, i)).filter(([u, v, r]) => u + r > x / n && u - r < (x + 1) / n && v + r > y / n && v - r < (y + 1) / n); if (!here.length) return;
   const g = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true }); g.lineJoin = "round"; g.fillStyle = g.strokeStyle = "#000";
   for (const [u, v, , , rim, shapes] of here) { g.lineWidth = Math.max(1, 2 * rim * n * W); for (const q of shapes) { g.beginPath(); for (let i = 0; i < q.length; i += 2) g.lineTo(((u + q[i]) * n - x) * W, ((v + q[i + 1]) * n - y) * H); g.closePath(); g.fill(); g.stroke(); } }
   const m = g.getImageData(0, 0, W, H).data, sum = new Float32Array(4 * W * H), hit = i => m[4 * i + 3] > 40;
@@ -35,7 +52,7 @@ function clear(p, W, H, z, x, y) {
   for (let i = 0; i < W * H; i++) { const w = sum[4 * i + 3]; if (w > 0) for (let k = 0; k < 3; k++) p[4 * i + k] = sum[4 * i + k] / w; }
 }
 onmessage = async ({ data: { id, things, from, url, z, x, y, fine, look, gap } }) => {
-  if (things) { standing = things; carsFrom = from; return; }
+  if (things) { standing = sort(things); carsFrom = from; return; }
   const box = (Z, X, Y) => { const s = 40075016.6856 / 2 ** Z, o = s * 2 ** (Z - 1); return [X * s - o, o - (Y + 1) * s, (X + 1) * s - o, o - Y * s].join(","); };                // the same square in metres of the web map
   const at = (Z, X, Y) => url.replace("{z}", Z).replace("{x}", X).replace("{y}", Y).replace("{box}", () => box(Z, X, Y)); let list = [];
   try {

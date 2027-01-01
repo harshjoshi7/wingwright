@@ -297,6 +297,11 @@ function drawn(o, back, step, skip = []) {
   const list = [], m = new THREE.Matrix4(), look = c => { if (skip.includes(c) || !c.visible) return; const g = c.isMesh && !c.userData.blur && c.geometry?.attributes.position, w = [c.material].flat()[0]; if (g && !(w?.transparent && w.opacity < 0.6 && !w.map)) list.push({ position: g, index: c.geometry.index, m: m.multiplyMatrices(back, c.matrixWorld).elements.slice() }); c.children.forEach(look); };
   look(o); return pointsOn(list, step);
 }
+/** An aircraft as boxes, for Flight.boxes(): its body, and one outer wing that stands for both. skip: what must not count (cabin, wheels, propeller); half: half the span, tail: x of its end. */
+export function solidOf(plane, skip, half, tail) {
+  plane.updateMatrixWorld(true); const P = drawn(plane, plane.matrixWorld.clone().invert(), 0.2, skip), body = [], wing = []; for (let i = 0; i < P.length; i += 3) { const y = Math.abs(P[i + 1]); if (y > 0.4 * half && P[i] > 0.5 * tail) wing.push(P[i], y, P[i + 2]); else body.push(P[i], P[i + 1], P[i + 2]); }
+  const list = (points, most) => boxesOf(points, most).map(b => [...b.c, ...b.h]); return { body: list(body, 18), wing: list(wing, 8) };
+}
 /** How large each piece of the aircraft is: the box around what is drawn in it, in the aircraft's own axes, and the smaller boxes that others strike. */
 function measure(plane, skip, cut) {
   const P = drawn(plane, plane.matrixWorld.clone().invert(), 0.2, [skip]), own = cut.map(() => []); for (let i = 0; i < P.length; i += 3) { const k = cut.findIndex(([a, b, c, d]) => P[i] >= a && P[i] < b && P[i + 1] >= c && P[i + 1] < d); if (k >= 0) own[k].push(P[i], P[i + 1], P[i + 2]); }

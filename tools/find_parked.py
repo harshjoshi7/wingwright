@@ -8,6 +8,8 @@ fetch   the photos, in squares of 1024 pixels of level 19 of the web map (20 to 
 find    YOLO11 (Ultralytics, AGPL 3, used here as a tool only), trained on DOTA, looks for vehicles, planes and helicopters.
         Without a graphics card take --model yolo11m-obb_openvino_model, made by "yolo export model=yolo11m-obb.pt
         format=openvino imgsz=1024": 100 times as fast
+        This is the first look, out to --reach 3000 m. tools/find_cars.py learns from it and finds many more cars; out to the full
+        9,500 m "find --passes 1" is then enough, as it only has to see the aircraft
 write   sorts them by kind and size, takes each one's colour from the photo, leaves out what stands on a runway, in a
         building or in the way of another, and packs the rest (read by readParked in fly/js/obstacles.js)
 Photos: Innsbruck basemap.at (CC BY 4.0), San Francisco USDA NAIP 2022 from CDFW (CC BY), Gibraltar PNOA 2019, scne.es (CC BY 4.0).
@@ -15,8 +17,10 @@ Photos: Innsbruck basemap.at (CC BY 4.0), San Francisco USDA NAIP 2022 from CDFW
 import argparse, concurrent.futures as cf, glob, gzip, json, math, os, sys
 import cv2, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 Z, S, W = 19, 1024, 40075016.6856
-AREA = {"LOWI": (-3000, 3000, -1500, 1500), "KSFO": (-3300, 3000, -2200, 2700), "LXGB": (-1800, 1800, -2600, 2000)}      # [m] east, north
+SURE = {"LOWI": .42, "KSFO": .5, "LXGB": .42}              # from which share on the finds of tools/find_cars.py count
+REACH = 9500                                               # [m] how far from the runway's middle, east, west, north and south. The file holds 9,830 m
 TILES = {"LOWI": "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg"}
 BOXES = {"KSFO": "https://gis.wildlife.ca.gov/images/rest/services/Base_Remote_Sensing/NAIP_2022/ImageServer/exportImage?bbox={box}&bboxSR=3857&imageSR=3857&size=1024,1024&format=jpg&f=image",
          "LXGB": "https://www.ign.es/wms/pnoa-historico?service=WMS&version=1.1.1&request=GetMap&layers=PNOA2019&styles=&srs=EPSG:3857&bbox={box}&width=1024&height=1024&format=image/jpeg"}
@@ -34,12 +38,15 @@ class Map:
         la = s.lat + np.degrees(np.asarray(N, float) / R); lo = s.lon + np.degrees(np.asarray(E, float) / (R * np.cos(np.radians(la)))); return (lo + 180) / 360 * s.n, (1 - np.log(np.tan(np.pi / 4 + np.radians(la) / 2)) / np.pi) / 2 * s.n
     def local(s, x, y):
         la = np.degrees(2 * np.arctan(np.exp(np.pi * (1 - 2 * np.asarray(y, float) / s.n))) - np.pi / 2); return R * np.cos(np.radians(la)) * np.radians(np.asarray(x, float) / s.n * 360 - 180 - s.lon), R * np.radians(la - s.lat)
-    def squares(s, icao):
-        a, b, c, d = AREA[icao]; x0, y0 = s.pixel(a, d); x1, y1 = s.pixel(b, c); return range(int(x0 // S), int(x1 // S) + 1), range(int(y0 // S), int(y1 // S) + 1)
+    def squares(s, icao, more=(0,)):
+        """Where cars can stand: every square with a building or a street lamp in it. more=(-1, 0, 1): those around it as well."""
+        d = f"{ROOT}/fly/scenery/{icao}"; b = gzip.open(f"{d}/buildings.bin").read(); k = int.from_bytes(b[:4], "little"); E, N = np.frombuffer(b, "<i2", 7 * k, 12).reshape(-1, 7)[:, :2].T / 2
+        b = gzip.open(f"{d}/streets.bin").read(); k = int.from_bytes(b[:4], "little"); e, n = np.frombuffer(b, "<i2", 2 * k, 4).reshape(2, -1) / 2; E, N = np.append(E, e), np.append(N, n)
+        near = np.maximum(abs(E), abs(N)) < REACH; x, y = (v // S for v in s.pixel(E[near], N[near])); return sorted({(int(i) + a, int(j) + c) for i, j in set(zip(x, y)) for a in more for c in more})
 
 def fetch(icao, cache):
     import requests
-    web = requests.Session(); X, Y = Map(icao).squares(icao)
+    web = requests.Session()
     def get(url):
         for k in range(4):
             try:
@@ -54,7 +61,7 @@ def fetch(icao, cache):
         if icao in TILES: im = np.vstack([np.hstack([get(TILES[icao].format(z=Z, x=4 * x + i, y=4 * y + j)) for i in range(4)]) for j in range(4)])
         else: m = W / 2 ** Z * 4; o = W / 2; im = get(BOXES[icao].format(box=f"{x * m - o},{o - (y + 1) * m},{(x + 1) * m - o},{o - y * m}"))
         cv2.imwrite(f, im, [1, 95])
-    with cf.ThreadPoolExecutor(8) as ex: list(ex.map(one, [(x, y) for x in X for y in Y]))
+    with cf.ThreadPoolExecutor(8) as ex: list(ex.map(one, Map(icao).squares(icao, (-1, 0, 1))))
 
 # One look at a photo finds only some of it: aircraft and lorries come out best with full contrast, cars with little and at a
 # size that differs from photo to photo. Each pass: pixels per photo pixel, contrast (0 = stretched to
@@ -62,13 +69,13 @@ def fetch(icao, cache):
 AIR, CARS = {"plane": .35, "helicopter": .35, "large vehicle": .3, "small vehicle": .3}, {"large vehicle": .2, "small vehicle": .07}; WEAK, BENT = CARS | {"small vehicle": .03}, CARS | {"small vehicle": .1}      # how sure it must be
 PASSES = {"LOWI": [(1, 0, 0, AIR), (1.25, .6, 110, CARS), (1.5, .6, 110, CARS)], "KSFO": [(1, 0, 0, AIR), (.6, .4, 110, WEAK), (1, .4, 110, WEAK), (.75, .4, 110, WEAK)],
           "LXGB": [(1, 0, 0, AIR), (.75, .3, 160, WEAK), (.6, .4, 195, WEAK), (1, .3, 160, WEAK), (.6, 40, 135, BENT), (.75, 40, 135, BENT), (1.25, 40, 135, BENT)]}
-def find(icao, cache, part, of, model):
+def find(icao, cache, part, of, model, passes):
     from ultralytics import YOLO
-    net = YOLO(model, task="obb"); P = Photo(icao, cache); X, Y = Map(icao).squares(icao)
-    for k, (zoom, gain, middle, sure) in enumerate(PASSES[icao]):
+    net = YOLO(model, task="obb"); P = Photo(icao, cache); here = set(Map(icao).squares(icao)); X, Y = zip(*here); X, Y = range(min(X), max(X) + 1), range(min(Y), max(Y) + 1)
+    for k, (zoom, gain, middle, sure) in enumerate(PASSES[icao][:passes]):
         file = f"{cache}/{icao}_found_{k}_{part}.json"; side = S / zoom; out = []
         if os.path.exists(file): continue
-        at = lambda r: np.arange(r[0] * S + side / 2, (r[-1] + 1) * S, side * .88); spots = [(x, y) for y in at(Y) for x in at(X)][part::of]
+        at = lambda r: np.arange(r[0] * S + side / 2, (r[-1] + 1) * S, side * .88); spots = [(x, y) for y in at(Y) for x in at(X) if (int(x // S), int(y // S)) in here][part::of]
         for x, y in spots:
             im = P.cut(x, y, 0, S, S, 1 / zoom).astype("f4")
             if im.std() < 6: continue
@@ -82,7 +89,6 @@ def find(icao, cache, part, of, model):
         json.dump(out, open(file, "w")); print(icao, "pass", k, "part", part, len(spots), "looks", len(out), "found", flush=True)
 
 # ------------------------------------------------------------------ what stands where
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = ["hatch", "saloon", "suv", "van", "pickup", "lorry", "bus", "highwing", "lowwing", "bizjet", "helicopter", "airliner", "widebody"]      # as in fly/js/obstacles.js
 LONG = {"hatch": 4.12, "saloon": 4.72, "suv": 4.6, "van": 5.45, "pickup": 5.75, "lorry": 8.2, "bus": 11.9}
 SIZES = {"highwing": (.85, 1.2), "lowwing": (.85, 1.25), "bizjet": (.75, 1.75), "helicopter": (.9, 1.5), "airliner": (.7, 1.25), "widebody": (.75, 1.15)}
@@ -121,13 +127,13 @@ def as_shown(bgr, icao):
     return [min(1, max(0, v / 255)) for v in (G - red, G, G - blue)]
 
 def solid(icao):
-    """Where buildings and water are, 0.5 m per pixel, 6 km each way."""
-    b = gzip.open(f"{ROOT}/fly/scenery/{icao}/buildings.bin").read(); nb, np_, _ = np.frombuffer(b[:12], "<i4"); v = np.frombuffer(b[12:], "<i2").astype("f8"); m = np.zeros((16384, 16384), "u1"); px = lambda p: np.round((np.asarray(p) * (1, -1) + 4096) * 2 * 16).astype("i4")
+    """Where buildings and water are, 0.6 m per pixel, 9.8 km each way."""
+    b = gzip.open(f"{ROOT}/fly/scenery/{icao}/buildings.bin").read(); nb, np_, _ = np.frombuffer(b[:12], "<i4"); v = np.frombuffer(b[12:], "<i2").astype("f8"); m = np.zeros((32768, 32768), "u1"); px = lambda p: np.round((np.asarray(p) * (1, -1) + 9830.4) / .6 * 16).astype("i4")
     for E, N, w, d, t, *_ in v[:7 * nb].reshape(-1, 7):
         c, s, a, e = math.cos(t / 1e4), math.sin(t / 1e4), w / 20, d / 20; cv2.fillPoly(m, [px([(E / 2 + c * i * a - s * j * e, N / 2 + s * i * a + c * j * e) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])], 255, cv2.LINE_8, 4)
     o, end = 7 * nb, 7 * nb + np_
     while o < end: n = int(v[o]); cv2.fillPoly(m, [px(v[o + 3:o + 3 + 2 * n].reshape(-1, 2) / 2)], 255, cv2.LINE_8, 4); o += 3 + 2 * n
-    sea = cv2.imread(f"{ROOT}/fly/scenery/{icao}/cover.png")[..., ::-1][..., 1]; return m, sea
+    sea = cv2.imread(f"{ROOT}/fly/scenery/{icao}/cover.png")[..., 1::-1]; return m, sea
 
 # Aircraft the matching gets wrong (white on pale concrete, hidden by a shadow or a jet bridge), read off the photos by eye:
 # east, north, heading, kind, size and, where the matching would only lead astray, 1. None: there is none, or none of these shapes is like it (gliders).
@@ -142,8 +148,15 @@ BY_EYE = {
              (-583, 1040, 294, "bizjet", 1), (-563, 1152, 305, "bizjet", 1.75, 1), (-536, 838, None), (-538, 794, 295, "bizjet", 1.75), (-502, 877, 293, "bizjet", 1.75), (-734, 1010, 296, "highwing", 1.15), (-1358, 1259, None),
              (-1609, -82, 91, "widebody", .95), (-1604, -1, 156, "widebody", 1), (-1257, 1698, 66, "widebody", .9), (-1107, 2018, 62, "airliner", 1.15)]}
 
+def pack(v):
+    """parked.bin: all of one number together, each as the difference to the one before, low bytes, then high bytes."""
+    a = np.array(v, "<i2").reshape(-1, 5); a[1:] -= a[:-1].copy(); return gzip.compress(b"".join(c.tobytes()[k::2] for c in a.T.copy() for k in (0, 1)), 9, mtime=0)
+
 def write(icao, cache):
-    M, P, sil, (house, sea) = Map(icao), Photo(icao, cache), silhouettes(), solid(icao); mpp = W / 2 ** Z / 256 * math.cos(math.radians(M.lat)); raw = [f for g in glob.glob(f"{cache}/{icao}_found_*.json") for f in json.load(open(g))]; run = (math.sin(M.course), math.cos(M.course)); rng = np.random.default_rng(7); planes, cars, why = [], [], {}
+    M, P, sil, (house, sea) = Map(icao), Photo(icao, cache), silhouettes(), solid(icao); mpp = W / 2 ** Z / 256 * math.cos(math.radians(M.lat)); raw = [f for g in glob.glob(f"{cache}/{icao}_found_*.json") for f in json.load(open(g))]; cars = f"{cache}/{icao}_cars.json"; second = os.path.exists(cars)
+    if second: raw = [f for f in raw if f[5] in ("plane", "helicopter", "large vehicle") and f[6] > .3] + [f for f in json.load(open(cars)) if f[6] > SURE[icao]]
+    run = (math.sin(M.course), math.cos(M.course)); rng = np.random.default_rng(7); planes, cars, why = [], [], {}
+    def wet(E, N): far = int(max(abs(E), abs(N)) > 6140); half = (6144, 20480)[far]; return sea[int((half - N) / 2 / half * sea.shape[0]), int((E + half) / 2 / half * sea.shape[0]), far] > 127      # the near map, or the middle one
     no = lambda k: why.__setitem__(k, why.get(k, 0) + 1)
     def once(list_, reach):                                    # the squares overlap: keep the surest of those at the same place
         out, grid = [], {}
@@ -173,7 +186,7 @@ def write(icao, cache):
         if eye: best = (max(best[0], .9), *best[1:])
         if best is None or best[0] < .33: no("plane: no shape fits"); continue
         g, k, size, head, dx, dy = best; E += math.cos(head) * dx + math.sin(head) * -dy; N += -math.sin(head) * dx + math.cos(head) * -dy
-        if sea[int((6144 - N) / 3 * 1) * sea.shape[0] // 4096, int((E + 6144) / 3) * sea.shape[0] // 4096] > 127: no("in the water"); continue
+        if wet(E, N): no("in the water"); continue
         planes.append([E, N, head, k, size, None, f, g])
     here = []
     for a in sorted(planes, key=lambda a: -a[7]):              # none through another
@@ -182,17 +195,18 @@ def write(icao, cache):
         here.append(a)
     planes = here; tails = [(.12, .24, .47), (.70, .14, .17), (.06, .43, .41), (.88, .64, .11), (.23, .25, .27), (.36, .18, .51), (.84, .84, .85)]
     for a in planes: a[5] = tails[int(rng.integers(7))]
-    for f in once([f for f in raw if f[5] in ("small vehicle", "large vehicle")], lambda f, q: .55 * min(max(f[2], f[3]), max(q[2], q[3]), 20) + 2):
+    for f in sorted(once([f for f in raw if f[5] in ("small vehicle", "large vehicle")], lambda f, q: .55 * min(max(f[2], f[3]), max(q[2], q[3]), 20) + 2), key=lambda f: (f[0] // S, f[1] // S)):      # square by square, so that each photo is opened once
         cx, cy, w, h, t, name, sure, _ = f
         if h > w: w, h, t = h, w, t + math.pi / 2
         L, B = w * mpp, h * mpp; E, N, on = place(f)
+        if max(abs(E), abs(N)) > 9800: no("too far"); continue
         if on: no("on the runway"); continue
         if not 1.2 < B < 4.2 or not 2.9 < L < 15.5 or L / B < 1.35: no("no vehicle's size"); continue
-        i, j = int((4096 - N) * 2), int((E + 4096) * 2)
+        i, j = int((9830.4 - N) / .6), int((E + 9830.4) / .6)
         if (house[i - 1:i + 2, j - 1:j + 2] > 0).any(): no("on or under a roof"); continue
-        if sea[int((6144 - N) / 3) * sea.shape[0] // 4096, int((E + 6144) / 3) * sea.shape[0] // 4096] > 127: no("in the water"); continue
+        if wet(E, N): no("in the water"); continue
         head = math.atan2(math.cos(t), -math.sin(t)) + math.pi * int(rng.integers(2))
-        if sure < .3:                                          # the unsure ones: not among trees and not in deep shade
+        if sure < (.7 if second else .3):                                          # the unsure ones: not among trees and not in deep shade
             around = P.cut(cx, cy, head, int(h * 2.2), int(w * 1.5), 1).astype("f4"); a, b = int(h * .55), int(w * .22); around[b:-b, a:-a] = np.nan; b, g, r = np.nanmedian(around.reshape(-1, 3), 0)
             if r + g + b < 165 or g > r + 4 and g > b + 8 and r + g + b < 330: no("among trees or in the dark"); continue
         im = P.cut(cx, cy, head, max(3, int(h * .5)), max(5, int(w * .72)), 1).reshape(-1, 3).astype("f4"); y = im.mean(1); col = im[(y >= np.percentile(y, 50)) & (y <= np.percentile(y, 90))].mean(0); rgb = as_shown(col, icao); pale = min(rgb) > .55; u = rng.random()
@@ -214,13 +228,13 @@ def write(icao, cache):
         if any(abs((a[0] - p[0]) * math.cos(p[2]) - (a[1] - p[1]) * math.sin(p[2])) < 3.4 * p[4] and a[3] != "x" or p[3] in ("highwing", "lowwing", "bizjet", "helicopter") for p in under): no("under an aircraft"); continue
         grid.setdefault((i, j), []).append(q); here.append(a)
     cars = here; out = []
-    for E, N, head, k, size, c, *_ in cars + planes:
-        rgb = [int(round(v * m)) for v, m in zip(c, (31, 63, 31))]; out += [round(E * 5), round(N * 5), round(math.remainder(head, 2 * math.pi) * 1e4), KINDS.index(k) + 16 * round(size * 100), np.int16(np.uint16(rgb[0] << 11 | rgb[1] << 5 | rgb[2]))]
-    open(f"{ROOT}/fly/scenery/{icao}/parked.bin", "wb").write(gzip.compress(np.array(out, "<i2").tobytes(), 9, mtime=0))
+    for E, N, head, k, size, c, *_ in sorted(cars + planes, key=lambda a: (a[0] // 128, a[1] // 128, a[0])):      # neighbours together: then the file is half as large
+        rgb = [int(round(v * m)) for v, m in zip(c, (31, 63, 31))]; out += [round(E / .3), round(N / .3), round(math.remainder(head, 2 * math.pi) * 50) * 200, KINDS.index(k) + 16 * round(size * 100), np.int16(np.uint16(rgb[0] << 11 | rgb[1] << 5 | rgb[2]))]
+    open(f"{ROOT}/fly/scenery/{icao}/parked.bin", "wb").write(pack(out))
     json.dump([[float(a[0]), float(a[1]), float(a[2]), a[3], float(a[4]), [float(v) for v in a[5]], float(a[7])] for a in cars + planes], open(f"{cache}/{icao}_placed.json", "w")); count = {k: sum(a[3] == k for a in cars + planes) for k in KINDS}; print(icao, len(out) // 5, count, "left out:", why)
 
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("icao"); a.add_argument("what"); a.add_argument("--cache", default="photos"); a.add_argument("--part", default="0/1"); a.add_argument("--model", default="yolo11m-obb.pt"); a = a.parse_args(); os.makedirs(a.cache, exist_ok=True)
+    a = argparse.ArgumentParser(); a.add_argument("icao"); a.add_argument("what"); a.add_argument("--cache", default="photos"); a.add_argument("--part", default="0/1"); a.add_argument("--model", default="yolo11m-obb.pt"); a.add_argument("--passes", type=int, default=9); a.add_argument("--reach", type=int, default=REACH); a = a.parse_args(); REACH = a.reach; os.makedirs(a.cache, exist_ok=True)
     if a.what == "fetch": fetch(a.icao, a.cache)
-    if a.what == "find": find(a.icao, a.cache, *map(int, a.part.split("/")), a.model)
+    if a.what == "find": find(a.icao, a.cache, *map(int, a.part.split("/")), a.model, a.passes)
     if a.what == "write": write(a.icao, a.cache)

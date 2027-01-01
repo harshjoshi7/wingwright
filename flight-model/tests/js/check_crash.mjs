@@ -2,8 +2,9 @@
 // it is really in the way. Uses the simulator's own files. Usage: node tests/js/check_crash.mjs
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { Obstacles, readBuildings, readParked, KINDS } from "../../../fly/js/obstacles.js";
+import { Obstacles, readBuildings, readParked, Lots, KINDS } from "../../../fly/js/obstacles.js";
 import { AIRPORTS } from "../../../fly/js/airports.js";
+import { READY } from "../../../fly/js/design.js";
 import { quatFromEuler } from "../../../fly/js/physics.js";
 import { Part, Slide, Scraps, thrown, turned, carried } from "../../../fly/js/debris.js";
 import { aloft } from "./pilot.mjs";
@@ -39,9 +40,35 @@ check("into the open side of a yard, then the far wall", (r => /building/.test(r
 const jet = one(O => O.stand(0, 0, 0, KINDS.find(k => k.name === "airliner"))); check("into a parked airliner", /airliner/.test(fly(jet, -100, 0, 3.5, 0).w), "flew through"); check("over its wing", !fly(jet, 0, -80, 14, Math.PI / 2, 2.4).w, "hit it");
 // parked cars and aircraft of every airport: enough of them, of known kinds and sizes, all off the runway
 for (const [icao, least] of [["LOWI", 3000], ["KSFO", 5000], ["LXGB", 3000], ["NZQN", 1], ["EGLC", 1]]) {
-  const b = gunzipSync(readFileSync(new URL(`../../../fly/scenery/${icao}/parked.bin`, import.meta.url))), O = new Obstacles(() => GROUND), list = readParked(O, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), A = AIRPORTS.find(a => a.icao === icao), p = A.le, q = A.he;
+  const b = gunzipSync(readFileSync(new URL(`../../../fly/scenery/${icao}/parked.bin`, import.meta.url))), O = new Obstacles(() => GROUND), lots = readParked(O, b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), list = Array.from({ length: lots.size }, (_, i) => lots.read(i)), A = AIRPORTS.find(a => a.icao === icao), p = A.le, q = A.he;
   check(`${icao} has parked vehicles or aircraft`, list.length >= least, list.length); check(`${icao}: known kinds and sizes`, list.every(o => KINDS[o.kind] && o.size > .6 && o.size < 2), "something else");
-  const [n, e] = [(q.lat - p.lat), (q.lon - p.lon) * Math.cos(p.lat * Math.PI / 180)], l = Math.hypot(n, e), on = list.filter(o => Math.abs(o.N * n + o.E * e) / l < A.length_ft * .1524 && Math.abs(o.E * n - o.N * e) / l < A.width_ft * .1524 + 5); check(`${icao}: the runway is free`, !on.length, `${on.length} on it`);
+  const [n, e] = [(q.lat - p.lat), (q.lon - p.lon) * Math.cos(p.lat * Math.PI / 180)], l = Math.hypot(n, e), on = list.filter(o => Math.abs(o.N * n + o.E * e) / l < A.length_ft * .1524 && Math.abs(o.E * n - o.N * e) / l < A.width_ft * .1524 + 5); check(`${icao}: each square gives its own vehicles`, [...lots.around(0, 0, 9900)].flat().length + lots.planes.length === list.length, [...lots.around(0, 0, 9900)].flat().length); check(`${icao}: the runway is free`, !on.length, `${on.length} on it`);
+}
+// a parked car is as solid as it looks: every aircraft hits it with its nose, its wheels and its wings, and only what reaches down to it
+const kind = name => KINDS.find(k => k.name === name), park = (...cars) => { const O = new Obstacles(() => GROUND); O.lots = new Lots(O, new Int16Array(cars.flatMap(([N, E, turn, k, size = 1]) => [E / 0.3, N / 0.3, turn * 1e4, KINDS.indexOf(kind(k)) + 16 * size * 100, 0]))); return O; };
+/** Straight and level past things at speed V [m/s], with the lowest point of the wheels at this height; side: how far right of the line the aircraft is. */
+function pass(name, obstacles, clear, side, { V = 50, course = 0, gearUp = false, roll = 0, from = 45 } = {}) {
+  const { f } = aloft(name, 300, 1.5, {}); let why = null; f.on.crash = w => { why = w; }; Object.assign(f, { strip, terrain: () => GROUND, obstacles, gearUp }); const low = gearUp ? Math.max(...f.touch.belly.map(p => p[2])) : Math.max(...f.solid.filter(b => b.wheel).map(b => b.c[2] + b.h[2])), c = Math.cos(course), s = Math.sin(course);
+  f.x.splice(3, 10, V, 0, 0, 0, 0, 0, ...quatFromEuler(roll, 0, course)); f.x[2] = -(GROUND + low + clear); f.lastAgl = clear;
+  for (let d = -from; d < from && !why && !f.broken; d += V / 240) { f.x[0] = d * c - side * s; f.x[1] = d * s + side * c; f.checkObstacles(); } return { why, broken: f.broken, struck: f.struck, f };
+}
+for (const name of ["navion", ...Object.keys(READY)]) {
+  const g = pass(name, park([900, 0, 0, "hatch"]), 1, 0).f, wheel = g.solid.filter(b => b.wheel)[1].c[1], wings = g.solid.filter(b => b.wing === 1), under = Math.max(...wings.map(b => b.c[2] + b.h[2])), low = Math.max(...g.solid.filter(b => b.wheel).map(b => b.c[2] + b.h[2])), gap = low - under, half = Math.max(...wings.map(b => b.c[1] + b.h[1]));
+  for (const turn of [0, 0.6, Math.PI / 2]) {
+    const car = () => park([0, 0, turn, "hatch"]);
+    for (const side of [wheel, -wheel]) check(`${name}: a wheel hits a car at ${turn} rad`, /parked car/.test(pass(name, car(), 0.3, side).why), "flew through");
+    check(`${name}: belly into a car at ${turn} rad, gear up`, g.fixedGear || /parked car/.test(pass(name, car(), 0.3, 0, { gearUp: true }).why), "flew through");
+    check(`${name}: 20 cm above a car at ${turn} rad`, !pass(name, car(), 1.62, 0).why, "hit it"); check(`${name}: a car beyond the wing tip at ${turn} rad`, (r => !r.why && !r.broken)(pass(name, car(), 0.1, half + 2.6)), "hit it");
+  }
+  for (const k of ["van", "lorry", "bus"]) check(`${name}: into a ${k}`, pass(name, park([0, 0, 1, k]), 0.1, 0).struck, "flew through");
+  for (const side of [Math.max(0.75 * half, 0.4 * half + 1.4), 0.95 * half]) check(`${name}: an outer wing hits a lorry ${side.toFixed(1)} m out`, (r => gap > 3.2 ? true : r.broken?.struck === "parked lorry")(pass(name, park([0, 0, 0, "lorry"]), -Math.max(0, gap - 2.6), side)), "flew through");
+}
+check("fast, and low over a car park: no way through", [...Array(40).keys()].every(i => pass("f16", park(...[...Array(12).keys()].map(k => [0, k * 2.6 - 15, 0, "saloon"])), 0.4, i * 0.1 - 2, { V: 250 }).why), "flew through");
+// and it is pushed away, runs into the next one and stops; afterwards it stands where it was
+{
+  const O = park([0, 0, 0.3, "hatch"], [9, 0.5, 0, "saloon"], [60, 60, 0, "suv"]), _ = O.within(0, 0, 200), [a, b, c] = [[0, 0], [9, 0.5], [60, 60]].map(([N, E]) => O.hit(N, E, GROUND + 0.5, O.within(N, E, 9)).car), was = JSON.stringify(O.items.map(o => [o.E, o.N, o.c, o.s])); O.shove(a, 1200, [50, 0], [-1.5, 0.4]); let t = 0, most = 0; while (O.rolling.size && t < 20) { O.roll(1 / 60); t += 1 / 60; most = Math.max(most, Math.hypot(a.N, a.E)); }
+  check("a struck car slides and stops", most > 3 && most < 40 && t < 8, `${most.toFixed(1)} m, ${t.toFixed(1)} s`); check("and turns", Math.abs(a.turn - 0.3) > 0.05, a.turn); check("it pushes the next one", b.N > 9.5, b.N); check("they do not end up in each other", !O.strike({ p: [a.solid[0].N, a.solid[0].E, GROUND + 0.7], u: [[a.solid[0].s, a.solid[0].c, 0], [-a.solid[0].c, a.solid[0].s, 0], [0, 0, 1]], h: [a.solid[0].a - 0.05, a.solid[0].b - 0.05, 0.6] }, 3, b.solid), "overlap"); check("others stay", c.N === 60 && !c.home, c.N);
+  check("the moved car is solid where it now stands", O.hit(b.N, b.E, GROUND + 0.5, O.within(b.N, b.E, 5))?.car === b, "nothing there"); O.stay(); check("all stand as before", JSON.stringify(O.items.map(o => [o.E, o.N, o.c, o.s])) === was, "moved"); check("an airliner is not pushed", (Q => (Q.shove(Q.lots.planes[0], 1200, [50, 0], [0, 0]), !Q.rolling.size))(park([0, 0, 0, "airliner"])), "moved");
 }
 for (const [kind, name] of [[0, "conifer"], [1, "broadleaf tree"]]) {
   const wood = new Obstacles(() => GROUND, (i, j) => i === 0 && j === 0 ? [100, GROUND, -100, 20, 1, 0, 0, 0, kind] : []);
